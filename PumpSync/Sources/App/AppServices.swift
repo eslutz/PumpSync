@@ -130,9 +130,17 @@ final class AppServices {
       let attempts = services.syncCoordinator.attemptStore
       metadata.lastSuccessfulSyncAt = now
       metadata.lastImportedCount = 39
-      for (date, returned, saved) in [(older, 8, 7), (yesterday, 19, 18), (priorToday, 0, 0), (now, 48, 39)] {
+      let failed = UUID()
+      let failedAt = calendar.date(byAdding: .day, value: -1, to: older) ?? older.addingTimeInterval(-86_400)
+      attempts.begin(operationID: failed, trigger: .background, at: failedAt, historyScopeID: metadata.historyScopeID)
+      attempts.finish(operationID: failed, outcome: .failed, reason: .requestFailed, at: failedAt)
+      let completed: [(Date, SyncTriggerReason, Int, Int)] = [
+        (older, .background, 8, 7), (yesterday, .background, 19, 18),
+        (priorToday, .appOpen, 0, 0), (now, .manual, 48, 39)
+      ]
+      for (date, trigger, returned, saved) in completed {
         let id = UUID()
-        attempts.begin(operationID: id, trigger: .manual, at: date,
+        attempts.begin(operationID: id, trigger: trigger, at: date,
                        historyScopeID: metadata.historyScopeID)
         attempts.recordCounts(operationID: id, returned: returned, imported: saved, permissionSkipped: 0)
         attempts.finish(operationID: id, outcome: .completed, reason: .completed, at: date)

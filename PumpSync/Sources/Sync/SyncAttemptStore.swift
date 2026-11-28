@@ -176,7 +176,6 @@ final class SyncAttemptStore {
   func finish(operationID: UUID, result: SyncRunOutcome) {
     switch result {
     case .completed: finish(operationID: operationID, outcome: .completed, reason: .completed)
-    case .skippedFresh: finish(operationID: operationID, outcome: .skipped, reason: .fresh)
     case .blocked(let reason):
       switch reason {
       case .credentials: finish(operationID: operationID, outcome: .blocked, reason: .credentials)

@@ -95,9 +95,10 @@ final class NativeRefactorUITests: XCTestCase {
         print(measurement)
         attachText(measurement, named: "native-samples-saved-size")
         capture("native-typography-sync", app: app)
-        let lastRun = app.buttons["RecentSyncRow2"]
+        let lastRun = app.buttons["RecentSyncRow4"]
         revealEnd(of: lastRun, in: app, minimumVisibleHeight: bodyLineHeight)
-        XCTAssertTrue(lastRun.label.contains("18 samples saved"))
+        XCTAssertTrue(lastRun.label.contains("Sync failed"))
+        XCTAssertTrue(lastRun.label.contains("Background"))
         XCTAssertTrue(app.buttons["SyncNowButton"].isHittable)
         capture("native-typography-timeline-final-row", app: app)
 

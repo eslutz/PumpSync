@@ -43,7 +43,6 @@ enum SyncDeferralReason: Equatable {
 
 enum SyncRunOutcome: Equatable {
   case completed
-  case skippedFresh
   case blocked(SyncBlockReason)
   case deferred(SyncDeferralReason)
   case canceled
@@ -51,6 +50,6 @@ enum SyncRunOutcome: Equatable {
   case failed
 
   var succeeded: Bool {
-    self == .completed || self == .skippedFresh
+    self == .completed
   }
 }

@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class SyncHistoryOwnershipTests: XCTestCase {
-  func testRecentSyncsUseScopedCompletedRunsWithoutDuplicatingTheMetadataResult() throws {
+  func testRecentSyncsUseScopedAttemptsWithoutDuplicatingTheMetadataResult() throws {
     let success = Date(timeIntervalSince1970: 120)
     var metadata = SyncMetadata(lastAttemptAt: nil, lastSuccessfulSyncAt: success, lastSampleCount: 5,
                                 lastImportedCount: 4, lastErrorMessage: nil, initialImportRange: .pastTwoWeeks)
@@ -14,18 +14,24 @@ final class SyncHistoryOwnershipTests: XCTestCase {
     var earlier = SyncAttempt(operationID: UUID(), trigger: .manual, startedAt: success.addingTimeInterval(-30),
                               stage: .terminal, outcome: .completed, historyScopeID: scope,
                               completedAt: success.addingTimeInterval(-20), returnedCount: 0, importedCount: 0)
-    var failed = earlier
-    failed.outcome = .failed
-    var skipped = earlier
-    skipped.outcome = .skipped
+    let failed = SyncAttempt(operationID: UUID(), trigger: .background, startedAt: success.addingTimeInterval(-42),
+                             stage: .downloading, outcome: .failed, historyScopeID: scope,
+                             completedAt: success.addingTimeInterval(-40))
+    let interrupted = SyncAttempt(operationID: UUID(), trigger: .background, startedAt: success.addingTimeInterval(-60),
+                                  stage: .updatingHealth, outcome: .interrupted, historyScopeID: scope,
+                                  interruptionDetectedAt: success.addingTimeInterval(90))
     var differentAccount = earlier
     differentAccount.historyScopeID = UUID()
-    let attempts = [earlier, failed, skipped, differentAccount, latest]
+    let attempts = [earlier, failed, interrupted, differentAccount, latest]
     let rows = RecentSync.retained(metadata: metadata, attempts: attempts)
     XCTAssertEqual(rows.map(\.id), [
-      .attempt(scope: scope, operation: latest.operationID), .attempt(scope: scope, operation: earlier.operationID)
+      .attempt(scope: scope, operation: latest.operationID), .attempt(scope: scope, operation: earlier.operationID),
+      .attempt(scope: scope, operation: failed.operationID), .attempt(scope: scope, operation: interrupted.operationID)
     ])
-    XCTAssertEqual(rows.map(\.summary), ["4 samples saved to Apple Health", "No new samples"])
+    XCTAssertEqual(rows.map(\.summary), ["4 samples saved to Apple Health", "No new samples", "Sync failed", "Sync interrupted"])
+    XCTAssertEqual(rows.map(\.triggerTitle), ["Manual", "Manual", "Background", "Background"])
+    XCTAssertEqual(rows.last?.date, interrupted.startedAt)
+    XCTAssertNil(rows.last?.completedAt)
     XCTAssertEqual(RecentSync.retained(metadata: metadata, attempts: [earlier]).first?.id,
                    .latestSuccess(scope: scope, completedAt: success))
 
@@ -43,7 +49,8 @@ final class SyncHistoryOwnershipTests: XCTestCase {
     let now = midnight.addingTimeInterval(60)
     let scope = UUID()
     let runs = [now, midnight.addingTimeInterval(-60), midnight.addingTimeInterval(-90)].map {
-      RecentSync(id: .attempt(scope: scope, operation: UUID()), completedAt: $0, returned: 0,
+      RecentSync(id: .attempt(scope: scope, operation: UUID()), date: $0, completedAt: $0,
+                 trigger: .background, outcome: .completed, returned: 0,
                  saved: 0, permissionSkipped: 0)
     }
     let days = RecentSyncDay.groups(for: runs, calendar: calendar)

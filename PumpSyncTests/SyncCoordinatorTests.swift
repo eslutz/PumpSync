@@ -135,20 +135,20 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(coordinator.attemptStore.history.first?.importCheckpoint, .metadataCommitted)
   }
 
-  func testFreshnessSkipsAppOpenAndGrantedBackgroundStillImports() async throws {
+  func testRecentSuccessAllowsAppOpenAndGrantedBackgroundSync() async throws {
     try prepare()
-    let initial = await coordinator.refreshIfStale(reason: .appOpen)
+    let initial = await coordinator.reconcileForegroundRecovery()
     XCTAssertEqual(initial, .completed)
     let fresh = await coordinator.reconcileForegroundRecovery()
-    XCTAssertEqual(fresh, .skippedFresh)
+    XCTAssertEqual(fresh, .completed)
     let before = await source.callCount
-    XCTAssertEqual(before, 1)
+    XCTAssertEqual(before, 2)
     coordinator.setForegroundActive(false)
     let background = await coordinator.performBackgroundSync(lease: grant())
     XCTAssertTrue(background)
     XCTAssertEqual(coordinator.operationState, .idle)
     let after = await source.callCount
-    XCTAssertEqual(after, 2)
+    XCTAssertEqual(after, 3)
   }
 
   func testStaleAppOpenStartsDownloadFromOldWatermark() async throws {

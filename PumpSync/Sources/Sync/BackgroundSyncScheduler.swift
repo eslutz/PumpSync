@@ -158,13 +158,12 @@ final class BackgroundSyncScheduler {
         requests: descriptions
       )
 
-      guard !requests.contains(where: { $0.identifier == identifier }) else {
+      guard !matchingRequests.contains(where: { $0.earliestBeginDate == nil }) else {
         onEvent?("Background sync task already scheduled", pendingMessage)
         return
       }
 
       let request = BGAppRefreshTaskRequest(identifier: identifier)
-      request.earliestBeginDate = Date(timeIntervalSinceNow: AppConstants.staleSyncInterval)
 
       do {
         try BGTaskScheduler.shared.submit(request)

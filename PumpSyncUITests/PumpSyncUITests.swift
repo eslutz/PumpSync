@@ -506,22 +506,34 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertGreaterThan(initialPosition, app.frame.midY)
     let tabBar = app.tabBars.firstMatch
     if tabBar.exists && tabBar.frame.midY > app.frame.midY {
-      XCTAssertLessThanOrEqual(action.frame.maxY, tabBar.frame.minY + 1)
+      XCTAssertGreaterThanOrEqual(tabBar.frame.minY - action.frame.maxY, 12)
     }
-    for (index, count) in [39, 0, 18].enumerated() {
+    for (index, count, trigger) in [(0, 39, "Manual"), (1, 0, "App Open"), (2, 18, "Background"), (3, 7, "Background")] {
       let row = app.buttons["RecentSyncRow\(index)"]
       revealFormControl(row, in: app)
+      XCTAssertTrue(row.label.contains(trigger))
       XCTAssertTrue(action.isHittable)
       XCTAssertEqual(action.frame.midY, initialPosition, accuracy: 1)
       XCTAssertLessThanOrEqual(row.frame.maxY, action.frame.minY + 1)
       row.tap()
       XCTAssertTrue(app.navigationBars["Sync Details"].waitForExistence(timeout: 5))
       XCTAssertEqual(app.staticTexts["SyncSamplesSaved"].label, "Samples saved, \(count)")
+      XCTAssertEqual(app.staticTexts["SyncTrigger"].label, "Trigger, \(trigger)")
       XCTAssertFalse(action.exists)
       tapBack(in: app)
     }
+    let failed = app.buttons["RecentSyncRow4"]
+    revealFormControl(failed, in: app)
+    XCTAssertTrue(failed.label.contains("Background"))
+    XCTAssertTrue(failed.label.contains("Sync failed"))
+    XCTAssertTrue(action.isHittable)
+    XCTAssertEqual(action.frame.midY, initialPosition, accuracy: 1)
+    failed.tap()
+    XCTAssertTrue(app.navigationBars["Sync Details"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Sync failed"].exists || app.staticTexts["Status, Sync failed"].exists)
+    XCTAssertFalse(app.staticTexts["SyncSamplesSaved"].exists)
+    tapBack(in: app)
     app.collectionViews.firstMatch.swipeDown()
-    XCTAssertFalse(app.buttons["RecentSyncRow3"].exists)
     attachScreenshot(named: "sync-recent-timeline", from: app)
   }
 
@@ -533,11 +545,17 @@ final class PumpSyncUITests: XCTestCase {
     ])
     XCTAssertGreaterThan(app.frame.width, app.frame.height)
     let action = app.buttons["SyncNowButton"]
-    let last = app.buttons["RecentSyncRow2"]
+    let last = app.buttons["RecentSyncRow4"]
     revealFormControl(last, in: app)
+    let history = app.collectionViews.firstMatch
+    // Start above the pinned button so the gesture scrolls the form.
+    let start = history.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    let end = history.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+    start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+    attachScreenshot(named: "sync-recent-landscape-dark", from: app)
+    XCTAssertTrue(last.isHittable)
     XCTAssertTrue(action.isHittable)
     XCTAssertLessThanOrEqual(last.frame.maxY, action.frame.minY + 1)
-    attachScreenshot(named: "sync-recent-landscape-dark", from: app)
   }
 
   func testCompletionNoticeAppearsOnlyOnceOnSync() {
@@ -738,7 +756,7 @@ final class PumpSyncUITests: XCTestCase {
       options: .regularExpression)
     XCTAssertNotNil(identifierRange, "The native row must include its installation UUID")
     let copy = app.buttons["Copy Installation ID"].firstMatch
-    XCTAssertTrue(copy.waitForExistence(timeout: 5))
+    revealFormControl(copy, in: app)
     copy.tap()
     XCTAssertTrue(app.buttons["Installation ID Copied"].waitForExistence(timeout: 3))
     XCTAssertEqual(row.label, installationLabel)
@@ -1032,6 +1050,11 @@ final class PumpSyncUITests: XCTestCase {
     scrollTo(share, in: app)
     XCTAssertTrue(share.waitForExistence(timeout: 5))
     XCTAssertTrue(share.isHittable)
+    let copy = app.buttons["CopySupportBundle"]
+    revealFormControl(copy, in: app)
+    XCTAssertEqual(copy.label, "Copy Support Bundle")
+    copy.tap()
+    XCTAssertTrue(copy.wait(for: \.label, toEqual: "Support Bundle Copied", timeout: 5))
   }
 
   func testDesignReviewAdaptiveReachability() {

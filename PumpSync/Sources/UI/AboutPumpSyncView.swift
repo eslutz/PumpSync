@@ -19,7 +19,7 @@ struct AboutPumpSyncView: View {
                 )
                 AboutGuideRow(
                     title: "Automatic updates",
-                    detail: "When you open PumpSync, it checks for new records if the last successful sync was at least four hours ago. iOS decides when background updates run.",
+                    detail: "When you open PumpSync, it checks for new records. iOS decides when background updates run.",
                     systemImage: "clock"
                 )
                 AboutGuideRow(
