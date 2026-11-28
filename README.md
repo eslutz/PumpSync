@@ -2,7 +2,7 @@
 
 PumpSync is the iOS app that syncs Tandem Source insulin and carbohydrate data into Apple Health.
 
-The direct-client candidate connects the iPhone to Tandem Source. The app handles authentication, reads pump logs, and converts them to HealthKit samples. The app has no PumpSync server dependency. The hosted Azure service has been retired. The [legacy backend repository](https://github.com/eslutz/PumpSync-Backend) documents earlier service-backed versions.
+The direct-client candidate connects the iPhone to Tandem Source. The app handles authentication, reads pump logs, and converts them to HealthKit samples. The app has no PumpSync server dependency.
 
 ## Repository Layout
 
