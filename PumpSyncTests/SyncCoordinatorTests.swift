@@ -135,25 +135,44 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(coordinator.attemptStore.history.first?.importCheckpoint, .metadataCommitted)
   }
 
-  func testRecentSuccessAllowsAppOpenAndGrantedBackgroundSync() async throws {
+  func testRecentSuccessSkipsAutomaticSyncAcrossLaunchButAllowsSyncNow() async throws {
     try prepare()
     let initial = await coordinator.reconcileForegroundRecovery()
     XCTAssertEqual(initial, .completed)
-    let fresh = await coordinator.reconcileForegroundRecovery()
-    XCTAssertEqual(fresh, .completed)
-    let before = await source.callCount
-    XCTAssertEqual(before, 2)
-    coordinator.setForegroundActive(false)
+
+    metadata = SyncMetadataStore(defaults: defaults)
+    coordinator = makeCoordinator(health: health, ledger: ledger)
+    let reopened = await coordinator.reconcileForegroundRecovery()
+    XCTAssertEqual(reopened, .skippedFresh)
     let background = await coordinator.performBackgroundSync(lease: grant())
     XCTAssertTrue(background)
-    XCTAssertEqual(coordinator.operationState, .idle)
+    let before = await source.callCount
+    XCTAssertEqual(before, 1)
+    XCTAssertEqual(coordinator.attemptStore.history.map(\.trigger), [.appOpen])
+
+    coordinator.startManualSync()
+    try await until { !self.coordinator.hasActiveSyncExecution }
+    XCTAssertEqual(coordinator.attemptStore.history.map(\.trigger), [.manual, .appOpen])
     let after = await source.callCount
-    XCTAssertEqual(after, 3)
+    XCTAssertEqual(after, 2)
+  }
+
+  func testBackgroundSyncRunsAfterOneHour() async throws {
+    try prepare()
+    let old = Date().addingTimeInterval(-AppConstants.automaticSyncInterval - 1)
+    let owner = TandemSyncOwner(accountId: try XCTUnwrap(account.accountId))
+    metadata.recordSuccess(sampleCount: 0, importedCount: 0, completedAt: old, watermark: old, owner: owner)
+    coordinator.setForegroundActive(false)
+    let result = await coordinator.performBackgroundSync(lease: grant())
+    XCTAssertTrue(result)
+    let requests = await source.requests
+    XCTAssertEqual(requests.count, 1)
+    XCTAssertEqual(coordinator.attemptStore.history.first?.trigger, .background)
   }
 
   func testStaleAppOpenStartsDownloadFromOldWatermark() async throws {
     try prepare()
-    let old = Date().addingTimeInterval(-5 * 3600)
+    let old = Date().addingTimeInterval(-AppConstants.automaticSyncInterval - 1)
     let owner = TandemSyncOwner(accountId: try XCTUnwrap(account.accountId))
     metadata.recordSuccess(sampleCount: 4, importedCount: 0, completedAt: old, watermark: old, owner: owner)
     let result = await coordinator.reconcileForegroundRecovery()

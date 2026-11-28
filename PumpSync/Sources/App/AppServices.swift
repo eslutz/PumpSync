@@ -5,6 +5,7 @@ import Observation
 @MainActor
 @Observable
 final class AppServices {
+  let preferences: UserDefaults
   let previewSource: DataSourceMode
   let dataSource: any TandemDataSource
   let credentialStore: TandemCredentialStore
@@ -23,6 +24,7 @@ final class AppServices {
   private init(dataSource: any TandemDataSource, keychain: SecureKeychainStore,
                credentialStore: TandemCredentialStore, defaults: UserDefaults,
                fixturePersistence: HealthSamplePersisting? = nil) {
+    preferences = defaults
     previewSource = fixturePersistence == nil ? .tandemSource : .syntheticDemo
     self.dataSource = dataSource
     self.credentialStore = credentialStore
@@ -134,11 +136,18 @@ final class AppServices {
       let failedAt = calendar.date(byAdding: .day, value: -1, to: older) ?? older.addingTimeInterval(-86_400)
       attempts.begin(operationID: failed, trigger: .background, at: failedAt, historyScopeID: metadata.historyScopeID)
       attempts.finish(operationID: failed, outcome: .failed, reason: .requestFailed, at: failedAt)
-      let completed: [(Date, SyncTriggerReason, Int, Int)] = [
+      var completed: [(Date, SyncTriggerReason, Int, Int)] = [
         (older, .background, 8, 7), (yesterday, .background, 19, 18),
         (priorToday, .appOpen, 0, 0), (now, .manual, 48, 39)
       ]
-      for (date, trigger, returned, saved) in completed {
+      if arguments.contains("--pumpsync-screenshot-extended-history") {
+        for (daysAgo, count) in [(21, 21), (10, 10)] {
+          if let date = calendar.date(byAdding: .day, value: -daysAgo, to: now) {
+            completed.insert((date, .background, count, count), at: 0)
+          }
+        }
+      }
+      for (date, trigger, returned, saved) in completed.sorted(by: { $0.0 < $1.0 }) {
         let id = UUID()
         attempts.begin(operationID: id, trigger: trigger, at: date,
                        historyScopeID: metadata.historyScopeID)

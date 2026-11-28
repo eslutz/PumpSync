@@ -1,9 +1,11 @@
 # App Store Submission Evidence
 
-- `release-preparation.md`: actionable release checklist covering internal TestFlight validation, external testing, production infrastructure, App Review submission, and launch monitoring.
-- `pumpsync-subscription-review.jpg`: current subscription review image for the PumpSync auto-renewable subscription in App Store Connect. It shows the current in-app subscription entry screen with PumpSync-hosted backend benefits and the Subscribe action. The actual StoreKit purchase sheet and localized price require separate device validation.
-- `hosted-services-subscription-image.png`: earlier hosted-service subscription image retained for reference.
+Start with the [direct-client beta acceptance guide](direct-beta.md). The current app connects directly to Tandem and uses no hosted backend or subscription. Hosted routing, subscription assets, and dated release records in this directory document earlier builds.
+
 - `accessibility.md`: App Store accessibility label answers, common task matrix, and manual validation checklist for iPhone and iPad.
 
+## Historical evidence
+
+- `release-preparation.md`, `pumpsync-subscription-review.jpg`, and `hosted-services-subscription-image.png` document the earlier hosted-service submission plan.
 - `release-status-2026-11-05.md`: verified preparation changes, live settings, evidence, and unresolved submission gates.
 - `reviewer-access-request-2026-11-05.md`: unsent Apple reviewer-access inquiry and evidence coverage brief.

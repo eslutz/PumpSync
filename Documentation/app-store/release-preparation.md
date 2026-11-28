@@ -1,5 +1,7 @@
 # PumpSync Release Preparation Checklist
 
+> **Historical reference.** This describes the former hosted application. Use the [direct-client beta guide](direct-beta.md) for the current app.
+
 For the direct-to-Tandem internal beta, use [direct beta acceptance](direct-beta.md). The service-backed release checklist follows.
 
 

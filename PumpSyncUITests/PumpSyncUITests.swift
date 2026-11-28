@@ -522,6 +522,11 @@ final class PumpSyncUITests: XCTestCase {
       XCTAssertFalse(action.exists)
       tapBack(in: app)
     }
+    let history = app.collectionViews.firstMatch
+    let scrollStart = history.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.48))
+    let scrollEnd = history.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.33))
+    scrollStart.press(forDuration: 0.05, thenDragTo: scrollEnd, withVelocity: .slow, thenHoldForDuration: 0.1)
+    attachScreenshot(named: "sync-recent-scrolling-under-controls", from: app)
     let failed = app.buttons["RecentSyncRow4"]
     revealFormControl(failed, in: app)
     XCTAssertTrue(failed.label.contains("Background"))
@@ -535,6 +540,35 @@ final class PumpSyncUITests: XCTestCase {
     tapBack(in: app)
     app.collectionViews.firstMatch.swipeDown()
     attachScreenshot(named: "sync-recent-timeline", from: app)
+  }
+
+  func testSyncHistoryRangeChangesVisibleAttempts() {
+    let app = launchScreenshotFixture(launchArguments: [
+      "--pumpsync-screenshot-recent-syncs", "--pumpsync-screenshot-extended-history"
+    ])
+    navigate(to: "Settings", in: app)
+    let picker = app.buttons["SyncHistoryRangePicker"]
+    revealFormControl(picker, in: app)
+    XCTAssertTrue(picker.label.contains("Sync History"))
+    XCTAssertEqual(picker.value as? String, "Past 7 days")
+
+    picker.tap()
+    app.buttons["Past 14 days"].tap()
+    navigate(to: "Sync", in: app)
+    let tenDaysAgo = app.buttons["RecentSyncRow5"]
+    revealFormControl(tenDaysAgo, in: app)
+    XCTAssertTrue(tenDaysAgo.label.contains("10 samples saved"))
+    XCTAssertFalse(app.buttons["RecentSyncRow6"].exists)
+
+    navigate(to: "Settings", in: app)
+    revealFormControl(picker, in: app)
+    XCTAssertEqual(picker.value as? String, "Past 14 days")
+    picker.tap()
+    app.buttons["Past 30 days"].tap()
+    navigate(to: "Sync", in: app)
+    let twentyOneDaysAgo = app.buttons["RecentSyncRow6"]
+    revealFormControl(twentyOneDaysAgo, in: app)
+    XCTAssertTrue(twentyOneDaysAgo.label.contains("21 samples saved"))
   }
 
   func testRecentSyncsInLandscapeWithDarkAppearance() throws {

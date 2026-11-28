@@ -6,6 +6,7 @@ struct SyncView: View {
   @Environment(AppServices.self) private var services
   @Environment(\.calendar) private var calendar
   @Environment(\.timeZone) private var timeZone
+  @AppStorage(SyncHistoryRange.preferenceKey) private var syncHistoryRange = SyncHistoryRange.defaultRange
   let navigate: (SyncDestination) -> Void
   let maximumContentWidth: CGFloat
 
@@ -20,7 +21,7 @@ struct SyncView: View {
     let state = coordinator.dashboardState
     let history = coordinator.dashboardHistory
     let recent = coordinator.recentSyncs
-    TimelineView(.explicit(transitionDates(for: state, lastSuccess: history?.lastSuccess))) { context in
+    TimelineView(.explicit(transitionDates(for: state, lastSuccess: history?.lastSuccess, runs: recent))) { context in
       let now = max(context.date, .now)
       let action = primaryAction(for: state)
       let status = status(for: state, now: now)
@@ -41,9 +42,10 @@ struct SyncView: View {
           rangeSection(history: history)
         }
 
-        recentSyncSections(recent, now: now)
+        recentSyncSections(recent.filter { syncHistoryRange.includes($0.date, relativeTo: now, calendar: localCalendar) }, now: now)
       }
-      .safeAreaInset(edge: .bottom, spacing: 0) {
+      .scrollEdgeEffectStyle(.soft, for: .bottom)
+      .safeAreaBar(edge: .bottom, spacing: 0) {
         Button { perform(action) } label: {
           Text(actionTitle(action))
             .foregroundStyle(.white)
@@ -62,7 +64,6 @@ struct SyncView: View {
         .padding(.top, 8)
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity)
-        .background(Color(uiColor: .systemGroupedBackground))
       }
     }
     .navigationTitle("Sync")
@@ -85,6 +86,7 @@ struct SyncView: View {
   private func recentSyncSections(_ runs: [RecentSync], now: Date) -> some View {
     let calendar = localCalendar
     let days = RecentSyncDay.groups(for: runs, calendar: calendar)
+    let rowIndices = Dictionary(uniqueKeysWithValues: runs.enumerated().map { ($0.element.id, $0.offset) })
     return ForEach(days) { day in
       Section {
         ForEach(day.runs) { run in
@@ -93,7 +95,7 @@ struct SyncView: View {
                           connectsAbove: run.id != day.runs.first?.id, connectsBelow: run.id != day.runs.last?.id)
           }
           .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-          .accessibilityIdentifier("RecentSyncRow\(runs.firstIndex(of: run) ?? 0)")
+          .accessibilityIdentifier("RecentSyncRow\(rowIndices[run.id] ?? 0)")
         }
       } header: {
         VStack(alignment: .leading, spacing: 8) {
@@ -119,17 +121,19 @@ struct SyncView: View {
     }
   }
 
-  private func transitionDates(for state: SyncOperationState, lastSuccess: Date?) -> [Date] {
-    var dates = [Date.distantPast]
+  private func transitionDates(for state: SyncOperationState, lastSuccess: Date?, runs: [RecentSync]) -> [Date] {
+    let calendar = localCalendar
+    var dates = Set(runs.compactMap { syncHistoryRange.expiration(for: $0.date, calendar: calendar) })
+    dates.insert(.distantPast)
     if case .running(let progress) = state, progress.trigger != .background {
-      dates.append(progress.startedAt.addingTimeInterval(3))
+      dates.insert(progress.startedAt.addingTimeInterval(3))
     }
-    if case .failed(let failure) = state, let deadline = failure.retryAfter { dates.append(deadline) }
-    if let lastSuccess { dates.append(lastSuccess.addingTimeInterval(AppConstants.staleNoticeInterval)) }
+    if case .failed(let failure) = state, let deadline = failure.retryAfter { dates.insert(deadline) }
+    if let lastSuccess { dates.insert(lastSuccess.addingTimeInterval(AppConstants.staleNoticeInterval)) }
     if let nextDay = localCalendar.dateInterval(of: .day, for: .now)?.end {
-      dates.append(nextDay)
+      dates.insert(nextDay)
       // All relative labels become absolute within two day boundaries.
-      if let followingDay = localCalendar.date(byAdding: .day, value: 1, to: nextDay) { dates.append(followingDay) }
+      if let followingDay = localCalendar.date(byAdding: .day, value: 1, to: nextDay) { dates.insert(followingDay) }
     }
     return dates.sorted()
   }

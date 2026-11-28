@@ -21,6 +21,7 @@ struct PumpSyncApp: App {
     WindowGroup {
       AppView()
         .environment(services)
+        .defaultAppStorage(services.preferences)
         .onChange(of: scenePhase, initial: true) { _, phase in
           services.foregroundRecovery.setScenePhase(phase)
           if phase == .background {

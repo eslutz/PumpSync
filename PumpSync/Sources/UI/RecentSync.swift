@@ -1,5 +1,24 @@
 import Foundation
 
+enum SyncHistoryRange: Int, CaseIterable {
+  case sevenDays = 7
+  case fourteenDays = 14
+  case thirtyDays = 30
+
+  static let preferenceKey = "sync-history-range"
+  static let defaultRange = Self.sevenDays
+
+  var title: String { String(localized: "Past \(rawValue) days") }
+
+  func includes(_ date: Date, relativeTo now: Date, calendar: Calendar) -> Bool {
+    expiration(for: date, calendar: calendar).map { now < $0 } ?? true
+  }
+
+  func expiration(for date: Date, calendar: Calendar) -> Date? {
+    calendar.date(byAdding: .day, value: rawValue, to: calendar.startOfDay(for: date))
+  }
+}
+
 struct RecentSync: Identifiable, Equatable {
   enum ID: Hashable {
     case attempt(scope: UUID, operation: UUID)
