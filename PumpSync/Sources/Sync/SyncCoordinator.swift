@@ -119,13 +119,7 @@ final class SyncCoordinator {
       attempts: (attemptStore.active.map { [$0] } ?? []) + attemptStore.history)
   }
 
-  var recentSyncs: [RecentSync] { Array(retainedSyncs.prefix(3)) }
-
-  func retainedSync(id: RecentSync.ID) -> RecentSync? {
-    retainedSyncs.first { $0.id == id }
-  }
-
-  private var retainedSyncs: [RecentSync] {
+  var recentSyncs: [RecentSync] {
     guard ownsDisplayedHistory else { return [] }
     return RecentSync.retained(metadata: syncMetadataStore.metadata, attempts: attemptStore.history)
   }
@@ -253,47 +247,10 @@ final class SyncCoordinator {
     }
   }
 
-  @discardableResult
-  func refreshIfStale(reason: SyncTriggerReason, lease: SyncExecutionLease? = nil) async -> SyncRunOutcome {
-    guard !Task.isCancelled else { return .canceled }
-    // Join an existing owner before evaluating freshness: it may be committing
-    // the success that makes this request fresh.
-    if syncTask != nil { return await run(reason: reason, lease: lease) }
-    if reason == .background {
-      diagnostics?.record(
-        source: .sync,
-        title: "Background sync policy evaluated",
-        message: "build=\(BackgroundSyncDiagnostics.buildNumber) reason=background decision=sync policy=grantedTask"
-      )
-      return await run(reason: reason, lease: lease)
-    }
-
-    guard shouldRefresh(reason: reason) else { return .skippedFresh }
-    return await run(reason: reason, lease: lease)
-  }
-
-  /// Check freshness when the foreground scene can perform an import.
+  /// Check for new records when the foreground scene can perform an import.
   @discardableResult
   func reconcileForegroundRecovery() async -> SyncRunOutcome {
-    await refreshIfStale(reason: .appOpen)
-  }
-
-  private func shouldRefresh(reason: SyncTriggerReason) -> Bool {
-    reconcileHistoryOwner()
-    let lastSuccessfulSyncAt = syncMetadataStore.metadata.lastSuccessfulSyncAt
-    let ageSeconds = lastSuccessfulSyncAt.map { max(0, Date().timeIntervalSince($0)) }
-    let shouldRefresh = ageSeconds.map { $0 >= AppConstants.staleSyncInterval } ?? true
-    let ageDescription = ageSeconds.map { String(Int($0)) } ?? "none"
-    diagnostics?.record(
-      source: .sync,
-      title: "Background sync freshness evaluated",
-      message: "build=\(BackgroundSyncDiagnostics.buildNumber) reason=\(reason.rawValue) decision=\(shouldRefresh ? "sync" : "skip") lastSuccessAgeSeconds=\(ageDescription) targetSeconds=\(Int(AppConstants.staleSyncInterval))"
-    )
-
-    if !shouldRefresh {
-      diagnostics?.record(source: .sync, title: "Sync skipped", message: "Last successful sync is within the four-hour freshness target.")
-    }
-    return shouldRefresh
+    await run(reason: .appOpen)
   }
 
   func startManualSync() {
@@ -648,7 +605,7 @@ final class SyncCoordinator {
   }
 
   func performBackgroundSync(lease: SyncExecutionLease) async -> Bool {
-    await refreshIfStale(reason: .background, lease: lease).succeeded
+    await run(reason: .background, lease: lease).succeeded
   }
 
 }

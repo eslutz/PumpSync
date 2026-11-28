@@ -24,7 +24,7 @@ struct SyncView: View {
       let now = max(context.date, .now)
       let action = primaryAction(for: state)
       let status = status(for: state, now: now)
-      let showsStale = history?.lastSuccess.map { now.timeIntervalSince($0) >= AppConstants.staleSyncInterval } ?? false
+      let showsStale = history?.lastSuccess.map { now.timeIntervalSince($0) >= AppConstants.staleNoticeInterval } ?? false
 
       Form {
         if status != nil || showsStale {
@@ -60,8 +60,9 @@ struct SyncView: View {
         .padding(.horizontal, 16)
         .frame(maxWidth: maximumContentWidth)
         .padding(.top, 8)
-        .padding(.bottom, 6)
+        .padding(.bottom, 16)
         .frame(maxWidth: .infinity)
+        .background(Color(uiColor: .systemGroupedBackground))
       }
     }
     .navigationTitle("Sync")
@@ -109,6 +110,11 @@ struct SyncView: View {
             .accessibilityAddTraits(.isHeader)
         }
         .textCase(nil)
+      } footer: {
+        if day.id == days.last?.id {
+          // Let the final card scroll fully above the pinned action in compact height.
+          Color.clear.frame(height: 16).accessibilityHidden(true)
+        }
       }
     }
   }
@@ -119,7 +125,7 @@ struct SyncView: View {
       dates.append(progress.startedAt.addingTimeInterval(3))
     }
     if case .failed(let failure) = state, let deadline = failure.retryAfter { dates.append(deadline) }
-    if let lastSuccess { dates.append(lastSuccess.addingTimeInterval(AppConstants.staleSyncInterval)) }
+    if let lastSuccess { dates.append(lastSuccess.addingTimeInterval(AppConstants.staleNoticeInterval)) }
     if let nextDay = localCalendar.dateInterval(of: .day, for: .now)?.end {
       dates.append(nextDay)
       // All relative labels become absolute within two day boundaries.
@@ -232,19 +238,34 @@ private struct SyncDetailsView: View {
 
   var body: some View {
     let coordinator = services.syncCoordinator
+    let runs = coordinator.recentSyncs
     Form {
-      if let run = coordinator.retainedSync(id: id) {
+      if let run = runs.first(where: { $0.id == id }) {
         Section {
-          LabeledContent("Completed", value: run.completedAt.formatted(date: .abbreviated, time: .standard))
-          LabeledContent("Records received", value: run.returned?.formatted() ?? String(localized: "Not recorded"))
-            .accessibilityIdentifier("SyncRecordsReceived")
-          LabeledContent("Samples saved", value: run.saved?.formatted() ?? String(localized: "Not recorded"))
-            .accessibilityIdentifier("SyncSamplesSaved")
+          if let trigger = run.triggerTitle {
+            LabeledContent("Trigger", value: trigger)
+              .accessibilityIdentifier("SyncTrigger")
+          }
+          if run.outcome != .completed {
+            LabeledContent("Status", value: run.status)
+          }
+          let dateTitle: LocalizedStringKey = if run.completedAt == nil { "Started" }
+          else if run.outcome == .completed { "Completed" }
+          else { "Ended" }
+          LabeledContent(dateTitle, value: run.date.formatted(date: .abbreviated, time: .standard))
+          if run.outcome == .completed || run.returned != nil {
+            LabeledContent("Records received", value: run.returned?.formatted() ?? String(localized: "Not recorded"))
+              .accessibilityIdentifier("SyncRecordsReceived")
+          }
+          if run.outcome == .completed || run.saved != nil {
+            LabeledContent("Samples saved", value: run.saved?.formatted() ?? String(localized: "Not recorded"))
+              .accessibilityIdentifier("SyncSamplesSaved")
+          }
           if let skipped = run.permissionSkipped, skipped > 0 {
             LabeledContent("Awaiting Health write access", value: skipped.formatted())
           }
         }
-        if run.id == coordinator.recentSyncs.first?.id,
+        if run.id == runs.first(where: { $0.outcome == .completed })?.id,
            case .succeeded(let result) = coordinator.dashboardState,
            result.permissionSkipped > 0, services.healthKitService.hasAnyWritePermission, !services.healthKitService.isAuthorized {
           // People who intentionally grant only one Health permission can continue manual imports.
@@ -268,10 +289,15 @@ private struct RecentSyncRow: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 3) {
-      Text(run.completedAt, format: .dateTime.hour().minute())
+      Text(run.date, format: .dateTime.hour().minute())
         .font(isNewest ? .headline : .subheadline.weight(.semibold))
       Text(isNewest ? run.summary : run.compactSummary)
         .font(isNewest ? .body : .subheadline)
+      if let trigger = run.triggerTitle {
+        Text(trigger)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
     }
     .foregroundStyle(Color(uiColor: .label))
     .fixedSize(horizontal: false, vertical: true)
@@ -281,7 +307,7 @@ private struct RecentSyncRow: View {
     .background(alignment: .leading) {
       VStack(spacing: 0) {
         Rectangle().fill(connectsAbove ? Color.secondary.opacity(0.25) : .clear).frame(width: 2)
-        Image(systemName: (run.permissionSkipped ?? 0) > 0 ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+        Image(systemName: run.systemImage)
           .font(.title3)
           .foregroundStyle(.tint)
         Rectangle().fill(connectsBelow ? Color.secondary.opacity(0.25) : .clear).frame(width: 2)

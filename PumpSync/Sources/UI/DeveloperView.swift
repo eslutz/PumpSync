@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct DeveloperView: View {
   @Environment(AppServices.self) private var services
   @State private var copiedInstallationID = false
+  @State private var copiedSupportBundle = false
 
   var body: some View {
     Form {
@@ -27,10 +28,15 @@ struct DeveloperView: View {
         }
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
+        Button(copiedSupportBundle ? "Support Bundle Copied" : "Copy Support Bundle",
+               systemImage: copiedSupportBundle ? "checkmark" : "doc.on.doc", action: copySupportBundle)
+          .accessibilityIdentifier("CopySupportBundle")
+          .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+          .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
       } header: {
         Text("Diagnostics")
       } footer: {
-        Text("Share app and sync diagnostics for troubleshooting. Pump records and sign-in details are excluded.")
+        Text("Share or copy app and sync diagnostics for troubleshooting. Pump records and sign-in details are excluded.")
           .foregroundStyle(Color(uiColor: .label))
           .fixedSize(horizontal: false, vertical: true)
       }
@@ -85,6 +91,13 @@ struct DeveloperView: View {
     DiagnosticsClipboard.copy(installationID)
     copiedInstallationID = true
     UIAccessibility.post(notification: .announcement, argument: "Installation ID copied")
+  }
+
+  private func copySupportBundle() {
+    let context = SupportBundleBuilder.snapshot(services: services)
+    DiagnosticsClipboard.copy(SupportBundleBuilder.build(context: context))
+    copiedSupportBundle = true
+    UIAccessibility.post(notification: .announcement, argument: String(localized: "Support bundle copied"))
   }
 }
 
