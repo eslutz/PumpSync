@@ -42,6 +42,20 @@ final class SyncHistoryOwnershipTests: XCTestCase {
     XCTAssertTrue(RecentSync.retained(metadata: metadata, attempts: attempts).isEmpty)
   }
 
+  func testHistoryRangesIncludeTodayAndExpireAtLocalMidnight() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+    let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 11, day: 5, hour: 12)))
+    for range in SyncHistoryRange.allCases {
+      let cutoff = try XCTUnwrap(calendar.date(byAdding: .day, value: 1 - range.rawValue, to: calendar.startOfDay(for: now)))
+      XCTAssertTrue(range.includes(now, relativeTo: now, calendar: calendar))
+      XCTAssertTrue(range.includes(cutoff, relativeTo: now, calendar: calendar))
+      XCTAssertFalse(range.includes(cutoff.addingTimeInterval(-1), relativeTo: now, calendar: calendar))
+      let expiration = try XCTUnwrap(range.expiration(for: cutoff, calendar: calendar))
+      XCTAssertFalse(range.includes(cutoff, relativeTo: expiration, calendar: calendar))
+    }
+  }
+
   func testRecentSyncDayGroupsUseLocalMidnight() throws {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))

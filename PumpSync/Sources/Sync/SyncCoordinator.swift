@@ -317,6 +317,11 @@ final class SyncCoordinator {
     if let syncTask { return await awaitSyncTask(syncTask, lease: lease, trigger: reason) }
     reconcileHistoryOwner()
     if isRateLimited { return .deferred(.rateLimited) }
+    if reason != .manual, ownsDisplayedHistory,
+       let success = syncMetadataStore.metadata.lastSuccessfulSyncAt,
+       (0..<AppConstants.automaticSyncInterval).contains(Date().timeIntervalSince(success)) {
+      return .skippedFresh
+    }
     guard let task = makeSyncTask(reason: reason) else { return .failed }
     return await awaitSyncTask(task, lease: lease, trigger: reason)
   }
@@ -605,7 +610,8 @@ final class SyncCoordinator {
   }
 
   func performBackgroundSync(lease: SyncExecutionLease) async -> Bool {
-    await run(reason: .background, lease: lease).succeeded
+    let outcome = await run(reason: .background, lease: lease)
+    return outcome.succeeded || outcome == .skippedFresh
   }
 
 }

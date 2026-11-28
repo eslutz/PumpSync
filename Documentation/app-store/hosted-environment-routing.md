@@ -1,5 +1,7 @@
 # Hosted subscription environment routing
 
+> **Historical reference.** This describes the former hosted application. Use the [direct-client beta guide](direct-beta.md) for the current app.
+
 Purchase, restore, entitlement recovery, and transaction updates carry a typed entitlement containing the signed transaction and StoreKit-verified transaction environment. Unverified, inactive, unrelated-product, and local Xcode transactions cannot create a hosted entitlement in shipping builds. The signed transaction remains the existing server request field; no backend wire change is required.
 
 Sandbox transactions use the fixed `SANDBOX_API_BASE_URL`; production transactions use `PRODUCTION_API_BASE_URL`. These are bundled HTTPS configuration, never transaction-provided destinations. Build configuration selects the initial environment only. A verified environment selection is persisted independently of the build so an App Review sandbox purchase in a Release archive continues to recover against nonproduction after relaunch.

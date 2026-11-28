@@ -105,6 +105,14 @@ extension SyncAttempt {
 final class SyncAttemptStore {
   private struct State: Codable { var history: [SyncAttempt] = []; var active: SyncAttempt? }
   private static let key = "sync-attempt-history-v1"
+  static let retentionDays = 30
+
+  private static func retainedHistory(_ history: [SyncAttempt], now: Date) -> [SyncAttempt] {
+    let calendar = Calendar.current
+    guard let cutoff = calendar.date(byAdding: .day, value: 1 - retentionDays, to: calendar.startOfDay(for: now))
+    else { return history }
+    return history.filter { ($0.completedAt ?? $0.startedAt) >= cutoff }
+  }
   private let defaults: UserDefaults
   private let diagnostics: DiagnosticsLogStore?
   private(set) var history: [SyncAttempt]
@@ -114,10 +122,12 @@ final class SyncAttemptStore {
     self.defaults = defaults
     self.diagnostics = diagnostics
     let state = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(State.self, from: $0) } ?? State()
-    history = Array(state.history.prefix(20))
+    history = Self.retainedHistory(state.history, now: now)
     active = state.active
     if let interrupted = active {
       finish(operationID: interrupted.operationID, outcome: .interrupted, reason: .processInterrupted, at: now)
+    } else if history.count != state.history.count {
+      persist()
     }
   }
 
@@ -167,7 +177,7 @@ final class SyncAttemptStore {
     attempt.outcome = outcome
     attempt.reason = reason
     history.insert(attempt, at: 0)
-    history = Array(history.prefix(20))
+    history = Self.retainedHistory(history, now: at)
     active = nil
     persist()
     log(attempt)
@@ -176,6 +186,7 @@ final class SyncAttemptStore {
   func finish(operationID: UUID, result: SyncRunOutcome) {
     switch result {
     case .completed: finish(operationID: operationID, outcome: .completed, reason: .completed)
+    case .skippedFresh: finish(operationID: operationID, outcome: .skipped, reason: .fresh)
     case .blocked(let reason):
       switch reason {
       case .credentials: finish(operationID: operationID, outcome: .blocked, reason: .credentials)

@@ -17,7 +17,7 @@ final class SyncAttemptStoreTests: XCTestCase {
       "requestLinks": Array(repeating: link, count: 34)
     ]
     defaults.set(try JSONSerialization.data(withJSONObject: ["history": [legacy]]), forKey: "sync-attempt-history-v1")
-    let store = SyncAttemptStore(defaults: defaults)
+    let store = SyncAttemptStore(defaults: defaults, now: Date(timeIntervalSinceReferenceDate: 0))
     let attempt = try XCTUnwrap(store.history.first)
     XCTAssertEqual(attempt.reason, .recovery(.missingEntitlement))
     XCTAssertEqual(attempt.requestLinks.count, 32)
@@ -68,25 +68,35 @@ final class SyncAttemptStoreTests: XCTestCase {
       XCTAssertNotNil(attempt.protectedDataAvailable)
       XCTAssertNil(attempt.durationSeconds)
       XCTAssertTrue(SyncAttemptStore.description(attempt).contains("durationSeconds=unknown"))
-      XCTAssertEqual(SyncAttemptStore(defaults: defaults).history, restarted.history)
+      XCTAssertEqual(SyncAttemptStore(defaults: defaults, now: Date(timeIntervalSince1970: 60_000)).history, restarted.history)
     }
   }
 
-  func testHistoryRetainsTwentyAndActive() throws {
+  func testHistoryRetainsThirtyDaysAcrossLaunchWithoutTheOldCountCap() throws {
     let suite = "AttemptBound.\(UUID())"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let store = SyncAttemptStore(defaults: defaults)
+    let calendar = Calendar.current
+    let today = calendar.startOfDay(for: .now)
+    let cutoff = try XCTUnwrap(calendar.date(byAdding: .day, value: -29, to: today))
+    let expired = cutoff.addingTimeInterval(-1)
+    let expiredID = UUID()
+    store.begin(operationID: expiredID, trigger: .manual, at: expired)
+    store.finish(operationID: expiredID, outcome: .blocked, reason: .healthPermission, at: expired)
     for _ in 0..<25 {
       let id = UUID()
-      store.begin(operationID: id, trigger: .manual)
-      store.finish(operationID: id, outcome: .blocked, reason: .healthPermission)
+      store.begin(operationID: id, trigger: .manual, at: cutoff)
+      store.finish(operationID: id, outcome: .blocked, reason: .healthPermission, at: cutoff)
     }
-    XCTAssertEqual(store.history.count, 20)
+    XCTAssertEqual(store.history.count, 26)
+    XCTAssertEqual(SyncAttemptStore(defaults: defaults, now: today).history.count, 25)
     let id = UUID()
     store.begin(operationID: id, trigger: .background)
     store.finish(operationID: UUID(), outcome: .completed, reason: .completed)
     XCTAssertEqual(store.active?.operationID, id)
-    XCTAssertEqual(store.history.count, 20)
+    store.finish(operationID: id, outcome: .completed, reason: .completed, at: today)
+    XCTAssertEqual(store.history.count, 26)
+    XCTAssertFalse(store.history.contains { $0.operationID == expiredID })
   }
 }

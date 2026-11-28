@@ -43,6 +43,7 @@ enum SyncDeferralReason: Equatable {
 
 enum SyncRunOutcome: Equatable {
   case completed
+  case skippedFresh
   case blocked(SyncBlockReason)
   case deferred(SyncDeferralReason)
   case canceled

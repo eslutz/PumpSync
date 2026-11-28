@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
   @Environment(AppServices.self) private var services
+  @AppStorage(SyncHistoryRange.preferenceKey) private var syncHistoryRange = SyncHistoryRange.defaultRange
 
   var body: some View {
     Form {
@@ -38,6 +39,15 @@ struct SettingsView: View {
           }
         }
         .accessibilityIdentifier("InsulinConcentrationLink")
+
+        Picker("Sync History", selection: $syncHistoryRange) {
+          ForEach(SyncHistoryRange.allCases, id: \.self) { range in
+            Text(range.title).tag(range)
+          }
+        }
+        .pickerStyle(.menu)
+        .accessibilityValue(Text(syncHistoryRange.title))
+        .accessibilityIdentifier("SyncHistoryRangePicker")
       } header: {
         Text("Account and Imports").foregroundStyle(.primary)
       }
