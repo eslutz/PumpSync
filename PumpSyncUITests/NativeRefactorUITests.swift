@@ -33,7 +33,7 @@ final class NativeRefactorUITests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "TandemAccountLink").count, 1)
         capture("native-settings", app: app)
         open("TandemAccountLink", app: app)
-        XCTAssertTrue(app.buttons["Change Account Details"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["EditSavedTandemAccount"].waitForExistence(timeout: 5))
         capture("native-tandem", app: app)
     }
 
@@ -106,12 +106,25 @@ final class NativeRefactorUITests: XCTestCase {
         // Follow the Settings row order. At maximum text size, revealing a
         // later row can recycle earlier rows out of the accessibility tree.
         open("TandemAccountLink", app: app)
-        assertReadableText("Saved on this device", app: app, bodyLineHeight: bodyLineHeight,
+        assertReadableText("Password saved on this device", app: app, bodyLineHeight: bodyLineHeight,
             evidenceName: "native-typography-tandem-password")
-        let edit = app.buttons["Change Account Details"].firstMatch
+        let passwordStatus = app.staticTexts["SavedPasswordStatus"]
+        XCTAssertEqual(passwordStatus.label, "Password saved on this device")
+        if category.isAccessibilityCategory {
+            XCTAssertGreaterThan(passwordStatus.frame.height, bodyLineHeight * 1.5,
+                "The password message must wrap at the largest text size")
+        }
+        attachText("category=\(category.rawValue) frame=\(passwordStatus.frame)",
+            named: "saved-password-text-size")
+        let edit = app.buttons["EditSavedTandemAccount"].firstMatch
         revealEnd(of: edit, in: app, minimumVisibleHeight: bodyLineHeight)
         XCTAssertEqual(edit.label, "Change Account Details")
         XCTAssertGreaterThanOrEqual(edit.frame.height, 44)
+        if category.isAccessibilityCategory {
+            XCTAssertGreaterThan(edit.frame.height, bodyLineHeight * 1.5,
+                "The edit button label must wrap at the largest text size")
+        }
+        attachText("category=\(category.rawValue) frame=\(edit.frame)", named: "saved-account-button-text-size")
         if category.isAccessibilityCategory {
             XCTAssertGreaterThan(edit.frame.height, 44 * 1.5,
                 "The account action must grow with the system text size.")
@@ -156,7 +169,7 @@ final class NativeRefactorUITests: XCTestCase {
     private func auditSettingsDetails(_ app: XCUIApplication, expectsSystemTabFindings: Bool) {
         settings(app)
         open("TandemAccountLink", app: app)
-        XCTAssertTrue(app.buttons["Change Account Details"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["EditSavedTandemAccount"].waitForExistence(timeout: 5))
         capture("native-tandem-accessibility", app: app)
         audit(app, screen: "Tandem", expectsSystemTabFindings: expectsSystemTabFindings)
 

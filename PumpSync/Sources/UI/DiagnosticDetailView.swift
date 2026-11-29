@@ -1,5 +1,5 @@
 import SwiftUI
-import UIKit
+import Accessibility
 
 struct DiagnosticDetailView: View {
   let title: String
@@ -175,7 +175,7 @@ private struct DiagnosticExportActions: ToolbarContent {
     Button(copied ? "Entry Copied" : "Copy Entry", systemImage: copied ? "checkmark" : "doc.on.doc") {
       DiagnosticsClipboard.copy(text)
       copied = true
-      UIAccessibility.post(notification: .announcement, argument: "Entry copied")
+      AccessibilityNotification.Announcement(String(localized: "Entry copied")).post()
     }
     .accessibilityIdentifier("CopyDiagnosticEntry")
     .accessibilityValue(copied ? "Copied" : "")

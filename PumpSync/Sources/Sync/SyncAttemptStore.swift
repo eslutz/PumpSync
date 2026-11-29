@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import UIKit
 
 enum SyncAttemptStage: String, Codable { case recovering, validating, downloading, updatingHealth, terminal }
 enum SyncImportCheckpoint: String, Codable {
@@ -148,7 +147,7 @@ final class SyncAttemptStore {
 
   func checkpoint(operationID: UUID, checkpoint: SyncImportCheckpoint, at: Date = Date()) {
     guard active?.operationID == operationID else { return }
-    active?.protectedDataAvailable = UIApplication.shared.isProtectedDataAvailable
+    active?.protectedDataAvailable = AppSystemServices.isProtectedDataAvailable
     active?.importCheckpoint = checkpoint
     active?.lastObservedAt = at
     persistAndLog()

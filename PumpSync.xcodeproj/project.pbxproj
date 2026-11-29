@@ -30,6 +30,7 @@
 		3DF7E610B1AD6C07E73D3C2D /* NativeRefactorUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB40C747CDEDC65F297E4AE1 /* NativeRefactorUITests.swift */; };
 		3E286C4B95AFB3B52EC510A9 /* SyncFeedbackSequenceFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF3AE1D15FAB37619F97ED64 /* SyncFeedbackSequenceFixture.swift */; };
 		421C997A67F2E8CD8C267776 /* PumpSyncShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = C76434E254C6352CDE2A0DA2 /* PumpSyncShortcuts.swift */; };
+		43662A009050C9C64E3E2155 /* AppSystemServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC77F1F0F399B4BC9023F9FE /* AppSystemServices.swift */; };
 		455440DDF06E9792E4918AA1 /* SyncInlineStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99E45C3092C1B9784FF1FBB0 /* SyncInlineStatus.swift */; };
 		4B1996FFD6D13069E41E67B1 /* AppIntents.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 10F7390B50D9D2234643FE21 /* AppIntents.framework */; };
 		4BA9367AC56377C9CD9B15FB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 36ABBE2A707B83D4D4006E57 /* Assets.xcassets */; };
@@ -212,6 +213,7 @@
 		E2174C19E918FBCCB77404C9 /* ImportPreviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportPreviewTests.swift; sourceTree = "<group>"; };
 		E86C5E3A2FF717124BE9EE65 /* PolicyURLTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolicyURLTests.swift; sourceTree = "<group>"; };
 		E9BE8DF10D82A15535948164 /* PrivacyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyView.swift; sourceTree = "<group>"; };
+		EC77F1F0F399B4BC9023F9FE /* AppSystemServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSystemServices.swift; sourceTree = "<group>"; };
 		EECAFDF2AB209FBE7E83B329 /* SyncDiagnosticContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncDiagnosticContext.swift; sourceTree = "<group>"; };
 		F30B5E581A055E04732AFED2 /* DirectTandemDataSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectTandemDataSource.swift; sourceTree = "<group>"; };
 		F57320D50B3E96C71BB07264 /* SyncViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncViewTests.swift; sourceTree = "<group>"; };
@@ -434,6 +436,7 @@
 				178ADA56A44AFD519D1ABCA7 /* AppConstants.swift */,
 				25627B66B5FFC3BEAD2108EE /* AppLaunchEnvironment.swift */,
 				C23E211038A242211F7416AF /* AppServices.swift */,
+				EC77F1F0F399B4BC9023F9FE /* AppSystemServices.swift */,
 				9E85545B2A7D3EE4285CD12F /* AppView.swift */,
 				416DAE5CEC232286E3D66D00 /* DiagnosticEventGroup.swift */,
 				6242F12FEB31781202B2D1C0 /* DiagnosticPresentation.swift */,
@@ -591,6 +594,7 @@
 				9B39CFF910647ED539489752 /* AppConstants.swift in Sources */,
 				0ED99E75A53490C4E83A40F0 /* AppLaunchEnvironment.swift in Sources */,
 				2E581DC0577F1D384651346A /* AppServices.swift in Sources */,
+				43662A009050C9C64E3E2155 /* AppSystemServices.swift in Sources */,
 				18701BDFE904793BC7E5CEB8 /* AppView.swift in Sources */,
 				D37A29BA9341593037F2AF8D /* BackgroundSyncDiagnostics.swift in Sources */,
 				4D208B7D49A8858765E583E9 /* BackgroundSyncScheduler.swift in Sources */,

@@ -1,7 +1,6 @@
 import CoreTransferable
 import UniformTypeIdentifiers
 import Foundation
-import UIKit
 
 struct AppBundleInfo {
   let version: String
@@ -81,8 +80,8 @@ enum SupportBundleBuilder {
   static func snapshot(services: AppServices) -> SupportBundleContext {
     SupportBundleContext(
       bundleInfo: AppBundleInfo(),
-      systemVersion: UIDevice.current.systemVersion,
-      deviceModel: UIDevice.current.model,
+      systemVersion: AppSystemServices.systemVersion,
+      deviceModel: AppSystemServices.deviceModel,
       syncMetadata: services.syncMetadataStore.metadata,
       appDiagnostics: Array(services.diagnosticsLogStore.entries.prefix(50)),
       nativeDiagnostics: Array(services.nativeDiagnosticsStore.entries.prefix(50)),

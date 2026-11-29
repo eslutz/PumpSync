@@ -21,28 +21,79 @@ struct TandemCredentialForm: View {
   private enum CredentialField { case username, password }
 
   var body: some View {
-    Form {
-      if services.credentialStore.hasStoredCredentials && !isEditing {
-        if services.credentialStore.needsDirectReconnect {
-          Section {
-            Button {
-              validation.start { await reconnectSavedAccount() }
-            } label: {
-              if isValidating { ProgressView("Connecting to Tandem…") }
-              else { Label("Reconnect to Tandem", systemImage: "key.fill") }
-            }
-            .disabled(isValidating || services.syncCoordinator.hasActiveSyncExecution)
-          } footer: {
-            Text("Use the sign-in saved on this device to connect directly to Tandem.")
+    accountScreen
+    .scrollDismissesKeyboard(.interactively)
+    .privacySensitive()
+    .redacted(reason: scenePhase == .active ? [] : .privacy)
+    .navigationTitle("Tandem")
+    .navigationBarTitleDisplayMode(.inline)
+    .onAppear(perform: load)
+    .onDisappear(perform: discardDraft)
+    .onChange(of: editingScreenDepartureID) { _, _ in discardDraft() }
+    .onChange(of: scenePhase) { _, newPhase in
+      // A revealed password must not survive backgrounding: the plain
+      // TextField (unlike SecureField) would otherwise be captured in the
+      // app-switcher snapshot and remain visible on return.
+      if newPhase != .active {
+        isShowingPassword = false
+        password = ""
+        validation.cancel()
+      }
+    }
+    .confirmationDialog("Remove this account?", isPresented: $isConfirmingRemoval, titleVisibility: .visible) {
+      Button("Remove Account", role: .destructive, action: delete)
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("Removes the Tandem sign-in from this device and stops pump sync until you save an account again. The next account will start with a new sync history. You can manage previous imports in Apple Health.")
+    }
+    .alert(
+      alert?.title ?? "",
+      isPresented: Binding(
+        get: { alert != nil },
+        set: { isPresented in
+          if !isPresented {
+            alert = nil
           }
         }
-        SavedTandemAccountSections(
-          username: baselineUsername, region: baselineRegion,
-          canEdit: !isValidating && !services.syncCoordinator.hasActiveSyncExecution,
-          canRemove: !isValidating && !services.syncCoordinator.hasActiveSyncExecution,
-          edit: { isEditing = true }, remove: { isConfirmingRemoval = true }
-        )
-      } else {
+      ),
+      presenting: alert
+    ) { _ in
+      Button("OK", role: .cancel) {}
+    } message: { alert in
+      Text(alert.message)
+    }
+  }
+
+  @ViewBuilder
+  private var accountScreen: some View {
+    if services.credentialStore.hasStoredCredentials && !isEditing {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 20) {
+          if services.credentialStore.needsDirectReconnect {
+            VStack(alignment: .leading, spacing: 8) {
+              Button {
+                validation.start { await reconnectSavedAccount() }
+              } label: {
+                if isValidating { ProgressView("Connecting to Tandem…") }
+                else { Label("Reconnect to Tandem", systemImage: "key.fill") }
+              }
+              .disabled(isValidating || services.syncCoordinator.hasActiveSyncExecution)
+
+              Text("Use the sign-in saved on this device to connect directly to Tandem.")
+            }
+          }
+          SavedTandemAccountSections(
+            username: baselineUsername, region: baselineRegion,
+            canEdit: !isValidating && !services.syncCoordinator.hasActiveSyncExecution,
+            canRemove: !isValidating && !services.syncCoordinator.hasActiveSyncExecution,
+            edit: { isEditing = true }, remove: { isConfirmingRemoval = true }
+          )
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    } else {
+      Form {
         Section {
           TextField("Username", text: $username)
             .textContentType(.username)
@@ -118,46 +169,6 @@ struct TandemCredentialForm: View {
         .headerProminence(.increased)
         .disabled(isValidating)
       }
-    }
-    .scrollDismissesKeyboard(.interactively)
-    .privacySensitive()
-    .redacted(reason: scenePhase == .active ? [] : .privacy)
-    .navigationTitle("Tandem")
-    .navigationBarTitleDisplayMode(.inline)
-    .onAppear(perform: load)
-    .onDisappear(perform: discardDraft)
-    .onChange(of: editingScreenDepartureID) { _, _ in discardDraft() }
-    .onChange(of: scenePhase) { _, newPhase in
-      // A revealed password must not survive backgrounding: the plain
-      // TextField (unlike SecureField) would otherwise be captured in the
-      // app-switcher snapshot and remain visible on return.
-      if newPhase != .active {
-        isShowingPassword = false
-        password = ""
-        validation.cancel()
-      }
-    }
-    .confirmationDialog("Remove this account?", isPresented: $isConfirmingRemoval, titleVisibility: .visible) {
-      Button("Remove Account", role: .destructive, action: delete)
-      Button("Cancel", role: .cancel) {}
-    } message: {
-      Text("Removes the Tandem sign-in from this device and stops pump sync until you save an account again. The next account will start with a new sync history. You can manage previous imports in Apple Health.")
-    }
-    .alert(
-      alert?.title ?? "",
-      isPresented: Binding(
-        get: { alert != nil },
-        set: { isPresented in
-          if !isPresented {
-            alert = nil
-          }
-        }
-      ),
-      presenting: alert
-    ) { _ in
-      Button("OK", role: .cancel) {}
-    } message: { alert in
-      Text(alert.message)
     }
   }
 
@@ -291,7 +302,10 @@ private struct SavedTandemAccountSections: View {
   let remove: () -> Void
 
   var body: some View {
-    Section {
+    Text("Saved Account")
+      .font(.headline)
+      .accessibilityAddTraits(.isHeader)
+    VStack(alignment: .leading, spacing: 12) {
       LabeledContent {
         Text(username)
           .foregroundStyle(Color.primary)
@@ -304,6 +318,7 @@ private struct SavedTandemAccountSections: View {
       .accessibilityElement(children: .combine)
       .accessibilityLabel("Tandem username")
       .accessibilityValue(username)
+      Divider()
       LabeledContent {
         Text(region.title)
           .foregroundStyle(Color.primary)
@@ -313,65 +328,42 @@ private struct SavedTandemAccountSections: View {
           .fixedSize(horizontal: false, vertical: true)
       }
       .font(.body)
-      VStack(alignment: .leading, spacing: 4) {
-        Text("Password")
-          .font(.body)
-        Text("Saved on this device")
-          .font(.body)
-          .foregroundStyle(Color.primary)
-      }
-      EditAccountButton(isEnabled: canEdit, edit: edit)
-    } header: {
-      Text("Saved Account")
+      Divider()
+      Text("Password saved on this device")
+        .font(.body)
         .foregroundStyle(Color.primary)
-    }
-    .headerProminence(.increased)
-    Section {
-      Button(role: .destructive, action: remove) {
-        Label {
-          Text("Remove Account")
-            .font(.body)
-            .lineLimit(nil)
-            .fixedSize(horizontal: false, vertical: true)
-        } icon: {
-          Image(systemName: "trash")
-        }
-        // The default destructive red misses text contrast on a light grouped form.
-        .foregroundStyle(Color(uiColor: UIColor { traits in
-          UIColor.systemRed.resolvedColor(with: traits.modifyingTraits { $0.accessibilityContrast = .high })
-        }))
+        .accessibilityIdentifier("SavedPasswordStatus")
+      Divider()
+      Button(action: edit) {
+        Text("Change Account Details")
+          .font(.body)
+          .multilineTextAlignment(.leading)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(minHeight: 44)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .contentShape(Rectangle())
       }
-      .disabled(!canRemove)
+      .buttonStyle(.borderless)
+      .disabled(!canEdit)
+      .accessibilityIdentifier("EditSavedTandemAccount")
     }
-  }
-}
-
-/// Lets the native control expose the same Dynamic Type font used to draw its title.
-private struct EditAccountButton: UIViewRepresentable {
-  let isEnabled: Bool
-  let edit: () -> Void
-
-  func makeUIView(context: Context) -> UIButton {
-    let button = UIButton(type: .system)
-    button.contentHorizontalAlignment = .leading
-    button.setTitle("Change Account Details", for: .normal)
-    button.titleLabel?.font = .preferredFont(forTextStyle: .body)
-    button.titleLabel?.adjustsFontForContentSizeCategory = true
-    button.titleLabel?.numberOfLines = 0
-    button.titleLabel?.lineBreakMode = .byWordWrapping
-    return button
-  }
-
-  func updateUIView(_ button: UIButton, context: Context) {
-    button.isEnabled = isEnabled
-    // A constant identifier replaces the previous action when SwiftUI updates the view.
-    button.addAction(UIAction(identifier: .init("editAccount")) { _ in edit() }, for: .touchUpInside)
-  }
-
-  func sizeThatFits(_ proposal: ProposedViewSize, uiView button: UIButton, context: Context) -> CGSize? {
-    guard let width = proposal.width, let title = button.titleLabel else { return nil }
-    let titleSize = title.sizeThatFits(.init(width: width, height: .greatestFiniteMagnitude))
-    return .init(width: width, height: max(44, ceil(titleSize.height)))
+    .padding()
+    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
+    Button(role: .destructive, action: remove) {
+      Label {
+        Text("Remove Account")
+          .font(.body)
+          .lineLimit(nil)
+          .fixedSize(horizontal: false, vertical: true)
+          .foregroundStyle(Color("DestructiveActionColor"))
+      } icon: {
+        Image(systemName: "trash")
+          .foregroundStyle(Color("DestructiveActionColor"))
+      }
+    }
+    .buttonStyle(.bordered)
+    .controlSize(.large)
+    .disabled(!canRemove)
   }
 }
 
@@ -384,9 +376,12 @@ private struct CredentialAlert: Identifiable {
 #if DEBUG
 #Preview("Saved Tandem account") {
   NavigationStack {
-    Form {
-      SavedTandemAccountSections(username: "demo@example.com", region: .us,
-        canEdit: true, canRemove: true, edit: {}, remove: {})
+    ScrollView {
+      VStack(alignment: .leading, spacing: 20) {
+        SavedTandemAccountSections(username: "demo@example.com", region: .us,
+          canEdit: true, canRemove: true, edit: {}, remove: {})
+      }
+      .padding()
     }
     .navigationTitle("Tandem")
   }

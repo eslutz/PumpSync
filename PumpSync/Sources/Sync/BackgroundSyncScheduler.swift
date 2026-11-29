@@ -1,7 +1,6 @@
 import BackgroundTasks
 import Foundation
 import Synchronization
-import UIKit
 
 enum BackgroundExecutionOutcome: Equatable {
   case completed(Bool)
@@ -269,7 +268,7 @@ final class BackgroundSyncScheduler {
     guard backgroundRefreshStatusObserver == nil else { return }
     let onEvent = onEvent
     backgroundRefreshStatusObserver = NotificationCenter.default.addObserver(
-      forName: UIApplication.backgroundRefreshStatusDidChangeNotification,
+      forName: AppSystemServices.backgroundRefreshStatusDidChange,
       object: nil,
       queue: .main
     ) { _ in
@@ -283,22 +282,10 @@ final class BackgroundSyncScheduler {
   }
 
   private static func runtimeContext(phase: String) -> String {
-    let refreshStatus: BackgroundRefreshAvailability
-    switch UIApplication.shared.backgroundRefreshStatus {
-    case .available:
-      refreshStatus = .available
-    case .denied:
-      refreshStatus = .denied
-    case .restricted:
-      refreshStatus = .restricted
-    @unknown default:
-      refreshStatus = .unknown
-    }
-
     return BackgroundSyncDiagnostics.schedulingContext(
       buildNumber: BackgroundSyncDiagnostics.buildNumber,
       phase: phase,
-      refreshStatus: refreshStatus,
+      refreshStatus: AppSystemServices.backgroundRefreshAvailability,
       isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled
     )
   }
