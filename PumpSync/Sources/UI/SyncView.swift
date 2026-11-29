@@ -44,8 +44,10 @@ struct SyncView: View {
 
         recentSyncSections(recent.filter { syncHistoryRange.includes($0.date, relativeTo: now, calendar: localCalendar) }, now: now)
       }
-      .scrollEdgeEffectStyle(.soft, for: .bottom)
-      .safeAreaBar(edge: .bottom, spacing: 0) {
+      // Keep history visible under the floating controls. The inset reserves
+      // scroll room for the last row without applying a second edge blur.
+      .scrollEdgeEffectHidden(true, for: .bottom)
+      .safeAreaInset(edge: .bottom, spacing: 0) {
         Button { perform(action) } label: {
           Text(actionTitle(action))
             .foregroundStyle(.white)
