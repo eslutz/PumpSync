@@ -1,6 +1,5 @@
 import SwiftUI
-import UIKit
-import UniformTypeIdentifiers
+import Accessibility
 
 struct DeveloperView: View {
   @Environment(AppServices.self) private var services
@@ -37,7 +36,7 @@ struct DeveloperView: View {
         Text("Diagnostics")
       } footer: {
         Text("Share or copy app and sync diagnostics for troubleshooting. Pump records and sign-in details are excluded.")
-          .foregroundStyle(Color(uiColor: .label))
+          .foregroundStyle(Color.primary)
           .fixedSize(horizontal: false, vertical: true)
       }
       .headerProminence(.increased)
@@ -90,20 +89,13 @@ struct DeveloperView: View {
     guard let installationID = services.legacyInstallationID else { return }
     DiagnosticsClipboard.copy(installationID)
     copiedInstallationID = true
-    UIAccessibility.post(notification: .announcement, argument: "Installation ID copied")
+    AccessibilityNotification.Announcement(String(localized: "Installation ID copied")).post()
   }
 
   private func copySupportBundle() {
     let context = SupportBundleBuilder.snapshot(services: services)
     DiagnosticsClipboard.copy(SupportBundleBuilder.build(context: context))
     copiedSupportBundle = true
-    UIAccessibility.post(notification: .announcement, argument: String(localized: "Support bundle copied"))
-  }
-}
-
-enum DiagnosticsClipboard {
-  @MainActor static func copy(_ string: String) {
-    UIPasteboard.general.setItems([[UTType.plainText.identifier: DiagnosticsRedactor.redacted(string)]],
-      options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(2 * 60)])
+    AccessibilityNotification.Announcement(String(localized: "Support bundle copied")).post()
   }
 }

@@ -56,7 +56,7 @@ private struct HealthAccessContent: View {
           .foregroundStyle(Color.primary)
       } footer: {
         Text("PumpSync requests write access only.")
-          .foregroundStyle(Color(uiColor: .label))
+          .foregroundStyle(Color.primary)
           .fixedSize(horizontal: false, vertical: true)
       }
       .headerProminence(.increased)

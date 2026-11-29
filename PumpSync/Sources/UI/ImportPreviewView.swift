@@ -11,7 +11,7 @@ struct ImportPreviewView: View {
             if scenePhase == .active {
                 records
             } else {
-                Color(uiColor: .systemGroupedBackground)
+                Color("SourcePrivacyBackground")
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
             }

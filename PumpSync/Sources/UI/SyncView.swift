@@ -102,13 +102,13 @@ struct SyncView: View {
           if day.id == days.first?.id {
             Text("Recent syncs")
               .font(.title2.weight(.semibold))
-              .foregroundStyle(Color(uiColor: .label))
+              .foregroundStyle(Color.primary)
               .accessibilityAddTraits(.isHeader)
               .accessibilityIdentifier("RecentSyncsHeading")
           }
           Text(day.title(now: now, calendar: calendar))
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color(uiColor: .label))
+            .foregroundStyle(Color.primary)
             .accessibilityAddTraits(.isHeader)
         }
         .textCase(nil)
@@ -303,7 +303,7 @@ private struct RecentSyncRow: View {
           .foregroundStyle(.secondary)
       }
     }
-    .foregroundStyle(Color(uiColor: .label))
+    .foregroundStyle(Color.primary)
     .fixedSize(horizontal: false, vertical: true)
     .padding(.vertical, 10)
     .frame(minHeight: 44)

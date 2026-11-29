@@ -1,11 +1,11 @@
 #if DEBUG
 import SwiftUI
-import UIKit
 
 /// Opt-in UI-test driver. Only synthetic screenshot services may reach it;
 /// it changes presentation state without network requests or Health writes.
 struct SyncFeedbackSequenceFixture: ViewModifier {
   @Environment(AppServices.self) private var services
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var step = 0
   @State private var startedAt = Date()
 
@@ -27,11 +27,31 @@ struct SyncFeedbackSequenceFixture: ViewModifier {
         }
         .buttonStyle(.bordered)
         .accessibilityLabel("Advance feedback fixture")
-        .accessibilityValue("\(step)|\(UIApplication.shared.preferredContentSizeCategory.rawValue)")
+        .accessibilityValue("\(step)|\(systemCategory)")
         .accessibilityIdentifier("AdvanceFeedbackFixture")
         .padding(.trailing, 4)
       }
     }
+  }
+
+  private var systemCategory: String {
+    // Keep the UI test evidence comparable to the test runner's UIKit category.
+    let suffix = switch dynamicTypeSize {
+    case .xSmall: "XS"
+    case .small: "S"
+    case .medium: "M"
+    case .large: "L"
+    case .xLarge: "XL"
+    case .xxLarge: "XXL"
+    case .xxxLarge: "XXXL"
+    case .accessibility1: "AccessibilityM"
+    case .accessibility2: "AccessibilityL"
+    case .accessibility3: "AccessibilityXL"
+    case .accessibility4: "AccessibilityXXL"
+    case .accessibility5: "AccessibilityXXXL"
+    @unknown default: "Unknown"
+    }
+    return "UICTContentSizeCategory\(suffix)"
   }
 
   private func state(for step: Int) -> SyncOperationState {

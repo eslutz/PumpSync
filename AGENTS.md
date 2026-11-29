@@ -27,6 +27,8 @@ Do not create project-, app-, run-, or test-specific simulators. For local iPhon
 
 Use four-space indentation and standard Swift naming: `UpperCamelCase` types, `lowerCamelCase` properties/functions, and filenames matching their primary type. Keep SwiftUI views small, move side effects into services or coordinators, and preserve existing dependency-injection patterns. The direct importer uses regional Tandem Source endpoints.
 
+Use SwiftUI for app views and styles. Keep UIKit system calls for clipboard privacy and diagnostics in `PumpSync/Sources/App/AppSystemServices.swift`. XCTest may use UIKit for simulator instrumentation. GitHub CI runs `Scripts/tests/validate-swiftui-boundary.py` to enforce the app boundary.
+
 ## Testing Guidelines
 
 Use XCTest. Name files `FeatureTests.swift` and test methods for observable behavior. Add focused tests for sync, storage, authentication, and UI-state changes. Use `OS=latest` simulator destinations and run `git diff --check` before committing.

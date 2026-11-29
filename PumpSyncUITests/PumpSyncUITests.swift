@@ -165,7 +165,7 @@ final class PumpSyncUITests: XCTestCase {
     let app = launchScreenshotFixture()
     navigate(to: "Settings", in: app)
     tapNavigationLink("Tandem Account", in: app)
-    app.buttons["Change Account Details"].tap()
+    app.buttons["EditSavedTandemAccount"].tap()
     try enableVoiceOver()
     try focusVoiceOver("Tandem region")
     app.buttons["TandemRegionPicker"].doubleTap()
@@ -403,7 +403,7 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "connection-recovery", from: app)
     recovery.tap()
     XCTAssertTrue(app.navigationBars["Tandem"].waitForExistence(timeout: 5))
-    let edit = app.buttons["Change Account Details"]
+    let edit = app.buttons["EditSavedTandemAccount"]
     revealFormControl(edit, in: app)
     XCTAssertTrue(edit.isHittable)
   }
@@ -853,7 +853,7 @@ final class PumpSyncUITests: XCTestCase {
     tapNavigationLink("Tandem Account", in: app)
     XCTAssertTrue(app.staticTexts["Saved Account"].exists)
     XCTAssertFalse(app.secureTextFields["Tandem password"].exists)
-    app.buttons["Change Account Details"].tap()
+    app.buttons["EditSavedTandemAccount"].tap()
     let password = app.secureTextFields["Tandem password"]
     XCTAssertTrue(password.waitForExistence(timeout: 3))
     XCTAssertEqual(password.value as? String, "Password")
@@ -912,7 +912,7 @@ final class PumpSyncUITests: XCTestCase {
     revealFormControl(save, in: app)
     save.tap()
     XCTAssertTrue(app.staticTexts["Saved Account"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.buttons["Change Account Details"].exists)
+    XCTAssertTrue(app.buttons["EditSavedTandemAccount"].exists)
     attachScreenshot(named: "direct-tandem-account-connected", from: app)
   }
 
@@ -946,7 +946,7 @@ final class PumpSyncUITests: XCTestCase {
       let app = launchScreenshotFixture()
       navigate(to: "Settings", in: app)
       tapNavigationLink("Tandem Account", in: app)
-      app.buttons["Change Account Details"].tap()
+      app.buttons["EditSavedTandemAccount"].tap()
       let username = app.textFields["Tandem username"]
       let password = app.secureTextFields["Tandem password"]
       let region = app.buttons["TandemRegionPicker"]
@@ -972,7 +972,7 @@ final class PumpSyncUITests: XCTestCase {
       }
       XCTAssertTrue(app.staticTexts["Saved Account"].waitForExistence(timeout: 5))
       XCTAssertFalse(password.exists)
-      app.buttons["Change Account Details"].tap()
+      app.buttons["EditSavedTandemAccount"].tap()
       XCTAssertEqual(username.value as? String, savedUsername)
       assertEmptyField(password)
       XCTAssertEqual("\(region.label)|\(region.value as? String ?? "")", savedRegion)
@@ -1102,8 +1102,8 @@ final class PumpSyncUITests: XCTestCase {
     navigate(to: "Settings", in: app)
     tapNavigationLink("Tandem Account", in: app)
     reveal(app.buttons["Remove Account"])
-    for _ in 0..<8 { if app.buttons["Change Account Details"].isHittable { break }; app.swipeDown() }
-    app.buttons["Change Account Details"].tap()
+    for _ in 0..<8 { if app.buttons["EditSavedTandemAccount"].isHittable { break }; app.swipeDown() }
+    app.buttons["EditSavedTandemAccount"].tap()
     reveal(app.buttons["Save Changes"])
     XCTAssertFalse(app.buttons["Save Changes"].isEnabled)
     tapBack(in: app)
@@ -1372,7 +1372,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(sourceHeader.waitForExistence(timeout: 5))
     XCTAssertTrue(app.navigationBars["Tandem"].exists)
     attachScreenshot(named: "remediation-tandem-light", from: app)
-    app.buttons["Change Account Details"].tap()
+    app.buttons["EditSavedTandemAccount"].tap()
     let regionPicker = app.buttons["TandemRegionPicker"]
     regionPicker.tap()
     XCTAssertTrue(app.buttons["Europe"].waitForExistence(timeout: 5))

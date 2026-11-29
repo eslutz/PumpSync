@@ -15,6 +15,7 @@ on:
       - "Scripts/tests/test-host-unit.sh"
       - "Scripts/validate-version.sh"
       - "Scripts/validate-swift.sh"
+      - "Scripts/tests/validate-swiftui-boundary.py"
       - "Scripts/ios/validate-tests.sh"
       - "Scripts/ios/validate-cloud-tests.sh"
       - "ci_scripts/**"
@@ -33,6 +34,7 @@ on:
       - "Scripts/tests/test-host-unit.sh"
       - "Scripts/validate-version.sh"
       - "Scripts/validate-swift.sh"
+      - "Scripts/tests/validate-swiftui-boundary.py"
       - "Scripts/ios/validate-tests.sh"
       - "Scripts/ios/validate-cloud-tests.sh"
       - "ci_scripts/**"
@@ -60,6 +62,9 @@ jobs:
         run: |
           python3 Scripts/tests/validate-test-runner-tests.py
           python3 Scripts/tests/validate-test-allocation.py
+
+      - name: Enforce the SwiftUI app boundary
+        run: python3 Scripts/tests/validate-swiftui-boundary.py
 
       - name: Validate release version
         run: |

@@ -1,5 +1,5 @@
 import SwiftUI
-import UIKit
+import Accessibility
 
 struct DiagnosticsLogView: View {
   @Environment(AppServices.self) private var services
@@ -90,7 +90,8 @@ struct DiagnosticsLogView: View {
   private func copyAll() {
     DiagnosticsClipboard.copy(export)
     copied = true
-    UIAccessibility.post(notification: .announcement, argument: destination == .appEvents ? "All app events copied" : "All performance reports copied")
+    let announcement = destination == .appEvents ? String(localized: "All app events copied") : String(localized: "All performance reports copied")
+    AccessibilityNotification.Announcement(announcement).post()
   }
 
   private func clear() {

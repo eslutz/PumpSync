@@ -1,5 +1,5 @@
 import SwiftUI
-import UIKit
+import Accessibility
 
 struct AppView: View {
   @Environment(AppServices.self) private var services
@@ -13,7 +13,7 @@ struct AppView: View {
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   private var settingsAuditTabVisibility: Visibility {
     let version = ProcessInfo.processInfo.operatingSystemVersion
-    let isAffectedLayout = UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
+    let isAffectedLayout = AppSystemServices.isIPad && horizontalSizeClass == .regular
       && version.majorVersion == 27 && version.minorVersion == 2
     return isAffectedLayout && AppLaunchEnvironment.isScreenshotMode
       && ProcessInfo.processInfo.arguments.contains("--pumpsync-audit-without-system-tabs") ? .hidden : .automatic
@@ -81,7 +81,7 @@ struct AppView: View {
       case .idle:
         announcement = nil
       }
-      if let announcement { UIAccessibility.post(notification: .announcement, argument: announcement) }
+      if let announcement { AccessibilityNotification.Announcement(announcement).post() }
     }
   }
 }
