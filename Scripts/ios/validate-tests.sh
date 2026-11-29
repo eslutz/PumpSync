@@ -2,6 +2,7 @@
 # Local simulator preflight. Preserve the raw log for diagnosis.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+sh Scripts/validate-swift.sh
 log_path="${PUMPSYNC_TEST_LOG:-$(mktemp /tmp/pumpsync-test-validation.XXXXXX)}"
 destination="${PUMPSYNC_TEST_DESTINATION:-platform=iOS Simulator,name=iPhone 17,OS=latest}"
 if [[ -n "${PUMPSYNC_DERIVED_DATA_PATH:-}" ]]; then

@@ -26,6 +26,8 @@ if not actual or tuple(map(int, actual[1].split('.'))) < minimum:
     raise SystemExit(f"Select the latest stable Xcode, version {sys.argv[1]} or newer.")
 PYCODE
 
+sh Scripts/validate-swift.sh | tee -a "$results_dir/environment.txt"
+
 xcrun simctl list runtimes available --json | python3 -c '
 import json, sys
 runtime = next((r for r in json.load(sys.stdin)["runtimes"] if r["identifier"] == sys.argv[1] and r.get("isAvailable")), None)
@@ -61,7 +63,7 @@ xcrun simctl ui "$device_id" content_size large
   echo "Commit: $(git rev-parse HEAD)"
   git status --short
 } | tee -a "$results_dir/environment.txt"
-git ls-files -z --cached --others --exclude-standard -- PumpSync PumpSyncTests PumpSyncUITests project.yml PumpSync.xcodeproj Scripts/ios/validate-cloud-tests.sh Scripts/ios/validate-tests.sh \
+git ls-files -z --cached --others --exclude-standard -- PumpSync PumpSyncTests PumpSyncUITests project.yml PumpSync.xcodeproj Scripts/ios/validate-cloud-tests.sh Scripts/ios/validate-tests.sh Scripts/validate-swift.sh \
   | xargs -0 shasum -a 256 > "$results_dir/source-hashes.txt"
 export PUMPSYNC_TEST_DESTINATION="platform=iOS Simulator,id=$device_id"
 
