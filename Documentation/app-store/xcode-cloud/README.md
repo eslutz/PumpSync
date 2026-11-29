@@ -4,6 +4,8 @@
 
 The owner requested reduced Cloud quota use. The `PumpSync` scheme remains the full, unfiltered unit and UI suite used for local preflight. GitHub Actions runs simulator-free checks to preserve compute quotas. The GitHub change does not alter Xcode Cloud workflows. The required local preflight still includes the full suite and standard/maximum accessibility-text checks. No accessibility checks are waived.
 
+The post-clone script requires a Swift 6.4.x compiler for all PumpSync workflows.
+
 The separate `PumpSync Cloud Smoke` scheme runs all unit tests plus two UI smoke checks: app launch and connection-recovery navigation. The Internal Beta test action should use this scheme, remain required, and retain Latest Release Xcode/runtime. The existing required `PumpSync Beta` internal-only archive and automatic Internal Testers distribution must remain unchanged. Verify the live saved workflow before starting a run.
 
 Release requires the full local gate and exact-head GitHub CI to pass before starting Apple Cloud. The full accessibility and UI suite runs on the local iOS 27.0 simulator. The Apple release job runs its existing smoke suite on the latest supported simulator runtime. Verify any known latest-runtime failure locally before release; physical-device acceptance remains separate.

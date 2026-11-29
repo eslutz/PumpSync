@@ -13,6 +13,7 @@ with tempfile.TemporaryDirectory(prefix='pumpsync-test-runner-') as temporary:
     scripts = root / 'Scripts/ios'
     scripts.mkdir(parents=True)
     shutil.copyfile(source, scripts / 'validate-tests.sh')
+    shutil.copyfile(source.parents[1] / 'validate-swift.sh', scripts.parent / 'validate-swift.sh')
     tools = root / 'bin'
     tools.mkdir()
     (tools / 'xcodegen').write_text('#!/bin/bash\nexit 0\n')
@@ -23,6 +24,9 @@ Path(os.environ['CAPTURE']).write_text(json.dumps(sys.argv[1:]))
 print(os.environ.get('FAKE_OUTPUT', 'Tests passed'))
 sys.exit(int(os.environ.get('FAKE_STATUS', '0')))
 ''')
+    (tools / 'xcrun').write_text("""#!/bin/bash
+printf 'Apple Swift version %s (fixture)\\n' "${FAKE_SWIFT_VERSION:-6.4.2}"
+""")
     for tool in tools.iterdir():
         tool.chmod(0o755)
     base = os.environ.copy()
@@ -51,6 +55,11 @@ sys.exit(int(os.environ.get('FAKE_STATUS', '0')))
         actual = json.loads((root / 'args.json').read_text())
         assert actual == prefix + expected, (name, actual)
         print(f'PASS: {name}')
+    for version in ('6.3.3', '6.5.0'):
+        result = subprocess.run(['/bin/bash', str(scripts / 'validate-tests.sh')],
+                                env={**base, 'FAKE_SWIFT_VERSION': version}, text=True, capture_output=True)
+        assert result.returncode == 1 and 'Swift 6.4 compiler' in result.stderr, (version, result)
+        print(f'PASS: reject Swift {version}')
     # Run the actual selector with synthetic simctl JSON. The boot boundary
     # intentionally exits so this test can never boot or modify a simulator.
     preflight = scripts / 'validate-cloud-tests.sh'
@@ -58,6 +67,9 @@ sys.exit(int(os.environ.get('FAKE_STATUS', '0')))
     (tools / 'xcrun').write_text('''#!/usr/bin/env python3
 import json, os, sys
 args = sys.argv[1:]
+if args == ['swiftc', '--version']:
+    print('Apple Swift version 6.4.2 (fixture)')
+    sys.exit(0)
 with open(os.environ['SIM_CALLS'], 'a') as calls:
     print(json.dumps(args), file=calls)
 if args == ['simctl', 'list', 'runtimes', 'available', '--json']:
