@@ -313,15 +313,13 @@ private struct SavedTandemAccountSections: View {
           .fixedSize(horizontal: false, vertical: true)
       }
       .font(.body)
-      LabeledContent {
-        Text("Saved on this device")
-          .foregroundStyle(Color.primary)
-          .fixedSize(horizontal: false, vertical: true)
-      } label: {
+      VStack(alignment: .leading, spacing: 4) {
         Text("Password")
-          .fixedSize(horizontal: false, vertical: true)
+          .font(.body)
+        Text("Saved on this device")
+          .font(.body)
+          .foregroundStyle(Color.primary)
       }
-      .font(.body)
       EditAccountButton(isEnabled: canEdit, edit: edit)
     } header: {
       Text("Saved Account")

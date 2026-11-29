@@ -510,7 +510,7 @@ final class PumpSyncUITests: XCTestCase {
     }
     for (index, count, trigger) in [(0, 39, "Manual"), (1, 0, "App Open"), (2, 18, "Background"), (3, 7, "Background")] {
       let row = app.buttons["RecentSyncRow\(index)"]
-      revealFormControl(row, in: app)
+      revealFormControl(row, in: app, above: action)
       XCTAssertTrue(row.label.contains(trigger))
       XCTAssertTrue(action.isHittable)
       XCTAssertEqual(action.frame.midY, initialPosition, accuracy: 1)
@@ -528,7 +528,8 @@ final class PumpSyncUITests: XCTestCase {
     scrollStart.press(forDuration: 0.05, thenDragTo: scrollEnd, withVelocity: .slow, thenHoldForDuration: 0.1)
     attachScreenshot(named: "sync-recent-scrolling-under-controls", from: app)
     let failed = app.buttons["RecentSyncRow4"]
-    revealFormControl(failed, in: app)
+    revealFormControl(failed, in: app, above: action)
+    XCTAssertLessThanOrEqual(failed.frame.maxY, action.frame.minY + 1)
     XCTAssertTrue(failed.label.contains("Background"))
     XCTAssertTrue(failed.label.contains("Sync failed"))
     XCTAssertTrue(action.isHittable)
@@ -1592,7 +1593,7 @@ final class PumpSyncUITests: XCTestCase {
   }
 
   private func revealFormControl(_ element: XCUIElement, in app: XCUIApplication,
-                                 dismissingPasswordPrompt: Bool = false) {
+                                 dismissingPasswordPrompt: Bool = false, above pinnedAction: XCUIElement? = nil) {
     for _ in 0..<48 {
       let scroll = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch
         : app.scrollViews.firstMatch.exists ? app.scrollViews.firstMatch : app
@@ -1603,10 +1604,11 @@ final class PumpSyncUITests: XCTestCase {
         let tabBar = app.tabBars.firstMatch
         let isBehindBottomTabBar = tabBar.exists && tabBar.frame.midY > app.frame.midY
           && element.frame.midY >= tabBar.frame.minY - 8
-        if element.isHittable && !isBehindBottomTabBar { return }
+        let overlapsPinnedAction = pinnedAction.map { element.frame.maxY > $0.frame.minY + 1 } ?? false
+        if element.isHittable && !isBehindBottomTabBar && !overlapsPinnedAction { return }
         let distanceToCenter = element.frame.midY - app.frame.midY
         let distance = min(0.4, max(0.08, abs(distanceToCenter) / max(1, scroll.frame.height)))
-        offset = distanceToCenter < 0 ? distance : -distance
+        offset = distanceToCenter < 0 && !overlapsPinnedAction ? distance : -distance
       }
       // Native rows may not exist until they approach the viewport. Small,
       // slow drags reveal them without full-swipe momentum skipping the target.
