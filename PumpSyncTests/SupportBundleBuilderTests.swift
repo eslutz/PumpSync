@@ -6,11 +6,11 @@ final class SupportBundleBuilderTests: XCTestCase {
     let attempt = SyncAttempt(operationID: UUID(), trigger: .background, startedAt: Date(timeIntervalSince1970: 0), stage: .validating, outcome: .blocked, reason: .credentials, durationSeconds: 2, backendCorrelationID: nil)
     let context = SupportBundleContext(bundleInfo: AppBundleInfo(version: "1.0.0", build: "37"), systemVersion: "27", deviceModel: "iPhone", syncMetadata: SyncMetadata(lastAttemptAt: nil, lastSuccessfulSyncAt: nil, lastSampleCount: 0, lastImportedCount: 0, lastErrorMessage: nil), appDiagnostics: [], nativeDiagnostics: [], syncAttempts: [attempt])
     let bundle = SupportBundleBuilder.build(context: context)
-    XCTAssertTrue(bundle.contains("## Owned Sync Attempts"))
+    XCTAssertTrue(bundle.contains("## Owned sync attempts"))
     XCTAssertTrue(bundle.contains("startedAt=1970-01-01T00:00:00Z"))
     XCTAssertTrue(bundle.contains("trigger=background stage=validating outcome=blocked reason=credentials"))
-    XCTAssertTrue(bundle.contains("Last Error: See owned attempt history"))
-    XCTAssertFalse(bundle.contains("Last Error: None"))
+    XCTAssertTrue(bundle.contains("Last error: See owned attempt history"))
+    XCTAssertFalse(bundle.contains("Last error: None"))
   }
 
   func testSupportBundleIncludesExpectedMetadataAndRedactsSensitiveValues() {
@@ -49,12 +49,12 @@ final class SupportBundleBuilderTests: XCTestCase {
 
     let bundle = SupportBundleBuilder.build(context: context, generatedAt: Date(timeIntervalSince1970: 50))
 
-    XCTAssertTrue(bundle.contains("App Version: 1.0.0 (42)"))
+    XCTAssertTrue(bundle.contains("App version: 1.0.0 (42)"))
     XCTAssertFalse(bundle.contains("Bundle Identifier"))
     XCTAssertFalse(bundle.contains("dev.ericslutz.PumpSync"))
     XCTAssertFalse(bundle.contains("Connection Host"))
     XCTAssertFalse(bundle.contains("api.example.com"))
-    XCTAssertTrue(bundle.contains("Last Returned Count: 12"))
+    XCTAssertTrue(bundle.contains("Last returned count: 12"))
     XCTAssertTrue(bundle.contains("Performance metrics"))
     XCTAssertTrue(bundle.contains("Tandem Source (direct)"))
     XCTAssertFalse(bundle.contains("Device Proof:"))

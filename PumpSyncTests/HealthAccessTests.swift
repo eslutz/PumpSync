@@ -35,7 +35,7 @@ final class HealthAccessTests: XCTestCase {
     XCTAssertEqual(InsulinConcentrationStore(defaults: defaults).concentration, .u500)
   }
 
-  func testWritePermissionRowsDescribeAccessAndHealthAppGuidance() {
+  func testWritePermissionRowsDescribeAccess() {
     let permissions = HealthWritePermission.defaultWritePermissions(
       statuses: [
         .insulinDelivery: .sharingAuthorized,
@@ -45,18 +45,11 @@ final class HealthAccessTests: XCTestCase {
 
     XCTAssertEqual(permissions.map(\.title), ["Insulin delivery", "Carbohydrates"])
     XCTAssertEqual(permissions.map(\.statusDescription), ["Allowed", "Not allowed"])
-    XCTAssertEqual(
-      HealthAccessCopy.healthAppInstructions,
-      "Open Health and tap Summary. Tap your profile picture or initials. Under Privacy, tap Apps, then PumpSync. Turn Insulin Delivery and Carbohydrates on or off."
-    )
   }
 
   func testHealthAccessInstructionsAreReadableSteps() {
-    XCTAssertEqual(HealthAccessCopy.healthAppInstructionSteps, [
-      "Open Health and tap Summary.",
-      "Tap your profile picture or initials.",
-      "Under Privacy, tap Apps, then PumpSync.",
-      "Turn Insulin Delivery and Carbohydrates on or off."
+    XCTAssertEqual(HealthAccessCopy.healthAppInstructionSteps.map(\.title), [
+      "Open your Health profile", "Find PumpSync", "Choose what PumpSync can write"
     ])
   }
 

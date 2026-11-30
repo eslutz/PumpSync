@@ -27,6 +27,32 @@ struct TandemCredentialForm: View {
     .redacted(reason: scenePhase == .active ? [] : .privacy)
     .navigationTitle("Tandem")
     .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      if showsSavedAccount {
+        ToolbarItem(placement: .topBarTrailing) {
+          Menu {
+            Button {
+              isEditing = true
+            } label: {
+              Label("Edit account…", systemImage: "pencil")
+            }
+            .disabled(accountActionsDisabled)
+            .accessibilityIdentifier("EditSavedTandemAccount")
+            Button(role: .destructive) {
+              isConfirmingRemoval = true
+            } label: {
+              Label("Remove account", systemImage: "trash")
+            }
+            .disabled(accountActionsDisabled)
+          } label: {
+            Label("Account actions", systemImage: "ellipsis")
+              .labelStyle(.iconOnly)
+          }
+          .menuOrder(.fixed)
+          .accessibilityIdentifier("TandemAccountActions")
+        }
+      }
+    }
     .onAppear(perform: load)
     .onDisappear(perform: discardDraft)
     .onChange(of: editingScreenDepartureID) { _, _ in discardDraft() }
@@ -41,7 +67,7 @@ struct TandemCredentialForm: View {
       }
     }
     .confirmationDialog("Remove this account?", isPresented: $isConfirmingRemoval, titleVisibility: .visible) {
-      Button("Remove Account", role: .destructive, action: delete)
+      Button("Remove account", role: .destructive, action: delete)
       Button("Cancel", role: .cancel) {}
     } message: {
       Text("Removes the Tandem sign-in from this device and stops pump sync until you save an account again. The next account will start with a new sync history. You can manage previous imports in Apple Health.")
@@ -64,9 +90,13 @@ struct TandemCredentialForm: View {
     }
   }
 
+  private var showsSavedAccount: Bool { services.credentialStore.hasStoredCredentials && !isEditing }
+
+  private var accountActionsDisabled: Bool { isValidating || services.syncCoordinator.hasActiveSyncExecution }
+
   @ViewBuilder
   private var accountScreen: some View {
-    if services.credentialStore.hasStoredCredentials && !isEditing {
+    if showsSavedAccount {
       ScrollView {
         VStack(alignment: .leading, spacing: 20) {
           if services.credentialStore.needsDirectReconnect {
@@ -82,12 +112,7 @@ struct TandemCredentialForm: View {
               Text("Use the sign-in saved on this device to connect directly to Tandem.")
             }
           }
-          SavedTandemAccountSections(
-            username: baselineUsername, region: baselineRegion,
-            canEdit: !isValidating && !services.syncCoordinator.hasActiveSyncExecution,
-            canRemove: !isValidating && !services.syncCoordinator.hasActiveSyncExecution,
-            edit: { isEditing = true }, remove: { isConfirmingRemoval = true }
-          )
+          SavedTandemAccountSummary(username: baselineUsername, region: baselineRegion)
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -200,7 +225,7 @@ struct TandemCredentialForm: View {
       return "Saving"
     }
 
-    return isEditing ? "Save Changes" : "Connect Account"
+    return isEditing ? "Save changes" : "Connect account"
   }
 
   private var primaryActionHint: String {
@@ -247,7 +272,7 @@ struct TandemCredentialForm: View {
             let credentials = try services.credentialStore.load() else { return }
       await validateAndSave(credentials)
     } catch {
-      alert = CredentialAlert(title: "Account Unavailable", message: "Unlock your device and try again.")
+      alert = CredentialAlert(title: "Account unavailable", message: "Unlock your device and try again.")
     }
   }
 
@@ -270,7 +295,7 @@ struct TandemCredentialForm: View {
       guard !Task.isCancelled, revision == services.credentialStore.revision else { return }
       let message = (error as? DirectTandemError)?.localizedDescription ?? "The sign-in could not be saved on this device. Try again."
       services.diagnosticsLogStore.record(source: .credential, severity: .warning, title: "Tandem account setup failed")
-      alert = CredentialAlert(title: "Account Setup Failed", message: message)
+      alert = CredentialAlert(title: "Account setup failed", message: message)
     }
   }
 
@@ -286,23 +311,19 @@ struct TandemCredentialForm: View {
     } catch {
       services.diagnosticsLogStore.record(error: error, source: .credential, title: "Credentials removal failed")
       alert = CredentialAlert(
-        title: "Remove Failed",
+        title: "Remove failed",
         message: "Credentials could not be removed. Please try again."
       )
     }
   }
 }
 
-private struct SavedTandemAccountSections: View {
+private struct SavedTandemAccountSummary: View {
   let username: String
   let region: TandemRegion
-  let canEdit: Bool
-  let canRemove: Bool
-  let edit: () -> Void
-  let remove: () -> Void
 
   var body: some View {
-    Text("Saved Account")
+    Text("Saved account")
       .font(.headline)
       .accessibilityAddTraits(.isHeader)
     VStack(alignment: .leading, spacing: 12) {
@@ -328,42 +349,9 @@ private struct SavedTandemAccountSections: View {
           .fixedSize(horizontal: false, vertical: true)
       }
       .font(.body)
-      Divider()
-      Text("Password saved on this device")
-        .font(.body)
-        .foregroundStyle(Color.primary)
-        .accessibilityIdentifier("SavedPasswordStatus")
-      Divider()
-      Button(action: edit) {
-        Text("Change Account Details")
-          .font(.body)
-          .multilineTextAlignment(.leading)
-          .fixedSize(horizontal: false, vertical: true)
-          .frame(minHeight: 44)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .contentShape(Rectangle())
-      }
-      .buttonStyle(.borderless)
-      .disabled(!canEdit)
-      .accessibilityIdentifier("EditSavedTandemAccount")
     }
     .padding()
     .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
-    Button(role: .destructive, action: remove) {
-      Label {
-        Text("Remove Account")
-          .font(.body)
-          .lineLimit(nil)
-          .fixedSize(horizontal: false, vertical: true)
-          .foregroundStyle(Color("DestructiveActionColor"))
-      } icon: {
-        Image(systemName: "trash")
-          .foregroundStyle(Color("DestructiveActionColor"))
-      }
-    }
-    .buttonStyle(.bordered)
-    .controlSize(.large)
-    .disabled(!canRemove)
   }
 }
 
@@ -378,8 +366,7 @@ private struct CredentialAlert: Identifiable {
   NavigationStack {
     ScrollView {
       VStack(alignment: .leading, spacing: 20) {
-        SavedTandemAccountSections(username: "demo@example.com", region: .us,
-          canEdit: true, canRemove: true, edit: {}, remove: {})
+        SavedTandemAccountSummary(username: "demo@example.com", region: .us)
       }
       .padding()
     }

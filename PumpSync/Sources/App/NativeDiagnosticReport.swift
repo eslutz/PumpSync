@@ -6,6 +6,23 @@ struct NativeDiagnosticReport: Codable, Equatable, Sendable {
   let measurements: [String: String]
   let json: String
 
+  var hasRetainedData: Bool {
+    if !measurements.isEmpty { return true }
+    guard let payload = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return false }
+    let metrics = payload.filter { $0.key != "timeStampBegin" && $0.key != "timeStampEnd" }
+    let values = MetricKitDiagnosticsCollector.flatten(metrics)
+    return values.contains { path, value in
+      switch path.split(separator: ".").last {
+      case "histogramNumBuckets", "bucketStart", "bucketEnd": return false
+      case "bucketCount", "sampleCount": return (Int(value) ?? 0) > 0
+      case "averageValue", "averageMemory", "standardDeviation":
+        let group = path.split(separator: ".").dropLast().joined(separator: ".")
+        return values[group + ".sampleCount"] != "0"
+      default: return true
+      }
+    }
+  }
+
   static func make(from payload: Any, windowStart: Date? = nil, windowEnd: Date? = nil) -> NativeDiagnosticReport {
     let source = payload as? [String: Any] ?? [:]
     let groups: Set<String> = ["timeStampBegin", "timeStampEnd", "cpuMetrics", "memoryMetrics", "diskIOMetrics", "networkTransferMetrics", "applicationTimeMetrics", "applicationLaunchMetrics", "applicationResponsivenessMetrics", "cellularConditionMetrics", "applicationExitMetrics", "gpuMetrics", "displayMetrics", "animationMetrics", "locationActivityMetrics", "crashDiagnostics", "hangDiagnostics", "cpuExceptionDiagnostics", "diskWriteExceptionDiagnostics"]
@@ -15,7 +32,10 @@ struct NativeDiagnosticReport: Codable, Equatable, Sendable {
     let data = (try? JSONSerialization.data(withJSONObject: safe, options: [.sortedKeys, .prettyPrinted])) ?? Data("{}".utf8)
     let flattened = MetricKitDiagnosticsCollector.flatten(safe)
     var measurements: [String: String] = [:]
-    let names = ["cumulativeForegroundTime": "Foreground time", "cumulativeBackgroundTime": "Background time", "cumulativeCPUTime": "CPU time", "cumulativeLogicalWrites": "Disk writes", "cumulativeWifiDownload": "Wi-Fi downloaded", "cumulativeWifiUpload": "Wi-Fi uploaded"]
+    let names = ["cumulativeForegroundTime": "Foreground time", "cumulativeBackgroundTime": "Background time", "cumulativeCPUTime": "CPU time", "cumulativeLogicalWrites": "Disk writes", "cumulativeWifiDownload": "Wi-Fi downloaded", "cumulativeWifiUpload": "Wi-Fi uploaded",
+                 "cumulativeGPUTime": "GPU time", "peakMemoryUsage": "Peak memory",
+                 "cumulativeCellularDownload": "Cellular data downloaded", "cumulativeCellularUpload": "Cellular data uploaded",
+                 "cumulativeHangTime": "Hang time"]
     for (key, label) in names {
       if let value = flattened.sorted(by: { $0.key < $1.key }).first(where: { $0.key.split(separator: ".").last.map(String.init) == key })?.value {
         measurements[label] = value

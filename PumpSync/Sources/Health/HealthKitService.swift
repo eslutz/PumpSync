@@ -80,7 +80,6 @@ final class HealthKitService {
   private(set) var isAuthorized = false
   private(set) var writePermissions = HealthWritePermission.defaultWritePermissions()
   var errorMessage: String?
-  var managementMessage: String?
 
   var hasAnyWritePermission: Bool {
     writePermissions.contains { $0.status == .sharingAuthorized }
@@ -149,11 +148,9 @@ final class HealthKitService {
           try await requestAuthorization(toShare: types)
           refreshAuthorizationStatus()
           if isAuthorized {
-            managementMessage = nil
             errorMessage = nil
             diagnostics?.record(source: .health, title: "Health write access authorized")
           } else {
-            managementMessage = HealthAccessCopy.healthAppInstructions
             errorMessage = nil
             diagnostics?.record(
               source: .health,
@@ -164,24 +161,20 @@ final class HealthKitService {
           }
         } catch {
           refreshAuthorizationStatus()
-          managementMessage = HealthAccessCopy.healthAppInstructions
           errorMessage = nil
           diagnostics?.record(error: error, source: .health, title: "Health authorization request failed")
         }
       case .unnecessary:
         refreshAuthorizationStatus()
-        managementMessage = HealthAccessCopy.healthAppInstructions
         errorMessage = nil
         diagnostics?.record(source: .health, title: "Health permissions already decided")
       @unknown default:
         refreshAuthorizationStatus()
-        managementMessage = HealthAccessCopy.healthAppInstructions
         errorMessage = nil
         diagnostics?.record(source: .health, severity: .warning, title: "Unknown Health authorization request status")
       }
     } catch {
       errorMessage = "Apple Health access could not be updated."
-      managementMessage = nil
       diagnostics?.record(error: error, source: .health, title: "Health access management failed")
     }
   }
@@ -421,7 +414,6 @@ extension HealthKitService {
     )
     isAuthorized = writePermissions.allSatisfy { $0.status == .sharingAuthorized }
     errorMessage = nil
-    managementMessage = nil
   }
 }
 #endif

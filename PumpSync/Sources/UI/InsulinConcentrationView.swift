@@ -17,7 +17,7 @@ private struct InsulinConcentrationForm: View {
   var body: some View {
     Form {
       Section {
-        Picker("Insulin Concentration", selection: $concentration) {
+        Picker("Insulin concentration", selection: $concentration) {
           ForEach(InsulinConcentration.allCases) { choice in Text(choice.title).tag(choice) }
         }
         .pickerStyle(.inline)
@@ -27,7 +27,7 @@ private struct InsulinConcentrationForm: View {
           .foregroundStyle(Color.primary)
           .fixedSize(horizontal: false, vertical: true)
       } header: {
-        Text("Current Setting")
+        Text("Current setting")
           .foregroundStyle(Color.primary)
       }
       .headerProminence(.increased)
@@ -39,7 +39,7 @@ private struct InsulinConcentrationForm: View {
           InsulinConversionExplanation()
         } label: {
           Label {
-            Text("How Insulin Conversion Works")
+            Text("How insulin conversion works")
               .fixedSize(horizontal: false, vertical: true)
           } icon: {
             Image(systemName: "info.circle")
@@ -47,7 +47,7 @@ private struct InsulinConcentrationForm: View {
         }
       }
     }
-    .navigationTitle("Insulin Concentration")
+    .navigationTitle("Insulin concentration")
     .navigationBarTitleDisplayMode(.inline)
   }
 }
@@ -55,7 +55,7 @@ private struct InsulinConcentrationForm: View {
 private struct InsulinConversionExplanation: View {
   var body: some View {
     List {
-      Section("How Conversion Works") {
+      Section("How conversion works") {
         explanation("Source insulin", systemImage: "drop.fill",
           detail: "All source insulin amounts use a U-100 baseline.")
         explanation("Apply the concentration", systemImage: "multiply.circle",
@@ -63,7 +63,7 @@ private struct InsulinConversionExplanation: View {
         explanation("Save to Apple Health", systemImage: "heart.fill",
           detail: "The converted insulin amount is saved to Apple Health. Carbohydrates remain in grams.")
       }
-      Section("Conversion Factors") {
+      Section("Conversion factors") {
         ForEach(InsulinConcentration.allCases) { concentration in
           LabeledContent(concentration.title) {
             Text("×\(concentration.healthMultiplierFactor)")
@@ -75,7 +75,7 @@ private struct InsulinConversionExplanation: View {
           .accessibilityValue("Multiply by \(concentration.healthMultiplierFactor)")
         }
       }
-      Section("When Changes Apply") {
+      Section("When changes apply") {
         explanation("Next sync", systemImage: "clock.arrow.circlepath",
           detail: "A sync already running keeps its starting setting. Previously imported Apple Health data is unchanged.")
         explanation("Pump settings stay the same", systemImage: "checkmark.shield",
@@ -87,7 +87,7 @@ private struct InsulinConversionExplanation: View {
       }
     }
     .headerProminence(.increased)
-    .navigationTitle("Insulin Conversion")
+    .navigationTitle("Insulin conversion")
     .navigationBarTitleDisplayMode(.inline)
   }
 

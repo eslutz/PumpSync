@@ -36,13 +36,13 @@ enum InitialImportRange: String, CaseIterable, Codable, Identifiable {
   var initialSyncButtonTitle: String {
     switch self {
     case .startFromNow:
-      return "Start Syncing"
+      return "Start syncing"
     case .pastTwoDays:
-      return "Sync Past 2 Days"
+      return "Sync past 2 days"
     case .pastWeek:
-      return "Sync Past 7 Days"
+      return "Sync past 7 days"
     case .pastTwoWeeks:
-      return "Sync Past 14 Days"
+      return "Sync past 14 days"
     }
   }
 

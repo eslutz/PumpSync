@@ -41,7 +41,8 @@ struct DiagnosticDetailView: View {
             .accessibilityIdentifier("PerformanceMeasurement-" + key)
           }
         } else {
-          Text(report == nil ? "This legacy report contains a retained summary only." : "No supported summary measurements in this report.")
+          Text(report == nil ? "This legacy report contains a retained summary only."
+                 : "Open Report data to see the measurements or diagnostic fields Apple provided.")
             .foregroundStyle(.secondary)
         }
         Text("Measurements cover the reporting period shown above and may include multiple syncs.")
@@ -53,7 +54,7 @@ struct DiagnosticDetailView: View {
       }
       .headerProminence(.increased)
       Section {
-        DisclosureGroup("Report Data") {
+        DisclosureGroup("Report data") {
           Text(DiagnosticsRedactor.redacted(text)).font(.body.monospaced()).textSelection(.enabled)
             .accessibilityIdentifier("DiagnosticRecordDetail")
         }
@@ -119,7 +120,7 @@ struct DiagnosticEventDetailView: View {
       }
       if group.entries.count > 1 {
         Section {
-          DisclosureGroup("Recorded Stages") {
+          DisclosureGroup("Recorded stages") {
             ForEach(group.entries.reversed()) { entry in
               VStack(alignment: .leading, spacing: 4) {
                 Text(DiagnosticPresentation.title(for: entry))
@@ -136,12 +137,12 @@ struct DiagnosticEventDetailView: View {
         }
       }
       Section {
-        DisclosureGroup("Log Details") {
+        DisclosureGroup("Log details") {
           Text(export).font(.body.monospaced()).textSelection(.enabled).accessibilityIdentifier("DiagnosticRecordDetail")
         }
       }
     }
-    .navigationTitle("App Event").navigationBarTitleDisplayMode(.inline)
+    .navigationTitle("App event").navigationBarTitleDisplayMode(.inline)
     .toolbar { DiagnosticExportActions(text: export, copied: $copied) }
   }
 
@@ -162,7 +163,7 @@ private struct DiagnosticExportActions: ToolbarContent {
         .visibilityPriority(.low)
     } else {
       ToolbarItem(placement: .topBarTrailing) {
-        Menu("Export Actions", systemImage: "ellipsis") {
+        Menu("Export actions", systemImage: "ellipsis") {
           copyAction
           shareAction
         }
@@ -172,7 +173,7 @@ private struct DiagnosticExportActions: ToolbarContent {
   }
 
   private var copyAction: some View {
-    Button(copied ? "Entry Copied" : "Copy Entry", systemImage: copied ? "checkmark" : "doc.on.doc") {
+    Button(copied ? "Entry copied" : "Copy entry", systemImage: copied ? "checkmark" : "doc.on.doc") {
       DiagnosticsClipboard.copy(text)
       copied = true
       AccessibilityNotification.Announcement(String(localized: "Entry copied")).post()
@@ -182,7 +183,7 @@ private struct DiagnosticExportActions: ToolbarContent {
   }
 
   private var shareAction: some View {
-    ShareLink(item: DiagnosticsRedactor.redacted(text)) { Label("Share Entry", systemImage: "square.and.arrow.up") }
+    ShareLink(item: DiagnosticsRedactor.redacted(text)) { Label("Share entry", systemImage: "square.and.arrow.up") }
       .accessibilityIdentifier("ShareDiagnosticEntry")
   }
 }

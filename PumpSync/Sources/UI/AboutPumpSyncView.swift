@@ -6,12 +6,12 @@ struct AboutPumpSyncView: View {
             Section("Imports") {
                 AboutGuideRow(
                     title: "Insulin and carbohydrates",
-                    detail: "Imports available basal insulin, bolus insulin, and carbohydrate records with your Apple Health permissions.",
+                    detail: "Imports available basal insulin, bolus insulin, and carbohydrate records into Apple Health once permissions are granted.",
                     systemImage: "heart"
                 )
             }
             .headerProminence(.increased)
-            Section("How Sync Works") {
+            Section("How sync works") {
                 AboutGuideRow(
                     title: "Manual sync",
                     detail: "Start an import from the Sync tab. For your first import, choose how much history to include.",
@@ -29,7 +29,7 @@ struct AboutPumpSyncView: View {
                 )
                 AboutGuideRow(
                     title: "Last successful sync",
-                    detail: "Open Sync Details for counts and times. Previously imported records are skipped to prevent duplicates.",
+                    detail: "Open Sync details for counts and times. Previously imported records are skipped to prevent duplicates.",
                     systemImage: "checkmark.circle"
                 )
             }

@@ -20,8 +20,11 @@ final class MetricKitDiagnosticsCollector {
 
   static func reportSummary(_ report: NativeDiagnosticReport) -> String {
     let keys = ["Foreground time", "CPU time", "Wi-Fi downloaded", "Disk writes"]
-    let rows = keys.compactMap { key in report.measurements[key].map { "\(key): \($0)" } }
-    return rows.isEmpty ? "No supported summary measurements in this report. Open details for retained fields." : rows.joined(separator: " · ")
+    let available = keys.filter { report.measurements[$0] != nil }
+    let ordered = available + report.measurements.keys.filter { !keys.contains($0) }.sorted()
+    let rows = ordered.prefix(4).compactMap { key in report.measurements[key].map { "\(key): \($0)" } }
+    if !rows.isEmpty { return rows.joined(separator: " · ") }
+    return report.hasRetainedData ? "Measurements are available in the report data." : "No supported summary measurements in this report."
   }
 
   static func flatten(_ value: Any, prefix: String = "") -> [String: String] {

@@ -1,76 +1,54 @@
-import Foundation
 import SwiftUI
 
 struct DataHandlingView: View {
-  @Environment(AppServices.self) private var services
-  @Environment(\.openURL) private var openURL
-  @State private var emailUnavailable = false
-
   var body: some View {
     Form {
-      Section("Credentials") {
+      Section {
         DataHandlingRow(
           title: "Stored on this device",
-          detail: "Your sign-in is kept in this device’s Keychain until you remove it. Connect your account separately on each device.",
+          detail: "Your sign-in stays in this device’s Keychain until you remove it.",
           systemImage: "key"
         )
 
         DataHandlingRow(
-          title: "Sent for validation, sync and preview",
-          detail: "PumpSync sends your sign-in directly to Tandem when you connect your account, sync, or inspect records.",
+          title: "Shared with Tandem",
+          detail: "PumpSync sends your sign-in directly to Tandem to connect your account, sync, or inspect records.",
           systemImage: "lock.shield"
         )
+      } header: {
+        Text("Credentials")
+          .font(.subheadline.weight(.semibold))
+          .foregroundStyle(Color.primary)
       }
       .headerProminence(.increased)
 
-      Section("Pump Data") {
+      Section {
         DataHandlingRow(
-          title: "Temporary processing",
-          detail: "Sync payloads are processed in memory and released when the attempt ends, including failure or cancellation. Source inspection keeps records in memory while its screen is open. Apple Health keeps confirmed imports.",
+          title: "Processed on this device",
+          detail: "Pump records are processed on this device. Apple Health keeps the records you import.",
           systemImage: "externaldrive.badge.checkmark"
         )
 
         DataHandlingRow(
           title: "Duplicate prevention",
-          detail: "Hashed sample identifiers and import times remain on this device to prevent repeat imports. This local record is separate from Apple Health and is not shared with another device.",
+          detail: "PumpSync keeps a local record of imports to skip duplicates.",
           systemImage: "checkmark.seal"
         )
+      } header: {
+        Text("Pump data")
+          .font(.subheadline.weight(.semibold))
+          .foregroundStyle(Color.primary)
       }
       .headerProminence(.increased)
 
       Section {
-        Link("Privacy Policy", destination: AppConstants.privacyPolicyURL)
-      }
-
-      if let installationID = services.legacyInstallationID {
-        Section("Earlier PumpSync Versions") {
-          Text("If you used the hosted service, include this installation ID when requesting deletion of its operational records. For a server you operated, contact its administrator.")
-          Button("Email Deletion Request", systemImage: "envelope") {
-            openURL(deletionRequestURL(installationID: installationID)) { accepted in emailUnavailable = !accepted }
-          }
-          if emailUnavailable {
-            Text("Email support@ericslutz.dev and include your installation ID.")
-          }
-          Button("Copy Installation ID") { DiagnosticsClipboard.copy(installationID) }
-          Link("Privacy and Deletion Details", destination: AppConstants.dataDeletionURL)
-        }
-        .headerProminence(.increased)
+        Link("Privacy policy", destination: AppConstants.privacyPolicyURL)
+          .accessibilityIdentifier("DataHandlingPrivacyPolicy")
       }
     }
-    .navigationTitle("Data Handling")
+    .textCase(nil)
+    .navigationTitle("Data handling")
     .navigationBarTitleDisplayMode(.inline)
-  }
-
-  private func deletionRequestURL(installationID: String) -> URL {
-    var components = URLComponents()
-    components.scheme = "mailto"
-    components.path = "support@ericslutz.dev"
-    components.queryItems = [
-      URLQueryItem(name: "subject", value: "DELETION REQUEST - PumpSync Support"),
-      URLQueryItem(name: "body", value: "Please delete legacy hosted metadata for PumpSync installation \(installationID).")
-    ]
-
-    return components.url ?? URL(string: "mailto:support@ericslutz.dev")!
   }
 }
 

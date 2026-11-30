@@ -51,13 +51,13 @@ struct RecentSync: Identifiable, Equatable {
       let text = AttributedString(localized: "\(returned, format: .number) retrieved · ^[\(duplicates, format: .number) duplicate](inflect: true)")
       return String(text.inflected().characters)
     }
-    return String(localized: "\(returned, format: .number) retrieved · Duplicates unavailable")
+    return String(localized: "\(returned, format: .number) retrieved · duplicates unavailable")
   }
 
   var triggerTitle: String? {
     switch trigger {
     case .background: String(localized: "Background")
-    case .appOpen: String(localized: "App Open")
+    case .appOpen: String(localized: "App open")
     case .manual: String(localized: "Manual")
     case nil: nil
     }

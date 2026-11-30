@@ -58,7 +58,7 @@ enum DiagnosticPresentation {
     case .executionLeaseExpired: return String(localized: "iOS ended the available background time. Open PumpSync to try again.")
     case .canceled: return String(localized: "The sync was canceled.")
     case .contextReplaced: return String(localized: "The account or connection changed during this sync.")
-    case .requestFailed: return String(localized: "The request failed. Open Log Details for the retained record.")
+    case .requestFailed: return String(localized: "The request failed. Open Log details for the retained record.")
     case .proofUnavailable: return String(localized: "Device verification was unavailable. Open PumpSync to reconnect.")
     case .processInterrupted: return String(localized: "The app stopped before it recorded an outcome. The actual end time is unknown.")
     case .recovery:

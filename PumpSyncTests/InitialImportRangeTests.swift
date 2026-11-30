@@ -18,9 +18,9 @@ final class InitialImportRangeTests: XCTestCase {
   }
 
   func testInitialSyncButtonTitlesReflectSelectedRange() {
-    XCTAssertEqual(InitialImportRange.startFromNow.initialSyncButtonTitle, "Start Syncing")
-    XCTAssertEqual(InitialImportRange.pastTwoDays.initialSyncButtonTitle, "Sync Past 2 Days")
-    XCTAssertEqual(InitialImportRange.pastWeek.initialSyncButtonTitle, "Sync Past 7 Days")
-    XCTAssertEqual(InitialImportRange.pastTwoWeeks.initialSyncButtonTitle, "Sync Past 14 Days")
+    XCTAssertEqual(InitialImportRange.startFromNow.initialSyncButtonTitle, "Start syncing")
+    XCTAssertEqual(InitialImportRange.pastTwoDays.initialSyncButtonTitle, "Sync past 2 days")
+    XCTAssertEqual(InitialImportRange.pastWeek.initialSyncButtonTitle, "Sync past 7 days")
+    XCTAssertEqual(InitialImportRange.pastTwoWeeks.initialSyncButtonTitle, "Sync past 14 days")
   }
 }

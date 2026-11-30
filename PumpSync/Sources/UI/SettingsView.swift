@@ -15,7 +15,7 @@ struct SettingsView: View {
               .foregroundStyle(Color.primary)
               .fixedSize(horizontal: false, vertical: true)
           } label: {
-            Label("Tandem Account", systemImage: "key")
+            Label("Tandem account", systemImage: "key")
               .fixedSize(horizontal: false, vertical: true)
           }
         }
@@ -34,13 +34,13 @@ struct SettingsView: View {
               .foregroundStyle(Color.primary)
               .fixedSize(horizontal: false, vertical: true)
           } label: {
-            Label("Insulin Concentration", systemImage: "drop.fill")
+            Label("Insulin concentration", systemImage: "drop.fill")
               .fixedSize(horizontal: false, vertical: true)
           }
         }
         .accessibilityIdentifier("InsulinConcentrationLink")
 
-        Picker("Sync History", selection: $syncHistoryRange) {
+        Picker("Show sync history", selection: $syncHistoryRange) {
           ForEach(SyncHistoryRange.allCases, id: \.self) { range in
             Text(range.title).tag(range)
           }
@@ -49,12 +49,12 @@ struct SettingsView: View {
         .accessibilityValue(Text(syncHistoryRange.title))
         .accessibilityIdentifier("SyncHistoryRangePicker")
       } header: {
-        Text("Account and Imports").foregroundStyle(.primary)
+        Text("Account and imports").foregroundStyle(.primary)
       }
       .headerProminence(.increased)
       Section {
         NavigationLink { DataHandlingView() } label: {
-          Label("Data Handling", systemImage: "lock.shield").fixedSize(horizontal: false, vertical: true)
+          Label("Data handling", systemImage: "lock.shield").fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityIdentifier("DataHandlingLink")
         NavigationLink { AboutPumpSyncView() } label: {
@@ -62,11 +62,11 @@ struct SettingsView: View {
         }
         .accessibilityIdentifier("AboutPumpSyncLink")
         NavigationLink { DeveloperView() } label: {
-          Label("Support & Diagnostics", systemImage: "waveform.path.ecg").fixedSize(horizontal: false, vertical: true)
+          Label("Support & diagnostics", systemImage: "waveform.path.ecg").fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityIdentifier("DeveloperLink")
       } header: {
-        Text("Information and Support").foregroundStyle(.primary)
+        Text("Information and support").foregroundStyle(.primary)
       }
       .headerProminence(.increased)
     }

@@ -6,6 +6,8 @@ enum DiagnosticSource: String, Codable {
   case sync = "Sync"
   case credential = "Pump Credentials"
   case health = "Apple Health"
+
+  var title: String { self == .credential ? String(localized: "Pump credentials") : rawValue }
 }
 
 enum DiagnosticSeverity: String, Codable {

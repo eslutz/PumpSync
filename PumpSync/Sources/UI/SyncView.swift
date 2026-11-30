@@ -7,6 +7,7 @@ struct SyncView: View {
   @Environment(\.calendar) private var calendar
   @Environment(\.timeZone) private var timeZone
   @AppStorage(SyncHistoryRange.preferenceKey) private var syncHistoryRange = SyncHistoryRange.defaultRange
+  @State private var topActionHeight: CGFloat = 0
   let navigate: (SyncDestination) -> Void
   let maximumContentWidth: CGFloat
 
@@ -28,51 +29,59 @@ struct SyncView: View {
       let usesTopAction = history?.lastSuccess != nil && (action == .sync || action == .busy)
       let showsStale = history?.lastSuccess.map { now.timeIntervalSince($0) >= AppConstants.staleNoticeInterval } ?? false
 
-      VStack(spacing: 0) {
+      Form {
+        if status != nil || showsStale {
+          Section {
+            if let status { SyncInlineStatus(status: status) }
+            if showsStale {
+              Label("Apple Health may be out of date.", systemImage: "clock.badge.exclamationmark")
+                .accessibilityIdentifier("StaleSyncNotice")
+            }
+          }
+        }
+
+        if history?.lastSuccess == nil && (setupMessage == nil || coordinator.isSyncing) {
+          rangeSection(history: history)
+        }
+
+        recentSyncSections(recent.filter { syncHistoryRange.includes($0.date, relativeTo: now, calendar: localCalendar) }, now: now)
+      }
+      // Keep history visible under the floating controls. The inset reserves
+      // scroll room for the last row without applying a second edge blur.
+      .scrollEdgeEffectHidden(true, for: .bottom)
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        if !usesTopAction {
+          bottomActionButton(action, state: state, now: now)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: maximumContentWidth)
+            .padding(.top, 8)
+            .padding(.bottom, 16)
+            .frame(maxWidth: .infinity)
+        }
+      }
+      .contentMargins(.top, usesTopAction ? topActionHeight : 0, for: .scrollContent)
+      .overlay(alignment: .topTrailing) {
         if usesTopAction {
           Button { perform(action) } label: {
-            Text(actionTitle(action))
-              .foregroundStyle(.white)
-              .fixedSize(horizontal: false, vertical: true)
-              .frame(minWidth: 44, minHeight: 44)
+            ZStack {
+              Text("Sync now").hidden()
+              Text("Syncing").hidden()
+              Text(actionTitle(action))
+            }
+            .foregroundStyle(.white)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: 44, minHeight: 44)
+            .accessibilityHidden(true)
           }
           .buttonStyle(.glassProminent)
           .tint(Color("ProminentActionColor"))
           .disabled(isActionDisabled(state: state, now: now))
+          .accessibilityLabel(Text(actionTitle(action)))
           .accessibilityIdentifier("SyncNowButton")
           .padding(.horizontal, 16)
-          .frame(maxWidth: .infinity, alignment: .trailing)
           .padding(.bottom, 4)
-        }
-        Form {
-          if status != nil || showsStale {
-            Section {
-              if let status { SyncInlineStatus(status: status) }
-              if showsStale {
-                Label("Apple Health may be out of date.", systemImage: "clock.badge.exclamationmark")
-                  .accessibilityIdentifier("StaleSyncNotice")
-              }
-            }
-          }
-
-          if history?.lastSuccess == nil && (setupMessage == nil || coordinator.isSyncing) {
-            rangeSection(history: history)
-          }
-
-          recentSyncSections(recent.filter { syncHistoryRange.includes($0.date, relativeTo: now, calendar: localCalendar) }, now: now)
-        }
-        // Keep history visible under the floating controls. The inset reserves
-        // scroll room for the last row without applying a second edge blur.
-        .scrollEdgeEffectHidden(true, for: .bottom)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-          if !usesTopAction {
-            bottomActionButton(action, state: state, now: now)
-              .padding(.horizontal, 16)
-              .frame(maxWidth: maximumContentWidth)
-              .padding(.top, 8)
-              .padding(.bottom, 16)
-              .frame(maxWidth: .infinity)
-          }
+          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topActionHeight = $0 }
         }
       }
     }
@@ -192,7 +201,7 @@ struct SyncView: View {
 
   @ViewBuilder
   private func rangeSection(history: SyncHistoryPresentation?) -> some View {
-    Section("Initial Import") {
+    Section("Initial import") {
       if coordinator.isSyncing || coordinator.hasActiveSyncExecution {
         LabeledContent("History range", value: (coordinator.activeInitialImportRange
           ?? services.syncMetadataStore.metadata.initialImportRange).title)
@@ -241,13 +250,13 @@ struct SyncView: View {
   private func actionTitle(_ action: Action) -> LocalizedStringKey {
     switch action {
     case .busy: "Syncing"
-    case .retry: "Try Again"
+    case .retry: "Try again"
     case .connect: "Connect to Tandem"
     case .reconnect: "Reconnect to Tandem"
-    case .healthSetup: "Allow Health Access"
-    case .reviewHealth: "Review Health Access"
+    case .healthSetup: "Allow health access"
+    case .reviewHealth: "Review health access"
     case .sync:
-      if coordinator.dashboardHistory?.lastSuccess != nil { "Sync Now" }
+      if coordinator.dashboardHistory?.lastSuccess != nil { "Sync now" }
       else { LocalizedStringKey(services.syncMetadataStore.metadata.initialImportRange.initialSyncButtonTitle) }
     }
   }
@@ -280,10 +289,6 @@ private struct SyncDetailsView: View {
     Form {
       if let run = runs.first(where: { $0.id == id }) {
         Section {
-          if let trigger = run.triggerTitle {
-            LabeledContent("Trigger", value: trigger)
-              .accessibilityIdentifier("SyncTrigger")
-          }
           if run.outcome != .completed {
             LabeledContent("Status", value: run.status)
           }
@@ -303,15 +308,19 @@ private struct SyncDetailsView: View {
             LabeledContent("Samples saved", value: run.saved?.formatted() ?? String(localized: "Not recorded"))
               .accessibilityIdentifier("SyncSamplesSaved")
           }
+          if let trigger = run.triggerTitle {
+            LabeledContent("Trigger", value: trigger)
+              .accessibilityIdentifier("SyncTrigger")
+          }
           if let skipped = run.permissionSkipped, skipped > 0 {
             LabeledContent("Awaiting Health write access", value: skipped.formatted())
           }
         }
         if let window = run.retrievedWindow {
           Section("Retrieved range") {
-            LabeledContent("From", value: window.start.formatted(date: .abbreviated, time: .shortened))
+            LabeledContent("Start", value: window.start.formatted(date: .abbreviated, time: .shortened))
               .accessibilityIdentifier("SyncRetrievedFrom")
-            LabeledContent("Through", value: window.end.formatted(date: .abbreviated, time: .shortened))
+            LabeledContent("End", value: window.end.formatted(date: .abbreviated, time: .shortened))
               .accessibilityIdentifier("SyncRetrievedThrough")
           }
         } else if run.returned != nil {
@@ -321,14 +330,14 @@ private struct SyncDetailsView: View {
            case .succeeded(let result) = coordinator.dashboardState,
            result.permissionSkipped > 0, services.healthKitService.hasAnyWritePermission, !services.healthKitService.isAuthorized {
           // People who intentionally grant only one Health permission can continue manual imports.
-          Button("Sync Allowed Types") { coordinator.startManualSync() }
+          Button("Sync allowed types") { coordinator.startManualSync() }
             .disabled(coordinator.hasActiveSyncExecution)
         }
       } else {
         ContentUnavailableView("Sync details unavailable", systemImage: "clock.badge.questionmark")
       }
     }
-    .navigationTitle("Sync Details")
+    .navigationTitle("Sync details")
     .navigationBarTitleDisplayMode(.inline)
   }
 }

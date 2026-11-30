@@ -33,7 +33,7 @@ struct SyncMessageBanner: View {
           .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
           .contentShape(Rectangle())
       }
-      .accessibilityLabel("Review Sync")
+      .accessibilityLabel("Review sync")
       .accessibilityIdentifier("SyncMessageActionButton")
       Button("Dismiss message", systemImage: "xmark", action: dismiss)
         .labelStyle(.iconOnly)

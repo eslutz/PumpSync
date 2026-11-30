@@ -4,7 +4,6 @@ import Accessibility
 struct DeveloperView: View {
   @Environment(AppServices.self) private var services
   @State private var copiedInstallationID = false
-  @State private var copiedSupportBundle = false
 
   var body: some View {
     Form {
@@ -22,20 +21,15 @@ struct DeveloperView: View {
         }
         logLink(.appEvents)
         logLink(.devicePerformance)
-        ShareLink(item: SupportBundleExport(services: services), preview: SharePreview("PumpSync Support Bundle")) {
-          Label("Share Support Bundle", systemImage: "square.and.arrow.up")
+        ShareLink(item: SupportBundleExport(services: services), preview: SharePreview("PumpSync support bundle")) {
+          Label("Share support bundle", systemImage: "square.and.arrow.up")
         }
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
-        Button(copiedSupportBundle ? "Support Bundle Copied" : "Copy Support Bundle",
-               systemImage: copiedSupportBundle ? "checkmark" : "doc.on.doc", action: copySupportBundle)
-          .accessibilityIdentifier("CopySupportBundle")
-          .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
-          .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
       } header: {
         Text("Diagnostics")
       } footer: {
-        Text("Share or copy app and sync diagnostics for troubleshooting. Pump records and sign-in details are excluded.")
+        Text("Share app and sync diagnostics for troubleshooting. Pump records and sign-in details are excluded.")
           .foregroundStyle(Color.primary)
           .fixedSize(horizontal: false, vertical: true)
       }
@@ -52,16 +46,16 @@ struct DeveloperView: View {
               .fixedSize(horizontal: false, vertical: true)
           }
           .accessibilityIdentifier("InstallationIDRow")
-          .contextMenu { Button("Copy Installation ID", systemImage: "doc.on.doc", action: copyInstallationID) }
+          .contextMenu { Button("Copy installation ID", systemImage: "doc.on.doc", action: copyInstallationID) }
           .accessibilityAction(named: "Copy", copyInstallationID)
-          Button(copiedInstallationID ? "Installation ID Copied" : "Copy Installation ID", systemImage: copiedInstallationID ? "checkmark" : "doc.on.doc", action: copyInstallationID)
+          Button(copiedInstallationID ? "Installation ID copied" : "Copy installation ID", systemImage: copiedInstallationID ? "checkmark" : "doc.on.doc", action: copyInstallationID)
             .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
             .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
         }
       }
       .headerProminence(.increased)
     }
-    .navigationTitle("Support & Diagnostics")
+    .navigationTitle("Support & diagnostics")
   }
 
   private var inspectUnavailableReason: String? {
@@ -90,12 +84,5 @@ struct DeveloperView: View {
     DiagnosticsClipboard.copy(installationID)
     copiedInstallationID = true
     AccessibilityNotification.Announcement(String(localized: "Installation ID copied")).post()
-  }
-
-  private func copySupportBundle() {
-    let context = SupportBundleBuilder.snapshot(services: services)
-    DiagnosticsClipboard.copy(SupportBundleBuilder.build(context: context))
-    copiedSupportBundle = true
-    AccessibilityNotification.Announcement(String(localized: "Support bundle copied")).post()
   }
 }
