@@ -25,49 +25,53 @@ struct SyncView: View {
       let now = max(context.date, .now)
       let action = primaryAction(for: state)
       let status = status(for: state, action: action, now: now)
-      let usesToolbar = history?.lastSuccess != nil && (action == .sync || action == .busy)
+      let usesTopAction = history?.lastSuccess != nil && (action == .sync || action == .busy)
       let showsStale = history?.lastSuccess.map { now.timeIntervalSince($0) >= AppConstants.staleNoticeInterval } ?? false
 
-      Form {
-        if status != nil || showsStale {
-          Section {
-            if let status { SyncInlineStatus(status: status) }
-            if showsStale {
-              Label("Apple Health may be out of date.", systemImage: "clock.badge.exclamationmark")
-                .accessibilityIdentifier("StaleSyncNotice")
+      VStack(spacing: 0) {
+        if usesTopAction {
+          Button { perform(action) } label: {
+            Text(actionTitle(action))
+              .foregroundStyle(.white)
+              .fixedSize(horizontal: false, vertical: true)
+              .frame(minWidth: 44, minHeight: 44)
+          }
+          .buttonStyle(.glassProminent)
+          .tint(Color("ProminentActionColor"))
+          .disabled(isActionDisabled(state: state, now: now))
+          .accessibilityIdentifier("SyncNowButton")
+          .padding(.horizontal, 16)
+          .frame(maxWidth: .infinity, alignment: .trailing)
+          .padding(.bottom, 4)
+        }
+        Form {
+          if status != nil || showsStale {
+            Section {
+              if let status { SyncInlineStatus(status: status) }
+              if showsStale {
+                Label("Apple Health may be out of date.", systemImage: "clock.badge.exclamationmark")
+                  .accessibilityIdentifier("StaleSyncNotice")
+              }
             }
           }
-        }
 
-        if history?.lastSuccess == nil && (setupMessage == nil || coordinator.isSyncing) {
-          rangeSection(history: history)
-        }
+          if history?.lastSuccess == nil && (setupMessage == nil || coordinator.isSyncing) {
+            rangeSection(history: history)
+          }
 
-        recentSyncSections(recent.filter { syncHistoryRange.includes($0.date, relativeTo: now, calendar: localCalendar) }, now: now)
-      }
-      // Keep history visible under the floating controls. The inset reserves
-      // scroll room for the last row without applying a second edge blur.
-      .scrollEdgeEffectHidden(true, for: .bottom)
-      .safeAreaInset(edge: .bottom, spacing: 0) {
-        if !usesToolbar {
-          bottomActionButton(action, state: state, now: now)
-            .padding(.horizontal, 16)
-            .frame(maxWidth: maximumContentWidth)
-            .padding(.top, 8)
-            .padding(.bottom, 16)
-            .frame(maxWidth: .infinity)
+          recentSyncSections(recent.filter { syncHistoryRange.includes($0.date, relativeTo: now, calendar: localCalendar) }, now: now)
         }
-      }
-      .toolbar {
-        if usesToolbar {
-          ToolbarItem(placement: .topBarTrailing) {
-            Button { perform(action) } label: {
-              Text(actionTitle(action))
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(Color("ProminentActionColor"))
-            .disabled(isActionDisabled(state: state, now: now))
-            .accessibilityIdentifier("SyncNowButton")
+        // Keep history visible under the floating controls. The inset reserves
+        // scroll room for the last row without applying a second edge blur.
+        .scrollEdgeEffectHidden(true, for: .bottom)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+          if !usesTopAction {
+            bottomActionButton(action, state: state, now: now)
+              .padding(.horizontal, 16)
+              .frame(maxWidth: maximumContentWidth)
+              .padding(.top, 8)
+              .padding(.bottom, 16)
+              .frame(maxWidth: .infinity)
           }
         }
       }

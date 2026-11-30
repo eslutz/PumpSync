@@ -12,7 +12,6 @@ final class NativeRefactorUITests: XCTestCase {
         let progress = app.buttons["RecentSyncRow0"]
         let action = app.buttons["SyncNowButton"]
         XCTAssertTrue(progress.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.navigationBars.buttons["SyncNowButton"].exists)
         XCTAssertLessThan(action.frame.midY, progress.frame.minY)
         XCTAssertFalse(app.staticTexts["Insulin Concentration"].exists)
         XCTAssertFalse(app.staticTexts["SyncRecordsReceived"].exists)
@@ -322,15 +321,16 @@ final class NativeRefactorUITests: XCTestCase {
         for _ in 0..<20 {
             let navigationBar = app.navigationBars.firstMatch
             let tabBar = app.tabBars.firstMatch
-            let top = navigationBar.exists ? navigationBar.frame.maxY : app.frame.minY
+            let navigationBottom = navigationBar.exists ? navigationBar.frame.maxY : app.frame.minY
             // Native Form footers can end exactly at the tab bar's edge.
             // Their text frame remains unobscured there; an extra margin
             // would incorrectly reject the final line at the scroll limit.
             let tabsTop = tabBar.exists && tabBar.frame.midY > app.frame.midY
                 ? tabBar.frame.minY : app.frame.maxY - 8
             let action = app.buttons["SyncNowButton"]
-            let bottom = action.exists && !app.navigationBars.buttons["SyncNowButton"].exists
-                ? min(tabsTop, action.frame.minY) : tabsTop
+            let isTopAction = action.exists && action.frame.midY < app.frame.midY
+            let top = isTopAction ? max(navigationBottom, action.frame.maxY) : navigationBottom
+            let bottom = action.exists && !isTopAction ? min(tabsTop, action.frame.minY) : tabsTop
             if element.exists {
                 let frame = element.frame
                 let finalLineHeight = min(minimumVisibleHeight, frame.height)
