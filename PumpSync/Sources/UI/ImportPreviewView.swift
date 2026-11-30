@@ -16,8 +16,19 @@ struct ImportPreviewView: View {
                     .accessibilityHidden(true)
             }
         }
-        .navigationTitle("Source Data")
+        .navigationTitle("Source data")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if scenePhase == .active, case .ready = controller.state {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Refresh records", systemImage: "arrow.clockwise") {
+                        Task { await retry() }
+                    }
+                    .labelStyle(.iconOnly)
+                    .disabled(controller.isRefreshing)
+                }
+            }
+        }
         .onDisappear { controller.suspend() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { controller.suspend() }
@@ -31,13 +42,13 @@ struct ImportPreviewView: View {
                 switch controller.state {
                 case .idle:
                     Text("Load records from your connected Tandem account to inspect them here.")
-                    Button("Load Records") { Task { await retry() } }
+                    Button("Load records") { Task { await retry() } }
                 case .loading:
                     ProgressView("Loading records from Tandem…")
                     Button("Cancel") { controller.cancel() }
                 case .failed(let message):
                     Text(message)
-                    Button("Try Again") { Task { await retry() } }
+                    Button("Try again") { Task { await retry() } }
                 case .ready(let plan):
                     summary(plan)
                 }
@@ -45,6 +56,23 @@ struct ImportPreviewView: View {
                 Text("Viewing or refreshing these records doesn’t change Apple Health.")
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("PreviewSafetyNotice")
+            }
+
+            if case .ready(let plan) = controller.state {
+                Section("Time range") {
+                    LabeledContent("Start") {
+                        Text(plan.effectiveMinDate, format: .dateTime.year().month(.abbreviated).day().hour().minute())
+                            .foregroundStyle(.primary)
+                    }
+                    LabeledContent("End") {
+                        Text(plan.effectiveMaxDate, format: .dateTime.year().month(.abbreviated).day().hour().minute())
+                            .foregroundStyle(.primary)
+                    }
+                    LabeledContent("Time zone") {
+                        Text(TimeZone.current.identifier).foregroundStyle(.primary)
+                    }
+                }
+                .textCase(nil)
             }
 
             if case .ready(let plan) = controller.state, !plan.samples.isEmpty {
@@ -63,7 +91,7 @@ struct ImportPreviewView: View {
                         )
                     }
                 } header: {
-                    Text(plan.samples.count > 1 ? "Records · Newest first" : "Records")
+                    Text(plan.samples.count > 1 ? "Records · newest first" : "Records")
                 }
             }
         }
@@ -74,8 +102,6 @@ struct ImportPreviewView: View {
     private func summary(_ plan: ImportPlan) -> some View {
         if plan.samples.isEmpty {
             Text("No records in this time range").font(.headline)
-            Text(plan.effectiveMinDate..<plan.effectiveMaxDate, format: .interval)
-                .foregroundStyle(.secondary)
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 Text("^[\(plan.samples.count) record](inflect: true)")
@@ -86,28 +112,13 @@ struct ImportPreviewView: View {
                 Text("Insulin equivalents: \(plan.concentration.title)")
             }
             .font(.subheadline)
-
-            DisclosureGroup("Time range") {
-                LabeledContent("Newest") {
-                    Text(plan.effectiveMaxDate.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(Color.primary)
-                }
-                LabeledContent("Oldest") {
-                    Text(plan.effectiveMinDate.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(Color.primary)
-                }
-                LabeledContent("Time zone") {
-                    Text(TimeZone.current.identifier).foregroundStyle(Color.primary)
-                }
-            }
         }
 
         if controller.isRefreshing {
             ProgressView("Refreshing records…")
-            Button("Cancel Refresh") { controller.suspend() }
-        } else {
-            if let error = controller.refreshError {
-                Text("\(error) Showing the records loaded earlier.")
-            }
-            Button("Refresh Records") { Task { await retry() } }
+            Button("Cancel refresh") { controller.suspend() }
+        } else if let error = controller.refreshError {
+            Text("\(error) Showing the records loaded earlier.")
         }
     }
 }
@@ -123,7 +134,6 @@ private struct ImportPreviewRecordRow: View {
                 if isInsulin {
                     Text("Apple Health equivalent: \(sample.convertedValue.formatted()) IU")
                     Text("Calculated using \(concentration.title) (\(concentration.healthMultiplierFactor)× pump-reported amount).")
-                    Text("This calculation doesn’t confirm an Apple Health import.")
                 }
                 Text("Source: \(sample.original.source.deviceId)")
                 Text("Start: \(sample.original.startAt.formatted())")

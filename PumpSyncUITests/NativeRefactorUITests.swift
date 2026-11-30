@@ -13,7 +13,7 @@ final class NativeRefactorUITests: XCTestCase {
         let action = app.buttons["SyncNowButton"]
         XCTAssertTrue(progress.waitForExistence(timeout: 5))
         XCTAssertLessThan(action.frame.midY, progress.frame.minY)
-        XCTAssertFalse(app.staticTexts["Insulin Concentration"].exists)
+        XCTAssertFalse(app.staticTexts["Insulin concentration"].exists)
         XCTAssertFalse(app.staticTexts["SyncRecordsReceived"].exists)
         capture("native-sync", app: app)
         open("RecentSyncRow0", app: app)
@@ -24,7 +24,7 @@ final class NativeRefactorUITests: XCTestCase {
         XCTAssertLessThan(received.frame.minY, saved.frame.minY)
         settings(app)
         open("InsulinConcentrationLink", app: app)
-        XCTAssertTrue(app.navigationBars["Insulin Concentration"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.navigationBars["Insulin concentration"].waitForExistence(timeout: 3))
     }
 
     func testSavedTandemAccountIsReachableFromSettings() {
@@ -33,7 +33,7 @@ final class NativeRefactorUITests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "TandemAccountLink").count, 1)
         capture("native-settings", app: app)
         open("TandemAccountLink", app: app)
-        XCTAssertTrue(app.buttons["EditSavedTandemAccount"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["TandemAccountActions"].waitForExistence(timeout: 5))
         capture("native-tandem", app: app)
     }
 
@@ -51,7 +51,7 @@ final class NativeRefactorUITests: XCTestCase {
         assertDiagnosticExportActions(app)
         XCTAssertFalse(app.staticTexts["DiagnosticRecordDetail"].exists)
         capture("native-performance", app: app)
-        open("Report Data", app: app)
+        open("Report data", app: app)
         XCTAssertTrue(app.staticTexts["DiagnosticRecordDetail"].waitForExistence(timeout: 3))
     }
 
@@ -65,7 +65,7 @@ final class NativeRefactorUITests: XCTestCase {
         capture("native-events", app: app)
         open("Manual sync completed", app: app)
         XCTAssertTrue(app.staticTexts["Records received"].waitForExistence(timeout: 5))
-        open("Recorded Stages", app: app)
+        open("Recorded stages", app: app)
         XCTAssertTrue(app.staticTexts["Manual sync recovering"].waitForExistence(timeout: 3))
         capture("native-event-timeline", app: app)
     }
@@ -106,31 +106,12 @@ final class NativeRefactorUITests: XCTestCase {
         // Follow the Settings row order. At maximum text size, revealing a
         // later row can recycle earlier rows out of the accessibility tree.
         open("TandemAccountLink", app: app)
-        assertReadableText("Password saved on this device", app: app, bodyLineHeight: bodyLineHeight,
-            evidenceName: "native-typography-tandem-password")
-        let passwordStatus = app.staticTexts["SavedPasswordStatus"]
-        XCTAssertEqual(passwordStatus.label, "Password saved on this device")
-        if category.isAccessibilityCategory {
-            XCTAssertGreaterThan(passwordStatus.frame.height, bodyLineHeight * 1.5,
-                "The password message must wrap at the largest text size")
-        }
-        attachText("category=\(category.rawValue) frame=\(passwordStatus.frame)",
-            named: "saved-password-text-size")
-        let edit = app.buttons["EditSavedTandemAccount"].firstMatch
-        revealEnd(of: edit, in: app, minimumVisibleHeight: bodyLineHeight)
-        XCTAssertEqual(edit.label, "Change Account Details")
-        XCTAssertGreaterThanOrEqual(edit.frame.height, 44)
-        if category.isAccessibilityCategory {
-            XCTAssertGreaterThan(edit.frame.height, bodyLineHeight * 1.5,
-                "The edit button label must wrap at the largest text size")
-        }
-        attachText("category=\(category.rawValue) frame=\(edit.frame)", named: "saved-account-button-text-size")
-        if category.isAccessibilityCategory {
-            XCTAssertGreaterThan(edit.frame.height, 44 * 1.5,
-                "The account action must grow with the system text size.")
-        }
+        let actions = app.navigationBars.buttons["TandemAccountActions"]
+        XCTAssertTrue(actions.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        actions.tap()
+        let edit = app.buttons["Edit account…"].firstMatch
+        XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertTrue(edit.isEnabled)
-        XCTAssertTrue(edit.isHittable)
         capture("native-typography-tandem-edit", app: app)
         edit.tap()
         XCTAssertTrue(app.secureTextFields["Tandem password"].waitForExistence(timeout: 5))
@@ -141,11 +122,15 @@ final class NativeRefactorUITests: XCTestCase {
         open("AppleHealthLink", app: app)
         assertReadableText("PumpSync requests write access only.",
             app: app, bodyLineHeight: bodyLineHeight, evidenceName: "native-typography-health-explanation")
+        let finalStep = app.descendants(matching: .any)["HealthAccessStep3"].firstMatch
+        revealEnd(of: finalStep, in: app, minimumVisibleHeight: bodyLineHeight)
+        XCTAssertTrue(finalStep.label.contains("Turn Insulin Delivery and Carbohydrates on or off."))
+        capture("native-typography-health-access-steps", app: app)
         back(app)
         assertReadableText("U-100", app: app, bodyLineHeight: bodyLineHeight,
             evidenceName: "native-typography-settings-concentration")
         open("AboutPumpSyncLink", app: app)
-        assertReadableText("Open Sync Details for counts and times. Previously imported records are skipped to prevent duplicates.",
+        assertReadableText("Open Sync details for counts and times. Previously imported records are skipped to prevent duplicates.",
             app: app, bodyLineHeight: bodyLineHeight, evidenceName: "native-typography-about-final-paragraph")
     }
 
@@ -169,7 +154,7 @@ final class NativeRefactorUITests: XCTestCase {
     private func auditSettingsDetails(_ app: XCUIApplication, expectsSystemTabFindings: Bool) {
         settings(app)
         open("TandemAccountLink", app: app)
-        XCTAssertTrue(app.buttons["EditSavedTandemAccount"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["TandemAccountActions"].waitForExistence(timeout: 5))
         capture("native-tandem-accessibility", app: app)
         audit(app, screen: "Tandem", expectsSystemTabFindings: expectsSystemTabFindings)
 
@@ -294,7 +279,7 @@ final class NativeRefactorUITests: XCTestCase {
         }
         XCTAssertTrue(copy.waitForExistence(timeout: 3))
         XCTAssertTrue(copy.isEnabled)
-        XCTAssertTrue(app.buttons["Share Entry"].exists)
+        XCTAssertTrue(app.buttons["Share entry"].exists)
         if openedOverflow { app.tap() }
     }
 

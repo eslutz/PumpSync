@@ -8,7 +8,10 @@ struct DiagnosticsLogView: View {
   @State private var copied = false
 
   private var count: Int {
-    destination == .appEvents ? services.diagnosticsLogStore.entries.count : services.nativeDiagnosticsStore.entries.count
+    destination == .appEvents ? services.diagnosticsLogStore.entries.count : performanceEntries.count
+  }
+  private var performanceEntries: [NativeDiagnosticEntry] {
+    services.nativeDiagnosticsStore.entries.filter(\.shouldShowInPerformanceLog)
   }
   private var unavailable: String? {
     destination == .devicePerformance ? services.nativeDiagnosticsStore.storageMessage : nil
@@ -23,7 +26,7 @@ struct DiagnosticsLogView: View {
   private var export: String {
     destination == .appEvents
       ? services.diagnosticsLogStore.entries.map(DiagnosticPresentation.export).joined(separator: "\n\n")
-      : services.nativeDiagnosticsStore.entries.map(DiagnosticPresentation.export).joined(separator: "\n\n")
+      : performanceEntries.map(DiagnosticPresentation.export).joined(separator: "\n\n")
   }
 
   var body: some View {
@@ -32,7 +35,7 @@ struct DiagnosticsLogView: View {
         ContentUnavailableView("Reports unavailable", systemImage: "exclamationmark.triangle", description: Text(unavailable))
       } else if count == 0 {
         ContentUnavailableView {
-          Label(destination == .appEvents ? "No App Events" : "No Performance Reports", systemImage: destination.systemImage)
+          Label(destination == .appEvents ? "No app events" : "No performance reports", systemImage: destination.systemImage)
         } description: {
           Text(destination == .appEvents ? "App events will appear here as PumpSync runs." : "iOS delivers performance reports periodically. A new installation may not have one yet.")
         }
@@ -48,7 +51,7 @@ struct DiagnosticsLogView: View {
           }
         }
       } else {
-        ForEach(services.nativeDiagnosticsStore.entries) { entry in
+        ForEach(performanceEntries) { entry in
           NavigationLink {
             DiagnosticDetailView(title: entry.title, text: DiagnosticPresentation.export(entry), report: entry.report,
                                  appVersion: "\(entry.appVersion) (\(entry.buildNumber))", timestamp: entry.timestamp)
@@ -60,20 +63,20 @@ struct DiagnosticsLogView: View {
       }
     }
     .listStyle(.insetGrouped)
-    .navigationTitle(destination == .appEvents ? "App Event Log" : "Performance")
+    .navigationTitle(destination == .appEvents ? "App event log" : "Performance")
     .navigationBarTitleDisplayMode(.inline)
     .accessibilityIdentifier(destination.rawValue + "LogScreen")
     .onChange(of: export) { _, _ in copied = false }
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
-        Menu("Log Actions", systemImage: "ellipsis") {
-          Button(copied ? "Copied" : "Copy All", systemImage: copied ? "checkmark" : "doc.on.doc", action: copyAll)
+        Menu("Log actions", systemImage: "ellipsis") {
+          Button(copied ? "Copied" : "Copy all", systemImage: copied ? "checkmark" : "doc.on.doc", action: copyAll)
             .accessibilityLabel(copied
-              ? (destination == .appEvents ? "All App Events Copied" : "All Performance Reports Copied")
-              : (destination == .appEvents ? "Copy All App Events" : "Copy All Performance Reports"))
+              ? (destination == .appEvents ? "All app events copied" : "All performance reports copied")
+              : (destination == .appEvents ? "Copy all app events" : "Copy all performance reports"))
             .accessibilityValue(copied ? "Copied" : "")
             .accessibilityIdentifier("CopyDiagnosticsLog").disabled(count == 0)
-          ShareLink(item: export) { Label("Share All", systemImage: "square.and.arrow.up") }.disabled(count == 0)
+          ShareLink(item: export) { Label("Share all", systemImage: "square.and.arrow.up") }.disabled(count == 0)
           Button(destination.clearTitle, systemImage: "trash", role: .destructive) { confirmsClear = true }
             .accessibilityIdentifier("ClearDiagnosticsLog").disabled(count == 0 || unavailable != nil)
         }.accessibilityIdentifier("DiagnosticsLogActions")
@@ -104,9 +107,9 @@ struct DiagnosticsLogView: View {
 enum DiagnosticsLogDestination: String, Identifiable {
   case appEvents, devicePerformance
   var id: String { rawValue }
-  var title: String { self == .appEvents ? "App Event Log" : "Device Performance Diagnostics" }
+  var title: String { self == .appEvents ? "App event log" : "Device performance diagnostics" }
   var systemImage: String { self == .appEvents ? "list.bullet.rectangle" : "waveform.path.ecg" }
-  var clearTitle: String { self == .appEvents ? "Clear App Events" : "Clear Performance Reports" }
+  var clearTitle: String { self == .appEvents ? "Clear app events" : "Clear performance reports" }
 }
 
 private struct DiagnosticEventRow: View {
@@ -120,7 +123,7 @@ private struct DiagnosticEventRow: View {
       } else if let summary = group.summary {
         Text(summary).font(.subheadline).lineLimit(2)
       }
-      Text("\(group.timestamp.formatted(date: .omitted, time: .shortened)) · \(group.latest.source.rawValue)")
+      Text("\(group.timestamp.formatted(date: .omitted, time: .shortened)) · \(group.latest.source.title)")
         .font(.caption).foregroundStyle(.secondary)
     }
   }
@@ -138,7 +141,7 @@ private struct PerformanceReportRow: View {
       } else {
         Text(entry.timestamp, format: .dateTime.month(.abbreviated).day().hour().minute()).font(.subheadline)
       }
-      Text(entry.report == nil ? "Legacy report · Full window unavailable" : entry.report?.measurements.isEmpty == true ? "No summary measurements" : "App \(entry.appVersion) (\(entry.buildNumber))")
+      Text(entry.report == nil ? "Legacy report · full window unavailable" : entry.report?.measurements.isEmpty == true ? "See report data" : "App \(entry.appVersion) (\(entry.buildNumber))")
         .font(.caption).foregroundStyle(.secondary)
     }
   }

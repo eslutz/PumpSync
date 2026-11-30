@@ -13,17 +13,11 @@ final class PumpSyncUITests: XCTestCase {
     for state in ["empty", "populated"] {
       let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-preview", state])
       navigate(to: "Settings", in: app)
-      tapNavigationLink("Support & Diagnostics", in: app)
+      tapNavigationLink("Support & diagnostics", in: app)
       tapNavigationLink("Inspect source data", in: app)
-      let refresh = app.buttons["Refresh Records"]
+      let refresh = app.navigationBars["Source data"].buttons["Refresh records"]
       XCTAssertTrue(app.staticTexts["PreviewSafetyNotice"].waitForExistence(timeout: 8))
-      for _ in 0..<8 {
-        if refresh.isHittable { break }
-        app.swipeUp()
-      }
-      XCTAssertTrue(refresh.isHittable)
-      XCTAssertGreaterThanOrEqual(refresh.frame.height, 44 - 0.01)
-      XCTAssertGreaterThanOrEqual(refresh.frame.width, 44 - 0.01)
+      XCTAssertTrue(refresh.wait(for: \.isHittable, toEqual: true, timeout: 5))
       attachScreenshot(named: "review-source-" + state, from: app)
       refresh.tap()
       XCTAssertTrue(refresh.waitForExistence(timeout: 8))
@@ -36,20 +30,16 @@ final class PumpSyncUITests: XCTestCase {
       }
       XCTAssertTrue(record.isHittable)
       attachScreenshot(named: "review-source-" + state + "-records", from: app)
-      if state == "populated" {
-        let range = app.buttons["Time range"]
-        revealFormControl(range, in: app)
-        range.tap()
-        XCTAssertTrue(app.staticTexts["Newest"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Oldest"].exists)
-        XCTAssertTrue(app.staticTexts["Time zone"].exists)
-        attachScreenshot(named: "review-source-" + state + "-range", from: app)
-      } else {
-        XCTAssertFalse(app.buttons["Time range"].exists)
-        XCTAssertFalse(app.staticTexts["0 records"].exists)
-      }
+      let timeZone = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Time zone")).firstMatch
+      revealFormControl(timeZone, in: app)
+      XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Start")).firstMatch.exists)
+      XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "End")).firstMatch.exists)
+      XCTAssertFalse(app.buttons["Time range"].exists)
+      XCTAssertTrue(refresh.isHittable)
+      if state == "empty" { XCTAssertFalse(app.staticTexts["0 records"].exists) }
+      attachScreenshot(named: "review-source-" + state + "-range", from: app)
       tapBack(in: app)
-      XCTAssertTrue(app.navigationBars["Support & Diagnostics"].exists)
+      XCTAssertTrue(app.navigationBars["Support & diagnostics"].exists)
       if state == "populated" {
         let log = app.buttons["appEventsLogLink"]
         scrollTo(log, in: app)
@@ -71,7 +61,7 @@ final class PumpSyncUITests: XCTestCase {
   func testSourceDataLoadingCanCancelAndNavigateBack() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-preview", "loading"])
     navigate(to: "Settings", in: app)
-    tapNavigationLink("Support & Diagnostics", in: app)
+    tapNavigationLink("Support & diagnostics", in: app)
     tapNavigationLink("Inspect source data", in: app)
     XCTAssertTrue(app.staticTexts["PreviewSafetyNotice"].waitForExistence(timeout: 8))
     let cancel = app.buttons["Cancel"]
@@ -82,9 +72,9 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(cancel.isHittable)
     attachScreenshot(named: "review-source-loading", from: app)
     cancel.tap()
-    XCTAssertTrue(app.buttons["Load Records"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Load records"].waitForExistence(timeout: 5))
     tapBack(in: app)
-    XCTAssertTrue(app.navigationBars["Support & Diagnostics"].exists)
+    XCTAssertTrue(app.navigationBars["Support & diagnostics"].exists)
   }
 
   @available(iOS 27.0, *)
@@ -94,24 +84,22 @@ final class PumpSyncUITests: XCTestCase {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-preview", "populated"])
     navigate(to: "Settings", in: app)
     tapNavigationLink("Apple Health", in: app)
-    let instructions = app.buttons["How to Change Access"]
-    revealFormControl(instructions, in: app)
-    instructions.tap()
+    XCTAssertTrue(app.staticTexts["Change access in health"].waitForExistence(timeout: 5))
     attachScreenshot(named: "review-health-instructions", from: app)
     try enableVoiceOver()
     let healthSpeech = try recordVoiceOverScreen("health-updated-instructions", maximum: 24)
-    XCTAssertTrue(healthSpeech.contains { $0.contains("Open Health") })
+    XCTAssertTrue(healthSpeech.contains { $0.contains("Open your Health profile") })
     try voiceOver.disable()
     tapBack(in: app)
-    tapNavigationLink("Support & Diagnostics", in: app)
+    tapNavigationLink("Support & diagnostics", in: app)
     tapNavigationLink("Inspect source data", in: app)
-    XCTAssertTrue(app.buttons["Refresh Records"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["Refresh records"].waitForExistence(timeout: 8))
     try enableVoiceOver()
     let speech = try recordVoiceOverScreen("source-data-ready", maximum: 30)
-    XCTAssertTrue(speech.contains { $0.contains("Refresh Records") && $0.contains("Button") })
-    try focusVoiceOver("Refresh Records", backwards: true)
-    app.buttons["Refresh Records"].doubleTap()
-    XCTAssertTrue(app.buttons["Refresh Records"].waitForExistence(timeout: 8))
+    XCTAssertTrue(speech.contains { $0.contains("Refresh records") && $0.contains("Button") })
+    try focusVoiceOver("Refresh records", backwards: true)
+    app.buttons["Refresh records"].doubleTap()
+    XCTAssertTrue(app.buttons["Refresh records"].waitForExistence(timeout: 8))
   }
 
   @available(iOS 27.0, *)
@@ -126,7 +114,7 @@ final class PumpSyncUITests: XCTestCase {
     let earlier = try XCTUnwrap(speech.firstIndex { $0.localizedCaseInsensitiveContains("no new samples") })
     XCTAssertLessThan(newest, earlier)
     XCTAssertEqual(speech.filter { $0.localizedCaseInsensitiveContains("39 samples saved") }.count, 1)
-    XCTAssertEqual(speech.filter { $0.contains("Sync Now Button") }.count, 1)
+    XCTAssertEqual(speech.filter { $0.contains("Sync now Button") }.count, 1)
     XCTAssertTrue(speech.contains { $0.contains("selected Sync Tab") })
   }
 
@@ -142,7 +130,7 @@ final class PumpSyncUITests: XCTestCase {
     let historySpeech = try XCTUnwrap(initialSpeech.first { $0.contains("History range") })
     XCTAssertEqual(historySpeech.components(separatedBy: "History range").count - 1, 1)
     XCTAssertEqual(historySpeech.components(separatedBy: "Past 14 days").count - 1, 1)
-    let actionIndex = try XCTUnwrap(initialSpeech.firstIndex { $0.contains("Sync Past 14 Days") })
+    let actionIndex = try XCTUnwrap(initialSpeech.firstIndex { $0.contains("Sync past 14 days") })
     let rangeIndex = try XCTUnwrap(initialSpeech.firstIndex(of: historySpeech))
     XCTAssertLessThan(rangeIndex, actionIndex)
     try focusVoiceOver("History range")
@@ -164,8 +152,8 @@ final class PumpSyncUITests: XCTestCase {
     defer { try? voiceOver.disable() }
     let app = launchScreenshotFixture()
     navigate(to: "Settings", in: app)
-    tapNavigationLink("Tandem Account", in: app)
-    app.buttons["EditSavedTandemAccount"].tap()
+    tapNavigationLink("Tandem account", in: app)
+    tapEditTandemAccount(in: app)
     try enableVoiceOver()
     try focusVoiceOver("Tandem region")
     app.buttons["TandemRegionPicker"].doubleTap()
@@ -179,13 +167,13 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertEqual(regionSpeech.components(separatedBy: "Europe").count - 1, 1)
     try voiceOver.disable()
     tapBack(in: app)
-    tapNavigationLink("Insulin Concentration", in: app)
+    tapNavigationLink("Insulin concentration", in: app)
     try enableVoiceOver()
     XCTAssertTrue(app.buttons["U-200"].waitForExistence(timeout: 5))
     try focusVoiceOver("U-200")
     app.buttons["U-200"].firstMatch.doubleTap()
     XCTAssertTrue(app.buttons["U-200"].firstMatch.isSelected)
-    try focusVoiceOver("Insulin Concentration")
+    try focusVoiceOver("Insulin concentration")
     XCTAssertTrue(try voiceOver.currentSpeech().utterance.contains("Heading"))
     try focusVoiceOver("U-200", alsoContaining: "Selected")
     let concentrationSpeech = try voiceOver.currentSpeech().utterance
@@ -202,10 +190,10 @@ final class PumpSyncUITests: XCTestCase {
     try voiceOver.disable()
     let app = launchScreenshotFixture()
     navigate(to: "Settings", in: app)
-    for title in ["Tandem Account", "Apple Health", "Insulin Concentration", "Data Handling", "About PumpSync", "Support & Diagnostics"] {
+    for title in ["Tandem account", "Apple Health", "Insulin concentration", "Data handling", "About PumpSync", "Support & diagnostics"] {
       tapNavigationLink(title, in: app)
       var installationIDPrefix: String?
-      if title == "Support & Diagnostics" {
+      if title == "Support & diagnostics" {
         let row = app.staticTexts["InstallationIDRow"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         let label = row.label
@@ -217,12 +205,12 @@ final class PumpSyncUITests: XCTestCase {
       try enableVoiceOver()
       let speech = try recordVoiceOverScreen(title, maximum: 38)
       XCTAssertTrue(speech.contains { $0.contains("Heading") })
-      if title == "Tandem Account" {
-        XCTAssertTrue(speech.contains { $0.contains("Saved Account") })
-        XCTAssertTrue(speech.contains { $0.contains("Change Account Details") })
+      if title == "Tandem account" {
+        XCTAssertTrue(speech.contains { $0.contains("Saved account") })
+        XCTAssertTrue(speech.contains { $0.contains("Account actions") })
         XCTAssertFalse(speech.contains { $0.contains("Secure Text Field") })
       }
-      if title == "Insulin Concentration" {
+      if title == "Insulin concentration" {
         let concentrationSpeech = try XCTUnwrap(speech.first { $0.contains("U-100") })
         XCTAssertEqual(concentrationSpeech.components(separatedBy: "U-100").count - 1, 1)
       }
@@ -244,8 +232,8 @@ final class PumpSyncUITests: XCTestCase {
     try voiceOver.disable()
     let app = launchScreenshotFixture()
     navigate(to: "Settings", in: app)
-    tapNavigationLink("Support & Diagnostics", in: app)
-    for (identifier, title) in [("appEventsLogLink", "App Event Log"), ("devicePerformanceLogLink", "Device Performance Diagnostics")] {
+    tapNavigationLink("Support & diagnostics", in: app)
+    for (identifier, title) in [("appEventsLogLink", "App event log"), ("devicePerformanceLogLink", "Device performance diagnostics")] {
       let link = app.buttons[identifier]
       for _ in 0..<6 {
         if link.isHittable { break }
@@ -267,11 +255,11 @@ final class PumpSyncUITests: XCTestCase {
       try focusVoiceOver("Cancel", backwards: true)
       app.buttons["Cancel"].doubleTap()
       XCTAssertTrue(app.buttons["ClearDiagnosticsLog"].waitForNonExistence(timeout: 5))
-      try focusVoiceOver("Log Actions")
+      try focusVoiceOver("Log actions")
       app.buttons["DiagnosticsLogActions"].doubleTap()
-      try focusVoiceOver(title == "App Event Log" ? "Clear App Events" : "Clear Performance Reports")
+      try focusVoiceOver(title == "App event log" ? "Clear app events" : "Clear performance reports")
       app.buttons["ClearDiagnosticsLog"].firstMatch.doubleTap()
-      try focusVoiceOver(title == "App Event Log" ? "Clear App Events" : "Clear Performance Reports")
+      try focusVoiceOver(title == "App event log" ? "Clear app events" : "Clear performance reports")
       app.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Clear ")).firstMatch.doubleTap()
       XCTAssertTrue(app.descendants(matching: .any)["EmptyDiagnosticsLog"].firstMatch.waitForExistence(timeout: 5))
       let emptySpeech = try recordVoiceOverScreen(title + "-empty", maximum: 12)
@@ -386,7 +374,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertFalse(app.buttons["Preview Import"].exists)
     navigate(to: "Settings", in: app)
     XCTAssertFalse(app.buttons["Sample Preview"].exists)
-    tapNavigationLink("Support & Diagnostics", in: app)
+    tapNavigationLink("Support & diagnostics", in: app)
     let inspect = app.buttons["Inspect source data"]
     if !inspect.isHittable { app.swipeUp() }
     XCTAssertTrue(inspect.waitForExistence(timeout: 5))
@@ -403,9 +391,8 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "connection-recovery", from: app)
     recovery.tap()
     XCTAssertTrue(app.navigationBars["Tandem"].waitForExistence(timeout: 5))
-    let edit = app.buttons["EditSavedTandemAccount"]
-    revealFormControl(edit, in: app)
-    XCTAssertTrue(edit.isHittable)
+    let actions = app.buttons["TandemAccountActions"]
+    XCTAssertTrue(actions.wait(for: \.isHittable, toEqual: true, timeout: 5))
   }
 
   func testAppLaunches() {
@@ -436,7 +423,7 @@ final class PumpSyncUITests: XCTestCase {
     }
     XCTAssertTrue(whileSyncing.isHittable)
     attachScreenshot(named: "about-quick-guide-lower", from: app)
-    let completion = app.staticTexts["Open Sync Details for counts and times. Previously imported records are skipped to prevent duplicates."]
+    let completion = app.staticTexts["Open Sync details for counts and times. Previously imported records are skipped to prevent duplicates."]
     for _ in 0..<10 {
       if completion.isHittable { break }
       app.swipeUp()
@@ -463,7 +450,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(detail.waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["SyncStatusButton"].exists)
     XCTAssertFalse(app.buttons["DismissSyncMessageButton"].exists)
-    XCTAssertFalse(app.navigationBars["Sync Details"].exists)
+    XCTAssertFalse(app.navigationBars["Sync details"].exists)
     attachScreenshot(named: "sync-inline-progress", from: app)
     navigate(to: "Settings", in: app)
     XCTAssertFalse(app.buttons["SyncStatusButton"].exists)
@@ -486,7 +473,7 @@ final class PumpSyncUITests: XCTestCase {
     let details = app.buttons["RecentSyncRow0"]
     revealFormControl(details, in: app)
     details.tap()
-    XCTAssertTrue(app.navigationBars["Sync Details"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.navigationBars["Sync details"].waitForExistence(timeout: 5))
     XCTAssertEqual(app.staticTexts["SyncRecordsReceived"].label, "Records received, 48")
     XCTAssertEqual(app.staticTexts["SyncSamplesSaved"].label, "Samples saved, 4")
     attachScreenshot(named: "sync-details", from: app)
@@ -505,7 +492,7 @@ final class PumpSyncUITests: XCTestCase {
     let initialPosition = action.frame.midY
     XCTAssertLessThan(initialPosition, app.frame.midY)
     XCTAssertGreaterThan(action.frame.midX, app.frame.midX)
-    for (index, count, trigger) in [(0, 39, "Manual"), (1, 0, "App Open"), (2, 18, "Background"), (3, 7, "Background")] {
+    for (index, count, trigger) in [(0, 39, "Manual"), (1, 0, "App open"), (2, 18, "Background"), (3, 7, "Background")] {
       let row = app.buttons["RecentSyncRow\(index)"]
       revealFormControl(row, in: app)
       let returned = [48, 0, 19, 8][index]
@@ -515,7 +502,7 @@ final class PumpSyncUITests: XCTestCase {
       XCTAssertTrue(action.isHittable)
       XCTAssertLessThan(action.frame.midY, app.frame.midY)
       row.tap()
-      XCTAssertTrue(app.navigationBars["Sync Details"].waitForExistence(timeout: 5))
+      XCTAssertTrue(app.navigationBars["Sync details"].waitForExistence(timeout: 5))
       XCTAssertEqual(app.staticTexts["SyncSamplesSaved"].label, "Samples saved, \(count)")
       XCTAssertEqual(app.staticTexts["SyncTrigger"].label, "Trigger, \(trigger)")
       XCTAssertEqual(app.staticTexts["SyncDuplicatesSkipped"].label, "Duplicates skipped, \(returned - count)")
@@ -539,7 +526,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(action.isHittable)
     XCTAssertLessThan(action.frame.midY, app.frame.midY)
     failed.tap()
-    XCTAssertTrue(app.navigationBars["Sync Details"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.navigationBars["Sync details"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.staticTexts["Sync failed"].exists || app.staticTexts["Status, Sync failed"].exists)
     XCTAssertFalse(app.staticTexts["SyncSamplesSaved"].exists)
     tapBack(in: app)
@@ -554,7 +541,7 @@ final class PumpSyncUITests: XCTestCase {
     navigate(to: "Settings", in: app)
     let picker = app.buttons["SyncHistoryRangePicker"]
     revealFormControl(picker, in: app)
-    XCTAssertTrue(picker.label.contains("Sync History"))
+    XCTAssertTrue(picker.label.contains("Show sync history"))
     XCTAssertEqual(picker.value as? String, "Past 7 days")
 
     picker.tap()
@@ -608,7 +595,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertFalse(app.buttons["DismissSyncMessageButton"].exists)
     let primary = app.buttons["SyncNowButton"]
     revealFormControl(primary, in: app)
-    XCTAssertEqual(primary.label, "Review Health Access")
+    XCTAssertEqual(primary.label, "Review health access")
     primary.tap()
     XCTAssertTrue(app.navigationBars["Apple Health"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.staticTexts["PartialHealthAccessNotice"].exists)
@@ -616,7 +603,7 @@ final class PumpSyncUITests: XCTestCase {
     let details = app.buttons["RecentSyncRow0"]
     revealFormControl(details, in: app)
     details.tap()
-    let allowedTypes = app.buttons["Sync Allowed Types"]
+    let allowedTypes = app.buttons["Sync allowed types"]
     revealFormControl(allowedTypes, in: app)
     XCTAssertTrue(allowedTypes.isEnabled)
     tapBack(in: app)
@@ -632,20 +619,25 @@ final class PumpSyncUITests: XCTestCase {
     let advance = app.buttons["AdvanceFeedbackFixture"]
     XCTAssertTrue(advance.wait(for: \.isHittable, toEqual: true, timeout: 5))
     assertFeedbackSystemTextSize(advance)
+    let ready = app.buttons["SyncNowButton"]
+    XCTAssertTrue(ready.waitForExistence(timeout: 5))
+    let readySize = ready.frame.size
     for (step, title) in [(1, "Preparing sync…"), (2, "Downloading pump data…"), (3, "Updating Apple Health…")] {
       advanceFeedback(to: step, title: title, in: app)
       let action = app.buttons["SyncNowButton"]
       revealFormControl(action, in: app)
       XCTAssertFalse(action.isEnabled)
       XCTAssertEqual(action.label, "Syncing")
+      XCTAssertEqual(action.frame.width, readySize.width, accuracy: 0.5)
+      XCTAssertEqual(action.frame.height, readySize.height, accuracy: 0.5)
       XCTAssertFalse(app.buttons["DismissSyncMessageButton"].exists)
     }
     advanceFeedback(to: 4, title: nil, in: app)
     let retry = app.buttons["SyncNowButton"]
     revealFormControl(retry, in: app)
-    XCTAssertEqual(retry.label, "Try Again")
+    XCTAssertEqual(retry.label, "Try again")
     XCTAssertTrue(retry.isEnabled)
-    XCTAssertFalse(app.buttons["Sync Now"].exists)
+    XCTAssertFalse(app.buttons["Sync now"].exists)
     XCTAssertFalse(app.buttons["DismissSyncMessageButton"].exists)
     attachScreenshot(named: "sync-single-recovery-action", from: app)
   }
@@ -726,7 +718,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertLessThan(range.frame.minY, action.frame.minY)
     range.tap()
     ready.buttons["Past 7 days"].firstMatch.tap()
-    XCTAssertEqual(action.label, "Sync Past 7 Days")
+    XCTAssertEqual(action.label, "Sync past 7 days")
     ready.terminate()
     let running = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync", "--pumpsync-screenshot-syncing"])
     let runningRange = running.buttons["HistoryRangePicker"]
@@ -762,24 +754,23 @@ final class PumpSyncUITests: XCTestCase {
     navigate(to: "Settings", in: app)
     XCTAssertTrue(app.buttons["TandemAccountLink"].waitForExistence(timeout: 5))
 
-    tapNavigationLink("Tandem Account", in: app)
-    XCTAssertTrue(app.staticTexts["Saved Account"].waitForExistence(timeout: 5))
+    tapNavigationLink("Tandem account", in: app)
+    XCTAssertTrue(app.staticTexts["Saved account"].waitForExistence(timeout: 5))
     tapBack(in: app)
 
     tapNavigationLink("Apple Health", in: app)
-    XCTAssertTrue(app.staticTexts["Write Permissions"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Write permissions"].waitForExistence(timeout: 5))
     attachScreenshot(named: "review-health-native-permission-rows", from: app)
     tapBack(in: app)
 
-    tapNavigationLink("Data Handling", in: app)
-    XCTAssertTrue(app.staticTexts["Pump Data"].waitForExistence(timeout: 5))
-    scrollTo(app.buttons["Email Deletion Request"], in: app)
-    attachScreenshot(named: "review-data-deletion-native-actions", from: app)
-    scrollTo(app.descendants(matching: .any)["Privacy and Deletion Details"].firstMatch, in: app)
-    attachScreenshot(named: "review-data-deletion-footer", from: app)
+    tapNavigationLink("Data handling", in: app)
+    XCTAssertTrue(app.staticTexts["Pump data"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.staticTexts["Earlier PumpSync Versions"].exists)
+    scrollTo(app.descendants(matching: .any)["DataHandlingPrivacyPolicy"].firstMatch, in: app)
+    attachScreenshot(named: "review-data-handling", from: app)
     tapBack(in: app)
 
-    tapNavigationLink("Support & Diagnostics", in: app)
+    tapNavigationLink("Support & diagnostics", in: app)
     assertDeveloperDiagnosticsVisible(in: app)
     attachScreenshot(named: "review-developer-native-diagnostics", from: app)
   }
@@ -787,7 +778,7 @@ final class PumpSyncUITests: XCTestCase {
   func testInstallationIDCopiesFromExplicitAction() {
     let app = launchScreenshotFixture()
     navigate(to: "Settings", in: app)
-    tapNavigationLink("Support & Diagnostics", in: app)
+    tapNavigationLink("Support & diagnostics", in: app)
     let row = app.staticTexts["InstallationIDRow"]
     XCTAssertTrue(row.waitForExistence(timeout: 5))
     let installationLabel = row.label
@@ -796,10 +787,10 @@ final class PumpSyncUITests: XCTestCase {
       of: "[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}",
       options: .regularExpression)
     XCTAssertNotNil(identifierRange, "The native row must include its installation UUID")
-    let copy = app.buttons["Copy Installation ID"].firstMatch
+    let copy = app.buttons["Copy installation ID"].firstMatch
     revealFormControl(copy, in: app)
     copy.tap()
-    XCTAssertTrue(app.buttons["Installation ID Copied"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["Installation ID copied"].waitForExistence(timeout: 3))
     XCTAssertEqual(row.label, installationLabel)
     attachScreenshot(named: "installation-id-copied", from: app)
   }
@@ -808,7 +799,7 @@ final class PumpSyncUITests: XCTestCase {
     let app = launchScreenshotFixture()
 
     navigate(to: "Settings", in: app)
-    tapNavigationLink("Support & Diagnostics", in: app)
+    tapNavigationLink("Support & diagnostics", in: app)
 
     assertDeveloperDiagnosticsVisible(in: app)
   }
@@ -816,13 +807,13 @@ final class PumpSyncUITests: XCTestCase {
   func testDiagnosticsNavigationCopyAndClear() {
     let app = launchScreenshotFixture()
     navigate(to: "Settings", in: app)
-    tapNavigationLink("Support & Diagnostics", in: app)
+    tapNavigationLink("Support & diagnostics", in: app)
     for identifier in ["appEvents", "devicePerformance"] {
       let link = app.buttons[identifier + "LogLink"]
       for _ in 0..<8 { if link.isHittable { break }; app.swipeUp() }
       XCTAssertTrue(link.isHittable)
       link.tap()
-      let title = identifier == "appEvents" ? "App Event Log" : "Performance"
+      let title = identifier == "appEvents" ? "App event log" : "Performance"
       XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
       let actions = app.buttons["DiagnosticsLogActions"]
       XCTAssertTrue(actions.wait(for: \.isHittable, toEqual: true, timeout: 5))
@@ -834,7 +825,7 @@ final class PumpSyncUITests: XCTestCase {
       copy.tap()
       app.buttons["DiagnosticsLogActions"].tap()
       XCTAssertEqual(app.buttons["CopyDiagnosticsLog"].label,
-                     identifier == "appEvents" ? "All App Events Copied" : "All Performance Reports Copied")
+                     identifier == "appEvents" ? "All app events copied" : "All performance reports copied")
       app.buttons["ClearDiagnosticsLog"].firstMatch.tap()
       XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 3))
       attachScreenshot(named: identifier + "-clear-confirmation", from: app)
@@ -856,10 +847,10 @@ final class PumpSyncUITests: XCTestCase {
   func testSavedAccountEditingBackPreservesSavedSummary() {
     let app = launchScreenshotFixture()
     navigate(to: "Settings", in: app)
-    tapNavigationLink("Tandem Account", in: app)
-    XCTAssertTrue(app.staticTexts["Saved Account"].exists)
+    tapNavigationLink("Tandem account", in: app)
+    XCTAssertTrue(app.staticTexts["Saved account"].exists)
     XCTAssertFalse(app.secureTextFields["Tandem password"].exists)
-    app.buttons["EditSavedTandemAccount"].tap()
+    tapEditTandemAccount(in: app)
     let password = app.secureTextFields["Tandem password"]
     XCTAssertTrue(password.waitForExistence(timeout: 3))
     XCTAssertEqual(password.value as? String, "Password")
@@ -869,9 +860,9 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.navigationBars["Tandem"].waitForNonExistence(timeout: 5))
     reopenTandemAfterDiscardingPassword(using: app.buttons["TandemAccountLink"], in: app)
-    XCTAssertTrue(app.staticTexts["Saved Account"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.staticTexts["Saved account"].waitForExistence(timeout: 3))
     XCTAssertFalse(password.exists)
-    XCTAssertTrue(app.buttons["Remove Account"].exists)
+    XCTAssertTrue(app.buttons["TandemAccountActions"].exists)
   }
 
   func testActionableFailureArrivingInSettingsCanBeReviewedOnSync() {
@@ -881,7 +872,7 @@ final class PumpSyncUITests: XCTestCase {
     for step in 1...4 { advanceFeedback(to: step, title: nil, in: app) }
     let review = app.buttons["SyncMessageActionButton"]
     XCTAssertTrue(review.wait(for: \.isHittable, toEqual: true, timeout: 5))
-    XCTAssertEqual(review.label, "Review Sync")
+    XCTAssertEqual(review.label, "Review sync")
     XCTAssertTrue(meetsMinimumHitTargetDimension(review.frame.height))
     dismissSyncMessage(in: app)
     XCTAssertTrue(app.navigationBars["Apple Health"].exists)
@@ -889,7 +880,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(review.wait(for: \.isHittable, toEqual: true, timeout: 5))
     review.tap()
     XCTAssertTrue(app.buttons["SyncNowButton"].waitForExistence(timeout: 5))
-    XCTAssertEqual(app.buttons["SyncNowButton"].label, "Try Again")
+    XCTAssertEqual(app.buttons["SyncNowButton"].label, "Try again")
     XCTAssertFalse(review.exists)
     XCTAssertFalse(app.buttons["DismissSyncMessageButton"].exists)
   }
@@ -898,7 +889,7 @@ final class PumpSyncUITests: XCTestCase {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-new-account"])
     let account = app.buttons["Connect to Tandem"]
     XCTAssertTrue(account.wait(for: \.isHittable, toEqual: true, timeout: 5))
-    XCTAssertFalse(app.buttons["Sync Now"].exists)
+    XCTAssertFalse(app.buttons["Sync now"].exists)
     XCTAssertGreaterThan(account.frame.midY, app.frame.midY)
     XCTAssertFalse(app.navigationBars.buttons["SyncNowButton"].exists)
     attachScreenshot(named: "setup", from: app)
@@ -906,8 +897,8 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(app.buttons["TandemAccountLink"].exists)
     XCTAssertFalse(app.buttons["SubscriptionSettingsLink"].exists)
     XCTAssertFalse(app.textFields["Server URL"].exists)
-    tapNavigationLink("Data Handling", in: app)
-    XCTAssertFalse(app.buttons["Email Deletion Request"].exists)
+    tapNavigationLink("Data handling", in: app)
+    XCTAssertFalse(app.staticTexts["Earlier PumpSync Versions"].exists)
     navigate(to: "Sync", in: app)
     account.tap()
     let username = app.textFields["Tandem username"]
@@ -916,47 +907,48 @@ final class PumpSyncUITests: XCTestCase {
     let password = app.secureTextFields["Tandem password"]
     password.tap()
     password.typeText("fixture-only\n")
-    let save = app.buttons["Connect Account"]
+    let save = app.buttons["Connect account"]
     revealFormControl(save, in: app)
     save.tap()
-    XCTAssertTrue(app.staticTexts["Saved Account"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.buttons["EditSavedTandemAccount"].exists)
+    XCTAssertTrue(app.staticTexts["Saved account"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["TandemAccountActions"].exists)
     attachScreenshot(named: "direct-tandem-account-connected", from: app)
   }
 
   func testUpgradedAccountRequiresExplicitReconnect() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-legacy-account"])
     let reconnect = app.buttons["Reconnect to Tandem"]
-    XCTAssertFalse(app.buttons["Sync Now"].exists)
+    XCTAssertFalse(app.buttons["Sync now"].exists)
     XCTAssertTrue(reconnect.wait(for: \.isHittable, toEqual: true, timeout: 5))
     attachScreenshot(named: "setup-reconnect", from: app)
     reconnect.tap()
     XCTAssertTrue(app.navigationBars["Tandem"].waitForExistence(timeout: 5))
     reconnect.tap()
     XCTAssertTrue(reconnect.waitForNonExistence(timeout: 5))
-    XCTAssertTrue(app.staticTexts["Saved Account"].exists)
+    XCTAssertTrue(app.staticTexts["Saved account"].exists)
     tapBack(in: app)
-    XCTAssertTrue(app.buttons["Sync Past 14 Days"].isEnabled)
+    XCTAssertTrue(app.buttons["Sync past 14 days"].isEnabled)
   }
 
   func testSyncShowsHealthSetupBeforeAnUnavailableImport() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-health-setup", "--pumpsync-screenshot-initial-sync"])
-    let health = app.buttons["Allow Health Access"]
+    let health = app.buttons["Allow health access"]
     XCTAssertTrue(health.wait(for: \.isHittable, toEqual: true, timeout: 5))
-    XCTAssertFalse(app.buttons["Sync Now"].exists)
+    XCTAssertFalse(app.buttons["Sync now"].exists)
     XCTAssertGreaterThan(health.frame.midY, app.frame.midY)
     XCTAssertFalse(app.navigationBars.buttons["SyncNowButton"].exists)
     attachScreenshot(named: "setup-health", from: app)
     health.tap()
-    XCTAssertTrue(app.buttons["Allow Access to Health"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Allow access to health"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Change access in health"].waitForExistence(timeout: 5))
   }
 
   func testTandemDraftClearsAllUnsavedFieldsOnBackAndTabExit() {
     for leaveByTab in [false, true] {
       let app = launchScreenshotFixture()
       navigate(to: "Settings", in: app)
-      tapNavigationLink("Tandem Account", in: app)
-      app.buttons["EditSavedTandemAccount"].tap()
+      tapNavigationLink("Tandem account", in: app)
+      tapEditTandemAccount(in: app)
       let username = app.textFields["Tandem username"]
       let password = app.secureTextFields["Tandem password"]
       let region = app.buttons["TandemRegionPicker"]
@@ -980,14 +972,14 @@ final class PumpSyncUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Tandem"].waitForNonExistence(timeout: 5))
         reopenTandemAfterDiscardingPassword(using: app.buttons["TandemAccountLink"], in: app)
       }
-      XCTAssertTrue(app.staticTexts["Saved Account"].waitForExistence(timeout: 5))
+      XCTAssertTrue(app.staticTexts["Saved account"].waitForExistence(timeout: 5))
       XCTAssertFalse(password.exists)
-      app.buttons["EditSavedTandemAccount"].tap()
+      tapEditTandemAccount(in: app)
       XCTAssertEqual(username.value as? String, savedUsername)
       assertEmptyField(password)
       XCTAssertEqual("\(region.label)|\(region.value as? String ?? "")", savedRegion)
-      revealFormControl(app.buttons["Save Changes"], in: app)
-      XCTAssertFalse(app.buttons["Save Changes"].isEnabled)
+      revealFormControl(app.buttons["Save changes"], in: app)
+      XCTAssertFalse(app.buttons["Save changes"].isEnabled)
       app.terminate()
     }
   }
@@ -995,11 +987,11 @@ final class PumpSyncUITests: XCTestCase {
   func testFirstTimeTandemDraftIsDiscardedOnBack() {
     let app = launchScreenshotFixture()
     navigate(to: "Settings", in: app)
-    tapNavigationLink("Tandem Account", in: app)
-    revealFormControl(app.buttons["Remove Account"], in: app)
-    app.buttons["Remove Account"].tap()
-    let sheetAction = app.sheets.buttons["Remove Account"].firstMatch
-    let popoverAction = app.popovers.buttons["Remove Account"].firstMatch
+    tapNavigationLink("Tandem account", in: app)
+    openTandemAccountActions(in: app)
+    app.buttons["Remove account"].tap()
+    let sheetAction = app.sheets.buttons["Remove account"].firstMatch
+    let popoverAction = app.popovers.buttons["Remove account"].firstMatch
     XCTAssertTrue(sheetAction.waitForExistence(timeout: 3) || popoverAction.waitForExistence(timeout: 3))
     let confirmation = sheetAction.exists ? sheetAction : popoverAction
     confirmation.tap()
@@ -1018,15 +1010,15 @@ final class PumpSyncUITests: XCTestCase {
     assertEmptyField(app.secureTextFields["Tandem password"])
     let region = app.buttons["TandemRegionPicker"]
     XCTAssertTrue("\(region.label)|\(region.value as? String ?? "")".contains("United States"))
-    revealFormControl(app.buttons["Connect Account"], in: app, dismissingPasswordPrompt: true)
-    XCTAssertFalse(app.buttons["Connect Account"].isEnabled)
+    revealFormControl(app.buttons["Connect account"], in: app, dismissingPasswordPrompt: true)
+    XCTAssertFalse(app.buttons["Connect account"].isEnabled)
   }
 
   func testConcentrationChoicesHaveNativeSelectionAndAccessibleTargets() {
     let app = launchScreenshotFixture()
     navigate(to: "Settings", in: app)
-    tapNavigationLink("Insulin Concentration", in: app)
-    XCTAssertTrue(app.navigationBars["Insulin Concentration"].exists)
+    tapNavigationLink("Insulin concentration", in: app)
+    XCTAssertTrue(app.navigationBars["Insulin concentration"].exists)
     for (title, multiplier) in [("U-100", "1"), ("U-200", "2"), ("U-500", "5")] {
       let choice = app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
       XCTAssertTrue(choice.waitForExistence(timeout: 5))
@@ -1050,8 +1042,8 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "concentration-native-inline-selection", from: app)
     XCTAssertTrue(app.buttons["U-100"].exists)
     XCTAssertTrue(app.buttons["U-500"].exists)
-    tapNavigationLink("How Insulin Conversion Works", in: app)
-    XCTAssertTrue(app.navigationBars["Insulin Conversion"].waitForExistence(timeout: 5))
+    tapNavigationLink("How insulin conversion works", in: app)
+    XCTAssertTrue(app.navigationBars["Insulin conversion"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.staticTexts["Current Selection"].exists)
     attachScreenshot(named: "review-insulin-conversion-overview", from: app)
     for (concentration, multiplier) in [("U-100", "1"), ("U-200", "2"), ("U-500", "5")] {
@@ -1073,7 +1065,7 @@ final class PumpSyncUITests: XCTestCase {
 
     navigate(to: "Settings", in: app)
 
-    XCTAssertTrue(app.staticTexts["Insulin Concentration"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Insulin concentration"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.staticTexts["Apple Health records 1x pump units"].exists)
   }
 
@@ -1085,21 +1077,18 @@ final class PumpSyncUITests: XCTestCase {
 
     navigate(to: "Sync", in: app)
     XCTAssertTrue(app.buttons["RecentSyncRow0"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.buttons["Sync Now"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Sync now"].waitForExistence(timeout: 5))
 
     navigate(to: "Settings", in: app)
     XCTAssertTrue(app.buttons["TandemAccountLink"].waitForExistence(timeout: 5))
 
-    tapNavigationLink("Support & Diagnostics", in: app)
-    let share = app.buttons["Share Support Bundle"]
+    tapNavigationLink("Support & diagnostics", in: app)
+    let share = app.buttons["Share support bundle"]
     scrollTo(share, in: app)
     XCTAssertTrue(share.waitForExistence(timeout: 5))
     XCTAssertTrue(share.isHittable)
-    let copy = app.buttons["CopySupportBundle"]
-    revealFormControl(copy, in: app)
-    XCTAssertEqual(copy.label, "Copy Support Bundle")
-    copy.tap()
-    XCTAssertTrue(copy.wait(for: \.label, toEqual: "Support Bundle Copied", timeout: 5))
+    XCTAssertFalse(app.buttons["CopySupportBundle"].exists)
+    XCTAssertFalse(app.buttons["Copy support bundle"].exists)
   }
 
   func testDesignReviewAdaptiveReachability() {
@@ -1107,24 +1096,22 @@ final class PumpSyncUITests: XCTestCase {
     func reveal(_ element: XCUIElement) {
       revealFormControl(element, in: app)
     }
-    reveal(app.buttons["Sync Now"])
-    XCTAssertGreaterThanOrEqual(app.buttons["Sync Now"].frame.height, 44 - 0.01)
+    reveal(app.buttons["Sync now"])
+    XCTAssertGreaterThanOrEqual(app.buttons["Sync now"].frame.height, 44 - 0.01)
     navigate(to: "Settings", in: app)
-    tapNavigationLink("Tandem Account", in: app)
-    reveal(app.buttons["Remove Account"])
-    for _ in 0..<8 { if app.buttons["EditSavedTandemAccount"].isHittable { break }; app.swipeDown() }
-    app.buttons["EditSavedTandemAccount"].tap()
-    reveal(app.buttons["Save Changes"])
-    XCTAssertFalse(app.buttons["Save Changes"].isEnabled)
+    tapNavigationLink("Tandem account", in: app)
+    tapEditTandemAccount(in: app)
+    reveal(app.buttons["Save changes"])
+    XCTAssertFalse(app.buttons["Save changes"].isEnabled)
     tapBack(in: app)
-    tapNavigationLink("Insulin Concentration", in: app)
-    reveal(app.buttons["How Insulin Conversion Works"])
+    tapNavigationLink("Insulin concentration", in: app)
+    reveal(app.buttons["How insulin conversion works"])
     tapBack(in: app)
-    tapNavigationLink("Data Handling", in: app)
-    reveal(app.descendants(matching: .any)["Privacy and Deletion Details"].firstMatch)
+    tapNavigationLink("Data handling", in: app)
+    reveal(app.descendants(matching: .any)["DataHandlingPrivacyPolicy"].firstMatch)
     attachScreenshot(named: "design-review-data-handling-final-content", from: app)
     tapBack(in: app)
-    tapNavigationLink("Support & Diagnostics", in: app)
+    tapNavigationLink("Support & diagnostics", in: app)
     reveal(app.buttons["devicePerformanceLogLink"])
     attachScreenshot(named: "design-review-adaptive-final-content", from: app)
   }
@@ -1178,7 +1165,7 @@ final class PumpSyncUITests: XCTestCase {
         }
         // XCTest can report either the glass button or its label. Measure the
         // centered text against the button background on both phone and tablet.
-        if screen == "Sync", element.exists, element.label == "Sync Now" {
+        if screen == "Sync", element.exists, element.label == "Sync now" {
           let action = app.buttons["SyncNowButton"]
           guard action.isHittable, app.frame.contains(action.frame) else { return false }
           let textInsideButton = element.elementType == .staticText
@@ -1240,10 +1227,10 @@ final class PumpSyncUITests: XCTestCase {
     try auditUnobscuredContent(screen: "Settings-top")
     app.swipeUp()
     try auditUnobscuredContent(screen: "Settings-scrolled")
-    for title in ["Tandem Account", "Apple Health", "Insulin Concentration", "Data Handling", "About PumpSync", "Support & Diagnostics"] {
+    for title in ["Tandem account", "Apple Health", "Insulin concentration", "Data handling", "About PumpSync", "Support & diagnostics"] {
       restartAtSettings()
       tapNavigationLink(title, in: app)
-      let navigationTitle = title == "Tandem Account" ? "Tandem" : title
+      let navigationTitle = title == "Tandem account" ? "Tandem" : title
       XCTAssertTrue(app.navigationBars[navigationTitle].waitForExistence(timeout: 5))
       attachScreenshot(named: "accessibility-audit-" + title, from: app)
       try auditUnobscuredContent(screen: title + "-top")
@@ -1265,13 +1252,13 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "appearance-settings", from: app)
 
     tapNavigationLink("Apple Health", in: app)
-    XCTAssertTrue(app.staticTexts["Write Permissions"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Write permissions"].waitForExistence(timeout: 5))
     attachScreenshot(named: "appearance-health", from: app)
   }
 
   func testIPadAppStoreScreenshots() {
     let initialApp = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
-    XCTAssertTrue(initialApp.buttons["Sync Past 14 Days"].waitForExistence(timeout: 5))
+    XCTAssertTrue(initialApp.buttons["Sync past 14 days"].waitForExistence(timeout: 5))
     let list = initialApp.collectionViews.containing(.button, identifier: "SyncNowButton").firstMatch
     if list.exists, list.frame.width >= 900, UIApplication.shared.preferredContentSizeCategory == .large {
       let action = initialApp.buttons["SyncNowButton"].frame
@@ -1289,29 +1276,29 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(app.buttons["TandemAccountLink"].waitForExistence(timeout: 5))
     attachScreenshot(named: "ipad-pro-13-app-store-listing-03-settings-pumpsync.png", from: app)
 
-    tapNavigationLink("Tandem Account", in: app)
-    XCTAssertTrue(app.staticTexts["Saved Account"].waitForExistence(timeout: 5))
+    tapNavigationLink("Tandem account", in: app)
+    XCTAssertTrue(app.staticTexts["Saved account"].waitForExistence(timeout: 5))
     attachScreenshot(named: "ipad-pro-13-app-store-listing-06-tandem-account.png", from: app)
     tapBack(in: app)
 
     tapNavigationLink("Apple Health", in: app)
-    XCTAssertTrue(app.staticTexts["Write Permissions"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Write permissions"].waitForExistence(timeout: 5))
     attachScreenshot(named: "ipad-pro-13-app-store-listing-07-apple-health.png", from: app)
 
     tapBack(in: app)
-    tapNavigationLink("Data Handling", in: app)
-    XCTAssertTrue(app.staticTexts["Pump Data"].waitForExistence(timeout: 5))
+    tapNavigationLink("Data handling", in: app)
+    XCTAssertTrue(app.staticTexts["Pump data"].waitForExistence(timeout: 5))
     attachScreenshot(named: "ipad-pro-13-app-store-listing-08-data-handling.png", from: app)
 
     tapBack(in: app)
-    tapNavigationLink("Support & Diagnostics", in: app)
+    tapNavigationLink("Support & diagnostics", in: app)
     revealDeveloperDiagnosticsSection(in: app)
     attachScreenshot(named: "ipad-pro-13-app-store-listing-09-developer.png", from: app)
   }
 
   func testIPhoneAppStoreScreenshots() {
     let initialApp = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
-    XCTAssertTrue(initialApp.buttons["Sync Past 14 Days"].waitForExistence(timeout: 5))
+    XCTAssertTrue(initialApp.buttons["Sync past 14 days"].waitForExistence(timeout: 5))
     attachScreenshot(named: "iphone-6-7-app-store-listing-01-status-overview.png", from: initialApp)
     initialApp.terminate()
 
@@ -1323,27 +1310,27 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(app.buttons["TandemAccountLink"].waitForExistence(timeout: 5))
     attachScreenshot(named: "iphone-6-7-app-store-listing-03-settings-pumpsync.png", from: app)
 
-    tapNavigationLink("Tandem Account", in: app)
-    XCTAssertTrue(app.staticTexts["Saved Account"].waitForExistence(timeout: 5))
+    tapNavigationLink("Tandem account", in: app)
+    XCTAssertTrue(app.staticTexts["Saved account"].waitForExistence(timeout: 5))
     attachScreenshot(named: "iphone-6-7-app-store-listing-06-tandem-account.png", from: app)
     tapBack(in: app)
 
     tapNavigationLink("Apple Health", in: app)
-    XCTAssertTrue(app.staticTexts["Write Permissions"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Write permissions"].waitForExistence(timeout: 5))
     attachScreenshot(named: "iphone-6-7-app-store-listing-07-apple-health.png", from: app)
     tapBack(in: app)
 
-    tapNavigationLink("Insulin Concentration", in: app)
-    XCTAssertTrue(app.staticTexts["Current Setting"].waitForExistence(timeout: 5))
+    tapNavigationLink("Insulin concentration", in: app)
+    XCTAssertTrue(app.staticTexts["Current setting"].waitForExistence(timeout: 5))
     attachScreenshot(named: "iphone-insulin-concentration-alignment.png", from: app)
     tapBack(in: app)
 
-    tapNavigationLink("Data Handling", in: app)
-    XCTAssertTrue(app.staticTexts["Pump Data"].waitForExistence(timeout: 5))
+    tapNavigationLink("Data handling", in: app)
+    XCTAssertTrue(app.staticTexts["Pump data"].waitForExistence(timeout: 5))
     attachScreenshot(named: "iphone-6-7-app-store-listing-08-data-handling.png", from: app)
     tapBack(in: app)
 
-    tapNavigationLink("Support & Diagnostics", in: app)
+    tapNavigationLink("Support & diagnostics", in: app)
     revealDeveloperDiagnosticsSection(in: app)
     attachScreenshot(named: "iphone-6-7-app-store-listing-09-developer.png", from: app)
   }
@@ -1377,12 +1364,12 @@ final class PumpSyncUITests: XCTestCase {
     app.buttons["Past 14 days"].firstMatch.tap()
     navigate(to: "Settings", in: app)
     attachScreenshot(named: "remediation-settings-light", from: app)
-    tapNavigationLink("Tandem Account", in: app)
-    let sourceHeader = app.staticTexts["Saved Account"]
+    tapNavigationLink("Tandem account", in: app)
+    let sourceHeader = app.staticTexts["Saved account"]
     XCTAssertTrue(sourceHeader.waitForExistence(timeout: 5))
     XCTAssertTrue(app.navigationBars["Tandem"].exists)
     attachScreenshot(named: "remediation-tandem-light", from: app)
-    app.buttons["EditSavedTandemAccount"].tap()
+    tapEditTandemAccount(in: app)
     let regionPicker = app.buttons["TandemRegionPicker"]
     regionPicker.tap()
     XCTAssertTrue(app.buttons["Europe"].waitForExistence(timeout: 5))
@@ -1390,7 +1377,7 @@ final class PumpSyncUITests: XCTestCase {
     app.buttons["Europe"].firstMatch.tap()
     XCTAssertTrue(regionPicker.label.contains("Europe") || regionPicker.value as? String == "Europe")
     tapBack(in: app)
-    tapNavigationLink("Insulin Concentration", in: app)
+    tapNavigationLink("Insulin concentration", in: app)
     for title in ["U-100", "U-200", "U-500"] {
       XCTAssertTrue(app.buttons[title].firstMatch.waitForExistence(timeout: 5))
     }
@@ -1399,7 +1386,7 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "remediation-concentration-inline-light", from: app)
     app.buttons["U-100"].firstMatch.tap()
     tapBack(in: app)
-    tapNavigationLink("Data Handling", in: app)
+    tapNavigationLink("Data handling", in: app)
     attachScreenshot(named: "remediation-data-handling-light", from: app)
   }
 
@@ -1412,15 +1399,15 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Insulin and carbohydrates"].waitForExistence(timeout: 5))
     attachScreenshot(named: "remediation-about-light", from: app)
     tapBack(in: app)
-    tapNavigationLink("Insulin Concentration", in: app)
+    tapNavigationLink("Insulin concentration", in: app)
     app.swipeUp()
     attachScreenshot(named: "remediation-concentration-lower-light", from: app)
     tapBack(in: app)
-    tapNavigationLink("Data Handling", in: app)
+    tapNavigationLink("Data handling", in: app)
     app.swipeUp()
     attachScreenshot(named: "remediation-data-handling-lower-light", from: app)
     tapBack(in: app)
-    tapNavigationLink("Support & Diagnostics", in: app)
+    tapNavigationLink("Support & diagnostics", in: app)
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.8))
       .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.25)))
     attachScreenshot(named: "remediation-developer-middle-light", from: app)
@@ -1546,12 +1533,12 @@ final class PumpSyncUITests: XCTestCase {
 
   private func tapNavigationLink(_ title: String, in app: XCUIApplication) {
     let identifier = [
-      "Tandem Account": "TandemAccountLink",
+      "Tandem account": "TandemAccountLink",
       "Apple Health": "AppleHealthLink",
-      "Insulin Concentration": "InsulinConcentrationLink",
+      "Insulin concentration": "InsulinConcentrationLink",
       "About PumpSync": "AboutPumpSyncLink",
-      "Data Handling": "DataHandlingLink",
-      "Support & Diagnostics": "DeveloperLink"
+      "Data handling": "DataHandlingLink",
+      "Support & diagnostics": "DeveloperLink"
     ][title]
 
     if let identifier {
@@ -1580,8 +1567,8 @@ final class PumpSyncUITests: XCTestCase {
   private func assertDeveloperDiagnosticsVisible(in app: XCUIApplication) {
     revealDeveloperDiagnosticsSection(in: app)
     for (identifier, title) in [
-      ("appEventsLogLink", "App Event Log"),
-      ("devicePerformanceLogLink", "Device Performance Diagnostics")
+      ("appEventsLogLink", "App event log"),
+      ("devicePerformanceLogLink", "Device performance diagnostics")
     ] {
       let link = app.buttons[identifier]
       scrollTo(link, in: app)
@@ -1589,7 +1576,7 @@ final class PumpSyncUITests: XCTestCase {
       XCTAssertTrue(app.staticTexts[title].exists)
       XCTAssertTrue(link.isHittable)
     }
-    let share = app.buttons["Share Support Bundle"]
+    let share = app.buttons["Share support bundle"]
     scrollTo(share, in: app)
     XCTAssertTrue(share.waitForExistence(timeout: 5))
     XCTAssertTrue(share.isHittable)
@@ -1600,6 +1587,19 @@ final class PumpSyncUITests: XCTestCase {
     scrollTo(header, in: app)
     XCTAssertTrue(header.waitForExistence(timeout: 5))
     XCTAssertTrue(header.isHittable)
+  }
+
+  private func openTandemAccountActions(in app: XCUIApplication) {
+    let actions = app.navigationBars.buttons["TandemAccountActions"]
+    XCTAssertTrue(actions.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    actions.tap()
+  }
+
+  private func tapEditTandemAccount(in app: XCUIApplication) {
+    openTandemAccountActions(in: app)
+    let edit = app.buttons["Edit account…"].firstMatch
+    XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    edit.tap()
   }
 
   private func revealFormControl(_ element: XCUIElement, in app: XCUIApplication,

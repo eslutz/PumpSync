@@ -54,12 +54,17 @@ struct HealthWritePermission: Identifiable, Equatable {
 }
 
 enum HealthAccessCopy {
-  static let healthAppInstructionSteps = [
-    "Open Health and tap Summary.",
-    "Tap your profile picture or initials.",
-    "Under Privacy, tap Apps, then PumpSync.",
-    "Turn Insulin Delivery and Carbohydrates on or off."
-  ]
+  struct Step {
+    let title: String
+    let detail: String
+  }
 
-  static let healthAppInstructions = healthAppInstructionSteps.joined(separator: " ")
+  static let healthAppInstructionSteps = [
+    Step(title: String(localized: "Open your Health profile"),
+         detail: String(localized: "In Health, tap your profile picture or initials on iPhone, or tap Profile on iPad.")),
+    Step(title: String(localized: "Find PumpSync"),
+         detail: String(localized: "Under Privacy, tap Apps, then PumpSync.")),
+    Step(title: String(localized: "Choose what PumpSync can write"),
+         detail: String(localized: "Turn Insulin Delivery and Carbohydrates on or off."))
+  ]
 }

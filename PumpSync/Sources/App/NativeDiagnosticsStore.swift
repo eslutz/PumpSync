@@ -19,6 +19,12 @@ struct NativeDiagnosticEntry: Identifiable, Codable, Equatable, Sendable {
   let buildNumber: String
   var report: NativeDiagnosticReport? = nil
 
+  var shouldShowInPerformanceLog: Bool {
+    guard kind == .performance else { return true }
+    if let report { return report.hasRetainedData }
+    return !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
+
   init(
     id: UUID = UUID(),
     timestamp: Date = Date(),
@@ -97,7 +103,9 @@ final class NativeDiagnosticsStore {
 
   func record(_ entry: NativeDiagnosticEntry) {
     guard storageMessage == nil else { return }
-    entries.insert(Self.sanitized(entry), at: 0)
+    let entry = Self.sanitized(entry)
+    guard entry.shouldShowInPerformanceLog else { return }
+    entries.insert(entry, at: 0)
     if entries.count > Self.maxEntries {
       entries.removeLast(entries.count - Self.maxEntries)
     }

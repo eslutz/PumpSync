@@ -11,7 +11,6 @@ struct HealthAccessView: View {
       isAuthorized: services.healthKitService.isAuthorized,
       isRequestingAccess: isRequestingAccess,
       errorMessage: services.healthKitService.errorMessage,
-      managementMessage: services.healthKitService.managementMessage,
       requestAccess: {
         Task {
           isRequestingAccess = true
@@ -30,7 +29,6 @@ private struct HealthAccessContent: View {
   let isAuthorized: Bool
   let isRequestingAccess: Bool
   let errorMessage: String?
-  let managementMessage: String?
   let requestAccess: () -> Void
 
   var body: some View {
@@ -52,7 +50,7 @@ private struct HealthAccessContent: View {
           }
         }
       } header: {
-        Text("Write Permissions")
+        Text("Write permissions")
           .foregroundStyle(Color.primary)
       } footer: {
         Text("PumpSync requests write access only.")
@@ -73,9 +71,9 @@ private struct HealthAccessContent: View {
         Section {
           Button(action: requestAccess) {
             if isRequestingAccess {
-              HStack { ProgressView(); Text("Requesting Access") }
+              HStack { ProgressView(); Text("Requesting access") }
             } else {
-              Text("Allow Access to Health")
+              Text("Allow access to health")
                 .fixedSize(horizontal: false, vertical: true)
             }
           }
@@ -87,25 +85,46 @@ private struct HealthAccessContent: View {
         Section { Text(message) }
       }
 
-      if isAuthorized {
-        Section {
-          DisclosureGroup("How to Change Access") { instructions }
-        }
-      } else if permissions.contains(where: { $0.status == .sharingDenied }) || managementMessage != nil {
-        Section("Change Access") { instructions }
-      } else if permissions.allSatisfy({ $0.status == .unavailable }) {
+      if !permissions.isEmpty && permissions.allSatisfy({ $0.status == .unavailable }) {
         Section { Text("Apple Health is unavailable on this device.") }
       }
+
+      Section {
+        instructions
+      } header: {
+        Text("Change access in health")
+          .foregroundStyle(Color.primary)
+      }
+      .headerProminence(.increased)
     }
     .navigationTitle("Apple Health")
     .navigationBarTitleDisplayMode(.inline)
   }
   private var instructions: some View {
-    ForEach(Array(HealthAccessCopy.healthAppInstructionSteps.enumerated()), id: \.offset) { index, step in
-      Text("\(index + 1). \(step)")
+    VStack(alignment: .leading, spacing: 16) {
+      ForEach(Array(HealthAccessCopy.healthAppInstructionSteps.enumerated()), id: \.offset) { index, step in
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+          Image(systemName: "\(index + 1).circle.fill")
+            .font(.title3)
+            .foregroundStyle(.tint)
+            .accessibilityHidden(true)
+          VStack(alignment: .leading, spacing: 4) {
+            Text(step.title)
+              .font(.headline)
+            Text(step.detail)
+              .font(.body)
+              .foregroundStyle(Color.primary.opacity(0.85))
+          }
+          .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Step \(index + 1), \(step.title). \(step.detail)"))
+        .accessibilityIdentifier("HealthAccessStep\(index + 1)")
+      }
     }
+    .padding(.vertical, 8)
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
-
 }
 
 #if DEBUG
@@ -116,7 +135,7 @@ private struct HealthAccessContent: View {
         .insulinDelivery: .sharingAuthorized, .dietaryCarbohydrates: .sharingDenied
       ]),
       hasAnyWritePermission: true, isAuthorized: false, isRequestingAccess: false,
-      errorMessage: nil, managementMessage: nil, requestAccess: {}
+      errorMessage: nil, requestAccess: {}
     )
   }
 }

@@ -25,6 +25,37 @@ final class NativeDiagnosticsStoreTests: XCTestCase {
     XCTAssertEqual(store.entries.last?.title, "Entry 5")
   }
 
+  func testPerformanceHistoryDistinguishesEmptyReportsFromRetainedMetrics() {
+    let suiteName = "NativeDiagnosticsStoreTests-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName)!
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let store = NativeDiagnosticsStore(defaults: defaults)
+    func entry(_ payload: [String: Any]) -> NativeDiagnosticEntry {
+      let report = NativeDiagnosticReport.make(from: payload, windowStart: .distantPast, windowEnd: .now)
+      return NativeDiagnosticEntry(kind: .performance, title: "Performance metrics",
+        summary: MetricKitDiagnosticsCollector.reportSummary(report), appVersion: "1", buildNumber: "1", report: report)
+    }
+
+    let empty = entry(["cpuMetrics": [:], "memoryMetrics": [
+      "averageSuspendedMemory": ["averageValue": "0 B", "sampleCount": 0]
+    ]])
+    XCTAssertFalse(empty.shouldShowInPerformanceLog)
+    store.record(empty)
+
+    let histogram = entry(["applicationLaunchMetrics": ["histogrammedTimeToFirstDraw": [
+      "histogramNumBuckets": 1, "histogramBuckets": [["bucketStart": "0 sec", "bucketEnd": "1 sec", "bucketCount": 2]]
+    ]]])
+    XCTAssertTrue(histogram.report?.measurements.isEmpty == true)
+    XCTAssertTrue(histogram.shouldShowInPerformanceLog)
+    store.record(histogram)
+
+    let scalar = entry(["memoryMetrics": ["peakMemoryUsage": "24 MB"], "gpuMetrics": ["cumulativeGPUTime": "0 sec"]])
+    XCTAssertEqual(scalar.report?.measurements["Peak memory"], "24 MB")
+    XCTAssertEqual(scalar.report?.measurements["GPU time"], "0 sec")
+    store.record(scalar)
+    XCTAssertEqual(NativeDiagnosticsStore(defaults: defaults).entries.map(\.id), [scalar.id, histogram.id])
+  }
+
   func testClearRemovesPersistedEntries() {
     let suiteName = "NativeDiagnosticsStoreTests-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suiteName)!
