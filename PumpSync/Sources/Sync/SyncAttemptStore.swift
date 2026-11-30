@@ -57,6 +57,8 @@ struct SyncAttempt: Codable, Equatable {
   var returnedCount: Int? = nil
   var importedCount: Int? = nil
   var permissionSkippedCount: Int? = nil
+  var retrievedWindow: DateInterval? = nil
+  var duplicateCount: Int? = nil
   var importCheckpoint: SyncImportCheckpoint? = nil
   var lastObservedAt: Date? = nil
   var interruptionDetectedAt: Date? = nil
@@ -65,6 +67,7 @@ struct SyncAttempt: Codable, Equatable {
 
 extension SyncAttempt {
   private enum CodingKeys: String, CodingKey {
+    case retrievedWindow, duplicateCount
     case operationID, trigger, startedAt, stage, outcome, reason, durationSeconds, backendCorrelationID, requestLinks, droppedRequestLinkCount, historyScopeID, completedAt, returnedCount, importedCount, permissionSkippedCount, importCheckpoint, lastObservedAt, interruptionDetectedAt, protectedDataAvailable
   }
 
@@ -77,6 +80,8 @@ extension SyncAttempt {
     historyScopeID = try values.decodeIfPresent(UUID.self, forKey: .historyScopeID)
     completedAt = try values.decodeIfPresent(Date.self, forKey: .completedAt)
     returnedCount = try values.decodeIfPresent(Int.self, forKey: .returnedCount)
+    retrievedWindow = try values.decodeIfPresent(DateInterval.self, forKey: .retrievedWindow)
+    duplicateCount = try values.decodeIfPresent(Int.self, forKey: .duplicateCount)
     importedCount = try values.decodeIfPresent(Int.self, forKey: .importedCount)
     permissionSkippedCount = try values.decodeIfPresent(Int.self, forKey: .permissionSkippedCount)
     operationID = try values.decode(UUID.self, forKey: .operationID)
@@ -151,6 +156,14 @@ final class SyncAttemptStore {
     active?.importCheckpoint = checkpoint
     active?.lastObservedAt = at
     persistAndLog()
+  }
+
+  func recordRetrieval(operationID: UUID, window: DateInterval, returned: Int, duplicates: Int) {
+    guard active?.operationID == operationID else { return }
+    active?.returnedCount = returned
+    active?.retrievedWindow = window
+    active?.duplicateCount = duplicates
+    persist()
   }
 
   func recordCounts(operationID: UUID, returned: Int, imported: Int?, permissionSkipped: Int?) {

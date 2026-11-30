@@ -7,12 +7,13 @@ final class NativeRefactorUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testRecentSyncPrecedesActionAndDetailsContainOrderedCounts() {
+    func testToolbarSyncActionAndDetailsContainOrderedCounts() {
         let app = fixture()
         let progress = app.buttons["RecentSyncRow0"]
         let action = app.buttons["SyncNowButton"]
         XCTAssertTrue(progress.waitForExistence(timeout: 5))
-        XCTAssertLessThan(progress.frame.minY, action.frame.minY)
+        XCTAssertTrue(app.navigationBars.buttons["SyncNowButton"].exists)
+        XCTAssertLessThan(action.frame.midY, progress.frame.minY)
         XCTAssertFalse(app.staticTexts["Insulin Concentration"].exists)
         XCTAssertFalse(app.staticTexts["SyncRecordsReceived"].exists)
         capture("native-sync", app: app)
@@ -84,7 +85,7 @@ final class NativeRefactorUITests: XCTestCase {
         let app = fixture(arguments: ["--pumpsync-screenshot-recent-syncs"])
         let saved = app.buttons["RecentSyncRow0"]
         revealEnd(of: saved, in: app, minimumVisibleHeight: bodyLineHeight)
-        XCTAssertTrue(saved.label.contains("39 samples saved to Apple Health"))
+        XCTAssertTrue(saved.label.contains("39 samples saved"))
         // The whole tappable row must grow to fit its time and result.
         XCTAssertGreaterThanOrEqual(saved.frame.height, bodyLineHeight * 0.85)
         if category.isAccessibilityCategory {
@@ -98,7 +99,7 @@ final class NativeRefactorUITests: XCTestCase {
         let lastRun = app.buttons["RecentSyncRow4"]
         revealEnd(of: lastRun, in: app, minimumVisibleHeight: bodyLineHeight)
         XCTAssertTrue(lastRun.label.contains("Sync failed"))
-        XCTAssertTrue(lastRun.label.contains("Background"))
+        XCTAssertFalse(lastRun.label.contains("Background"))
         XCTAssertTrue(app.buttons["SyncNowButton"].isHittable)
         capture("native-typography-timeline-final-row", app: app)
 
@@ -328,7 +329,8 @@ final class NativeRefactorUITests: XCTestCase {
             let tabsTop = tabBar.exists && tabBar.frame.midY > app.frame.midY
                 ? tabBar.frame.minY : app.frame.maxY - 8
             let action = app.buttons["SyncNowButton"]
-            let bottom = action.exists ? min(tabsTop, action.frame.minY) : tabsTop
+            let bottom = action.exists && !app.navigationBars.buttons["SyncNowButton"].exists
+                ? min(tabsTop, action.frame.minY) : tabsTop
             if element.exists {
                 let frame = element.frame
                 let finalLineHeight = min(minimumVisibleHeight, frame.height)

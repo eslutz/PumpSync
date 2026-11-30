@@ -462,7 +462,12 @@ final class SyncCoordinator {
       _ = try HealthImportPolicy.authorize(plan: plan, current: current)
       syncMetadataStore.recordAttempt()
       let unseenSamples = try importedSampleLedger.filterUnseen(plan.samples.map(\.original))
-      attemptStore.recordCounts(operationID: intent.operationID, returned: response.samples.count, imported: nil, permissionSkipped: nil)
+      // Includes repeats within this response and records already in the ledger.
+      attemptStore.recordRetrieval(
+        operationID: intent.operationID,
+        window: DateInterval(start: plan.effectiveMinDate, end: plan.effectiveMaxDate),
+        returned: plan.downloadedRecordCount, duplicates: plan.downloadedRecordCount - unseenSamples.count
+      )
       // Record only what Apple Health confirmed: save() drops samples whose
       // per-type permission is missing, and marking those imported would
       // permanently lose them because a
