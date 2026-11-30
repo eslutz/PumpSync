@@ -24,7 +24,8 @@ struct SyncView: View {
     TimelineView(.explicit(transitionDates(for: state, lastSuccess: history?.lastSuccess, runs: recent))) { context in
       let now = max(context.date, .now)
       let action = primaryAction(for: state)
-      let status = status(for: state, now: now)
+      let status = status(for: state, action: action, now: now)
+      let usesToolbar = history?.lastSuccess != nil && (action == .sync || action == .busy)
       let showsStale = history?.lastSuccess.map { now.timeIntervalSince($0) >= AppConstants.staleNoticeInterval } ?? false
 
       Form {
@@ -48,24 +49,22 @@ struct SyncView: View {
       // scroll room for the last row without applying a second edge blur.
       .scrollEdgeEffectHidden(true, for: .bottom)
       .safeAreaInset(edge: .bottom, spacing: 0) {
-        Button { perform(action) } label: {
-          Text(actionTitle(action))
-            .foregroundStyle(.white)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
+        if !usesToolbar {
+          actionButton(action, state: state, now: now, fullWidth: true)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: maximumContentWidth)
+            .padding(.top, 8)
+            .padding(.bottom, 16)
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.glassProminent)
-        .tint(Color("ProminentActionColor"))
-        .controlSize(.large)
-        .frame(minHeight: 44)
-        .disabled(isActionDisabled(state: state, now: now))
-        .accessibilityIdentifier("SyncNowButton")
-        .padding(.horizontal, 16)
-        .frame(maxWidth: maximumContentWidth)
-        .padding(.top, 8)
-        .padding(.bottom, 16)
-        .frame(maxWidth: .infinity)
+      }
+      .toolbar {
+        if usesToolbar {
+          ToolbarItem(placement: .topBarTrailing) {
+            actionButton(action, state: state, now: now, fullWidth: false)
+          }
+          .sharedBackgroundVisibility(.hidden)
+        }
       }
     }
     .navigationTitle("Sync")
@@ -77,6 +76,22 @@ struct SyncView: View {
       }
     }
     .onAppear { services.healthKitService.refreshAuthorizationStatus() }
+  }
+
+  private func actionButton(_ action: Action, state: SyncOperationState, now: Date, fullWidth: Bool) -> some View {
+    Button { perform(action) } label: {
+      Text(actionTitle(action))
+        .foregroundStyle(.white)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: fullWidth ? nil : 44)
+    }
+    .buttonStyle(.glassProminent)
+    .tint(Color("ProminentActionColor"))
+    .controlSize(fullWidth ? .large : .regular)
+    .frame(minHeight: 44)
+    .disabled(isActionDisabled(state: state, now: now))
+    .accessibilityIdentifier("SyncNowButton")
   }
 
   private var localCalendar: Calendar {
@@ -140,13 +155,21 @@ struct SyncView: View {
     return dates.sorted()
   }
 
-  private func status(for state: SyncOperationState, now: Date) -> SyncStatusPresentation? {
+  private func status(for state: SyncOperationState, action: Action, now: Date) -> SyncStatusPresentation? {
     switch state {
     case .idle, .succeeded:
-      if let setupMessage {
-        return SyncStatusPresentation(title: services.credentialStore.hasValidatedCredentials
-          ? String(localized: "Apple Health access required") : String(localized: "Connect your account"),
-          detail: setupMessage, systemImage: "exclamationmark.circle")
+      switch action {
+      case .connect:
+        return SyncStatusPresentation(title: String(localized: "Connect your Tandem account"),
+          detail: String(localized: "Connect to Tandem to start importing pump records."), systemImage: "key")
+      case .reconnect:
+        return SyncStatusPresentation(title: String(localized: "Reconnect your Tandem account"),
+          detail: setupMessage, systemImage: "key")
+      case .healthSetup:
+        return SyncStatusPresentation(title: String(localized: "Allow Apple Health access"),
+          detail: String(localized: "PumpSync needs permission to save pump records."), systemImage: "heart")
+      default:
+        break
       }
       if case .succeeded(let result) = state, let notice = result.notice {
         return SyncStatusPresentation(title: String(localized: "Sync needs attention"), notice: notice,
@@ -179,7 +202,7 @@ struct SyncView: View {
     }
   }
 
-  private enum Action {
+  private enum Action: Equatable {
     case sync, busy, retry, connect, reconnect, healthSetup, reviewHealth
 
   }
@@ -212,7 +235,7 @@ struct SyncView: View {
     case .retry: "Try Again"
     case .connect: "Connect to Tandem"
     case .reconnect: "Reconnect to Tandem"
-    case .healthSetup: "Set Up Apple Health"
+    case .healthSetup: "Allow Health Access"
     case .reviewHealth: "Review Health Access"
     case .sync:
       if coordinator.dashboardHistory?.lastSuccess != nil { "Sync Now" }
@@ -263,6 +286,10 @@ private struct SyncDetailsView: View {
             LabeledContent("Records received", value: run.returned?.formatted() ?? String(localized: "Not recorded"))
               .accessibilityIdentifier("SyncRecordsReceived")
           }
+          if let duplicates = run.duplicates {
+            LabeledContent("Duplicates skipped", value: duplicates.formatted())
+              .accessibilityIdentifier("SyncDuplicatesSkipped")
+          }
           if run.outcome == .completed || run.saved != nil {
             LabeledContent("Samples saved", value: run.saved?.formatted() ?? String(localized: "Not recorded"))
               .accessibilityIdentifier("SyncSamplesSaved")
@@ -270,6 +297,16 @@ private struct SyncDetailsView: View {
           if let skipped = run.permissionSkipped, skipped > 0 {
             LabeledContent("Awaiting Health write access", value: skipped.formatted())
           }
+        }
+        if let window = run.retrievedWindow {
+          Section("Retrieved range") {
+            LabeledContent("From", value: window.start.formatted(date: .abbreviated, time: .shortened))
+              .accessibilityIdentifier("SyncRetrievedFrom")
+            LabeledContent("Through", value: window.end.formatted(date: .abbreviated, time: .shortened))
+              .accessibilityIdentifier("SyncRetrievedThrough")
+          }
+        } else if run.returned != nil {
+          LabeledContent("Retrieved range", value: String(localized: "Not recorded"))
         }
         if run.id == runs.first(where: { $0.outcome == .completed })?.id,
            case .succeeded(let result) = coordinator.dashboardState,
@@ -297,10 +334,10 @@ private struct RecentSyncRow: View {
     VStack(alignment: .leading, spacing: 3) {
       Text(run.date, format: .dateTime.hour().minute())
         .font(isNewest ? .headline : .subheadline.weight(.semibold))
-      Text(isNewest ? run.summary : run.compactSummary)
+      Text(run.summary)
         .font(isNewest ? .body : .subheadline)
-      if let trigger = run.triggerTitle {
-        Text(trigger)
+      if let retrieval = run.retrievalSummary {
+        Text(retrieval)
           .font(.caption)
           .foregroundStyle(.secondary)
       }

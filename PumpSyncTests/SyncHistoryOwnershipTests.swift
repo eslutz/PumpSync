@@ -28,7 +28,9 @@ final class SyncHistoryOwnershipTests: XCTestCase {
       .attempt(scope: scope, operation: latest.operationID), .attempt(scope: scope, operation: earlier.operationID),
       .attempt(scope: scope, operation: failed.operationID), .attempt(scope: scope, operation: interrupted.operationID)
     ])
-    XCTAssertEqual(rows.map(\.summary), ["4 samples saved to Apple Health", "No new samples", "Sync failed", "Sync interrupted"])
+    XCTAssertEqual(rows.map(\.summary), ["4 samples saved", "No new samples", "Sync failed", "Sync interrupted"])
+    XCTAssertEqual(rows.map(\.duplicates), [nil, 0, nil, nil])
+    XCTAssertNil(rows.first?.retrievedWindow)
     XCTAssertEqual(rows.map(\.triggerTitle), ["Manual", "Manual", "Background", "Background"])
     XCTAssertEqual(rows.last?.date, interrupted.startedAt)
     XCTAssertNil(rows.last?.completedAt)

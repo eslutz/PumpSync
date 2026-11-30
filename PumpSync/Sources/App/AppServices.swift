@@ -151,6 +151,8 @@ final class AppServices {
         let id = UUID()
         attempts.begin(operationID: id, trigger: trigger, at: date,
                        historyScopeID: metadata.historyScopeID)
+        attempts.recordRetrieval(operationID: id, window: DateInterval(start: date.addingTimeInterval(-86_400), end: date),
+                                 returned: returned, duplicates: returned - saved)
         attempts.recordCounts(operationID: id, returned: returned, imported: saved, permissionSkipped: 0)
         attempts.finish(operationID: id, outcome: .completed, reason: .completed, at: date)
       }

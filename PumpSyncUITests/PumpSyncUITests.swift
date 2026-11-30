@@ -479,7 +479,7 @@ final class PumpSyncUITests: XCTestCase {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-sync-success"])
     let summary = app.buttons["RecentSyncRow0"]
     XCTAssertTrue(summary.waitForExistence(timeout: 5))
-    XCTAssertTrue(summary.label.contains("4 samples saved to Apple Health"))
+    XCTAssertTrue(summary.label.contains("4 samples saved"))
     XCTAssertFalse(app.staticTexts["SyncRecordsReceived"].exists)
     XCTAssertFalse(app.staticTexts["Connection"].exists)
     XCTAssertFalse(app.buttons["DismissSyncMessageButton"].exists)
@@ -494,7 +494,7 @@ final class PumpSyncUITests: XCTestCase {
     navigate(to: "Settings", in: app)
     navigate(to: "Sync", in: app)
     XCTAssertTrue(summary.waitForExistence(timeout: 5))
-    XCTAssertTrue(summary.label.contains("4 samples saved to Apple Health"))
+    XCTAssertTrue(summary.label.contains("4 samples saved"))
     attachScreenshot(named: "inline-sync-success", from: app)
   }
 
@@ -503,22 +503,27 @@ final class PumpSyncUITests: XCTestCase {
     let action = app.buttons["SyncNowButton"]
     XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 5))
     let initialPosition = action.frame.midY
-    XCTAssertGreaterThan(initialPosition, app.frame.midY)
-    let tabBar = app.tabBars.firstMatch
-    if tabBar.exists && tabBar.frame.midY > app.frame.midY {
-      XCTAssertGreaterThanOrEqual(tabBar.frame.minY - action.frame.maxY, 12)
-    }
+    XCTAssertLessThan(initialPosition, app.frame.midY)
+    XCTAssertTrue(app.navigationBars.buttons["SyncNowButton"].exists)
     for (index, count, trigger) in [(0, 39, "Manual"), (1, 0, "App Open"), (2, 18, "Background"), (3, 7, "Background")] {
       let row = app.buttons["RecentSyncRow\(index)"]
-      revealFormControl(row, in: app, above: action)
-      XCTAssertTrue(row.label.contains(trigger))
+      revealFormControl(row, in: app)
+      let returned = [48, 0, 19, 8][index]
+      XCTAssertTrue(row.label.contains("\(returned) retrieved"))
+      XCTAssertTrue(row.label.contains("\(returned - count) duplicate"))
+      XCTAssertFalse(row.label.contains(trigger))
       XCTAssertTrue(action.isHittable)
       XCTAssertEqual(action.frame.midY, initialPosition, accuracy: 1)
-      XCTAssertLessThanOrEqual(row.frame.maxY, action.frame.minY + 1)
       row.tap()
       XCTAssertTrue(app.navigationBars["Sync Details"].waitForExistence(timeout: 5))
       XCTAssertEqual(app.staticTexts["SyncSamplesSaved"].label, "Samples saved, \(count)")
       XCTAssertEqual(app.staticTexts["SyncTrigger"].label, "Trigger, \(trigger)")
+      XCTAssertEqual(app.staticTexts["SyncDuplicatesSkipped"].label, "Duplicates skipped, \(returned - count)")
+      if index == 0 {
+        revealFormControl(app.staticTexts["SyncRetrievedThrough"], in: app)
+        XCTAssertTrue(app.staticTexts["SyncRetrievedThrough"].exists)
+        XCTAssertTrue(app.staticTexts["SyncRetrievedFrom"].exists)
+      }
       XCTAssertFalse(action.exists)
       tapBack(in: app)
     }
@@ -528,9 +533,8 @@ final class PumpSyncUITests: XCTestCase {
     scrollStart.press(forDuration: 0.05, thenDragTo: scrollEnd, withVelocity: .slow, thenHoldForDuration: 0.1)
     attachScreenshot(named: "sync-recent-scrolling-under-controls", from: app)
     let failed = app.buttons["RecentSyncRow4"]
-    revealFormControl(failed, in: app, above: action)
-    XCTAssertLessThanOrEqual(failed.frame.maxY, action.frame.minY + 1)
-    XCTAssertTrue(failed.label.contains("Background"))
+    revealFormControl(failed, in: app)
+    XCTAssertFalse(failed.label.contains("Background"))
     XCTAssertTrue(failed.label.contains("Sync failed"))
     XCTAssertTrue(action.isHittable)
     XCTAssertEqual(action.frame.midY, initialPosition, accuracy: 1)
@@ -590,7 +594,7 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "sync-recent-landscape-dark", from: app)
     XCTAssertTrue(last.isHittable)
     XCTAssertTrue(action.isHittable)
-    XCTAssertLessThanOrEqual(last.frame.maxY, action.frame.minY + 1)
+    XCTAssertTrue(app.navigationBars.buttons["SyncNowButton"].exists)
   }
 
   func testCompletionNoticeAppearsOnlyOnceOnSync() {
@@ -708,7 +712,8 @@ final class PumpSyncUITests: XCTestCase {
     let top = navigation.exists ? max(frame.minY, navigation.frame.maxY) : frame.minY
     let action = app.buttons["SyncNowButton"]
     let tabsTop = tabs.exists && tabs.frame.midY > frame.midY ? min(frame.maxY, tabs.frame.minY) : frame.maxY
-    let bottom = action.exists ? min(tabsTop, action.frame.minY) : tabsTop
+    let bottom = action.exists && !app.navigationBars.buttons["SyncNowButton"].exists
+      ? min(tabsTop, action.frame.minY) : tabsTop
     return CGRect(x: frame.minX, y: top, width: frame.width, height: max(0, bottom - top))
   }
 
@@ -751,7 +756,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(app.buttons["RecentSyncRow0"].waitForExistence(timeout: 5))
     let recordedSummary = app.buttons["RecentSyncRow0"]
     XCTAssertTrue(recordedSummary.waitForExistence(timeout: 3), "Recorded success must remain visible without a transient completion state")
-    XCTAssertTrue(recordedSummary.label.contains("48 samples saved to Apple Health"))
+    XCTAssertTrue(recordedSummary.label.contains("48 samples saved"))
 
     navigate(to: "Settings", in: app)
     XCTAssertTrue(app.buttons["TandemAccountLink"].waitForExistence(timeout: 5))
@@ -893,6 +898,8 @@ final class PumpSyncUITests: XCTestCase {
     let account = app.buttons["Connect to Tandem"]
     XCTAssertTrue(account.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertFalse(app.buttons["Sync Now"].exists)
+    XCTAssertGreaterThan(account.frame.midY, app.frame.midY)
+    XCTAssertFalse(app.navigationBars.buttons["SyncNowButton"].exists)
     attachScreenshot(named: "setup", from: app)
     navigate(to: "Settings", in: app)
     XCTAssertTrue(app.buttons["TandemAccountLink"].exists)
@@ -933,9 +940,11 @@ final class PumpSyncUITests: XCTestCase {
 
   func testSyncShowsHealthSetupBeforeAnUnavailableImport() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-health-setup", "--pumpsync-screenshot-initial-sync"])
-    let health = app.buttons["Set Up Apple Health"]
+    let health = app.buttons["Allow Health Access"]
     XCTAssertTrue(health.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertFalse(app.buttons["Sync Now"].exists)
+    XCTAssertGreaterThan(health.frame.midY, app.frame.midY)
+    XCTAssertFalse(app.navigationBars.buttons["SyncNowButton"].exists)
     attachScreenshot(named: "setup-health", from: app)
     health.tap()
     XCTAssertTrue(app.buttons["Allow Access to Health"].waitForExistence(timeout: 5))

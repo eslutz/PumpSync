@@ -133,6 +133,10 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(requests.last?.timeZoneIdentifier, TimeZone.current.identifier)
     XCTAssertEqual(requests.last?.minDate, metadata.metadata.syncWatermark)
     XCTAssertEqual(coordinator.attemptStore.history.first?.importCheckpoint, .metadataCommitted)
+    let retained = SyncAttemptStore(defaults: defaults).history
+    XCTAssertEqual(retained.map(\.duplicateCount), [1, 0])
+    XCTAssertEqual(retained.first?.retrievedWindow,
+                   DateInterval(start: boundary.addingTimeInterval(-86400), end: boundary))
   }
 
   func testRecentSuccessSkipsAutomaticSyncAcrossLaunchButAllowsSyncNow() async throws {

@@ -33,6 +33,26 @@ struct RecentSync: Identifiable, Equatable {
   let returned: Int?
   let saved: Int?
   let permissionSkipped: Int?
+  var retrievedWindow: DateInterval? = nil
+  var duplicateCount: Int? = nil
+
+  var duplicates: Int? {
+    if let duplicateCount { return duplicateCount }
+    if returned == 0 { return 0 }
+    guard outcome == .completed, let returned, let saved, let permissionSkipped,
+          returned >= 0, saved >= 0, saved <= returned,
+          permissionSkipped >= 0, permissionSkipped <= returned - saved else { return nil }
+    return returned - saved - permissionSkipped
+  }
+
+  var retrievalSummary: String? {
+    guard let returned else { return nil }
+    if let duplicates {
+      let text = AttributedString(localized: "\(returned, format: .number) retrieved · ^[\(duplicates, format: .number) duplicate](inflect: true)")
+      return String(text.inflected().characters)
+    }
+    return String(localized: "\(returned, format: .number) retrieved · Duplicates unavailable")
+  }
 
   var triggerTitle: String? {
     switch trigger {
@@ -70,20 +90,12 @@ struct RecentSync: Identifiable, Equatable {
     guard outcome == .completed else { return status }
     guard let saved else { return String(localized: "Saved count unavailable") }
     if saved > 0 {
-      return SyncCompletion(received: returned ?? 0, saved: saved, completedAt: date).message
+      let text = AttributedString(localized: "^[\(saved, format: .number) sample](inflect: true) saved")
+      return String(text.inflected().characters)
     }
     if returned == 0 { return String(localized: "No new samples") }
-    if let returned, let permissionSkipped {
-      return SyncCompletion(received: returned, saved: saved, permissionSkipped: permissionSkipped,
-                            completedAt: date).message
-    }
-    return String(localized: "No samples saved to Apple Health")
-  }
-
-  var compactSummary: String {
-    guard outcome == .completed, let saved, saved > 0 else { return summary }
-    let text = AttributedString(localized: "^[\(saved, format: .number) sample](inflect: true) saved")
-    return String(text.inflected().characters)
+    if let returned, returned > 0, duplicates == returned { return String(localized: "All samples already imported") }
+    return String(localized: "No samples saved")
   }
 
   static func retained(metadata: SyncMetadata, attempts: [SyncAttempt]) -> [Self] {
@@ -95,7 +107,8 @@ struct RecentSync: Identifiable, Equatable {
                   date: attempt.completedAt ?? attempt.startedAt, completedAt: attempt.completedAt,
                   trigger: attempt.trigger, outcome: outcome,
                   returned: attempt.returnedCount, saved: attempt.importedCount,
-                  permissionSkipped: attempt.permissionSkippedCount)
+                  permissionSkipped: attempt.permissionSkippedCount, retrievedWindow: attempt.retrievedWindow,
+                  duplicateCount: attempt.duplicateCount)
     }
     if let success = metadata.lastSuccessfulSyncAt,
        !scoped.contains(where: { attempt in
