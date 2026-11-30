@@ -50,7 +50,7 @@ struct SyncView: View {
       .scrollEdgeEffectHidden(true, for: .bottom)
       .safeAreaInset(edge: .bottom, spacing: 0) {
         if !usesToolbar {
-          actionButton(action, state: state, now: now, fullWidth: true)
+          bottomActionButton(action, state: state, now: now)
             .padding(.horizontal, 16)
             .frame(maxWidth: maximumContentWidth)
             .padding(.top, 8)
@@ -61,9 +61,14 @@ struct SyncView: View {
       .toolbar {
         if usesToolbar {
           ToolbarItem(placement: .topBarTrailing) {
-            actionButton(action, state: state, now: now, fullWidth: false)
+            Button { perform(action) } label: {
+              Text(actionTitle(action))
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Color("ProminentActionColor"))
+            .disabled(isActionDisabled(state: state, now: now))
+            .accessibilityIdentifier("SyncNowButton")
           }
-          .sharedBackgroundVisibility(.hidden)
         }
       }
     }
@@ -78,17 +83,17 @@ struct SyncView: View {
     .onAppear { services.healthKitService.refreshAuthorizationStatus() }
   }
 
-  private func actionButton(_ action: Action, state: SyncOperationState, now: Date, fullWidth: Bool) -> some View {
+  private func bottomActionButton(_ action: Action, state: SyncOperationState, now: Date) -> some View {
     Button { perform(action) } label: {
       Text(actionTitle(action))
         .foregroundStyle(.white)
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: fullWidth ? nil : 44)
+        .frame(maxWidth: .infinity)
     }
     .buttonStyle(.glassProminent)
     .tint(Color("ProminentActionColor"))
-    .controlSize(fullWidth ? .large : .regular)
+    .controlSize(.large)
     .frame(minHeight: 44)
     .disabled(isActionDisabled(state: state, now: now))
     .accessibilityIdentifier("SyncNowButton")
@@ -339,7 +344,7 @@ private struct RecentSyncRow: View {
       if let retrieval = run.retrievalSummary {
         Text(retrieval)
           .font(.caption)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Color.primary.opacity(0.85))
       }
     }
     .foregroundStyle(Color.primary)
