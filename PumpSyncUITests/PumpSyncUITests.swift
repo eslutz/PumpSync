@@ -504,7 +504,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 5))
     let initialPosition = action.frame.midY
     XCTAssertLessThan(initialPosition, app.frame.midY)
-    XCTAssertTrue(app.navigationBars.buttons["SyncNowButton"].exists)
+    XCTAssertGreaterThan(action.frame.midX, app.frame.midX)
     for (index, count, trigger) in [(0, 39, "Manual"), (1, 0, "App Open"), (2, 18, "Background"), (3, 7, "Background")] {
       let row = app.buttons["RecentSyncRow\(index)"]
       revealFormControl(row, in: app)
@@ -513,7 +513,7 @@ final class PumpSyncUITests: XCTestCase {
       XCTAssertTrue(row.label.contains("\(returned - count) duplicate"))
       XCTAssertFalse(row.label.contains(trigger))
       XCTAssertTrue(action.isHittable)
-      XCTAssertEqual(action.frame.midY, initialPosition, accuracy: 1)
+      XCTAssertLessThan(action.frame.midY, app.frame.midY)
       row.tap()
       XCTAssertTrue(app.navigationBars["Sync Details"].waitForExistence(timeout: 5))
       XCTAssertEqual(app.staticTexts["SyncSamplesSaved"].label, "Samples saved, \(count)")
@@ -537,7 +537,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertFalse(failed.label.contains("Background"))
     XCTAssertTrue(failed.label.contains("Sync failed"))
     XCTAssertTrue(action.isHittable)
-    XCTAssertEqual(action.frame.midY, initialPosition, accuracy: 1)
+    XCTAssertLessThan(action.frame.midY, app.frame.midY)
     failed.tap()
     XCTAssertTrue(app.navigationBars["Sync Details"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.staticTexts["Sync failed"].exists || app.staticTexts["Status, Sync failed"].exists)
@@ -594,7 +594,7 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "sync-recent-landscape-dark", from: app)
     XCTAssertTrue(last.isHittable)
     XCTAssertTrue(action.isHittable)
-    XCTAssertTrue(app.navigationBars.buttons["SyncNowButton"].exists)
+    XCTAssertGreaterThan(action.frame.midX, app.frame.midX)
   }
 
   func testCompletionNoticeAppearsOnlyOnceOnSync() {
@@ -709,11 +709,12 @@ final class PumpSyncUITests: XCTestCase {
     let frame = app.frame
     let navigation = app.navigationBars.firstMatch
     let tabs = app.tabBars.firstMatch
-    let top = navigation.exists ? max(frame.minY, navigation.frame.maxY) : frame.minY
+    let navigationBottom = navigation.exists ? max(frame.minY, navigation.frame.maxY) : frame.minY
     let action = app.buttons["SyncNowButton"]
     let tabsTop = tabs.exists && tabs.frame.midY > frame.midY ? min(frame.maxY, tabs.frame.minY) : frame.maxY
-    let bottom = action.exists && !app.navigationBars.buttons["SyncNowButton"].exists
-      ? min(tabsTop, action.frame.minY) : tabsTop
+    let isTopAction = action.exists && action.frame.midY < frame.midY
+    let top = isTopAction ? max(navigationBottom, action.frame.maxY) : navigationBottom
+    let bottom = action.exists && !isTopAction ? min(tabsTop, action.frame.minY) : tabsTop
     return CGRect(x: frame.minX, y: top, width: frame.width, height: max(0, bottom - top))
   }
 

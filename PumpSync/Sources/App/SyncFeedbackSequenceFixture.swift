@@ -15,7 +15,7 @@ struct SyncFeedbackSequenceFixture: ViewModifier {
   }
 
   func body(content: Content) -> some View {
-    content.overlay(alignment: .topTrailing) {
+    content.overlay(alignment: .topLeading) {
       if isEnabled {
         Button {
           step += 1
@@ -29,7 +29,7 @@ struct SyncFeedbackSequenceFixture: ViewModifier {
         .accessibilityLabel("Advance feedback fixture")
         .accessibilityValue("\(step)|\(systemCategory)")
         .accessibilityIdentifier("AdvanceFeedbackFixture")
-        .padding(.trailing, 4)
+        .padding(.leading, 4)
       }
     }
   }
