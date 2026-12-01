@@ -56,17 +56,17 @@ struct SyncFeedbackSequenceFixture: ViewModifier {
 
   private func state(for step: Int) -> SyncOperationState {
     switch step {
-    case 1, 5:
+    case 1, 6:
       return .running(SyncProgress(phase: .preparing, trigger: .manual, startedAt: startedAt))
     case 2:
       return .running(SyncProgress(phase: .downloading, trigger: .manual, startedAt: startedAt))
     case 3:
       return .running(SyncProgress(phase: .updatingHealth, trigger: .manual, startedAt: startedAt))
-    case 4, 6:
+    case 5, 7:
       return .failed(SyncFailure(
         message: "Sync could not be completed. Check your connection and try again. Your previously saved samples remain available in Apple Health.",
         recovery: .retry))
-    case 7:
+    case 8:
       return .succeeded(SyncCompletion(received: 48, saved: 4, gapBefore: startedAt.addingTimeInterval(-14 * 86400), completedAt: startedAt))
     default:
       return .succeeded(SyncCompletion(received: 48, saved: 4, completedAt: startedAt))
