@@ -4,6 +4,7 @@ enum SyncDestination: Hashable { case account, health, details(RecentSync.ID) }
 
 struct SyncView: View {
   @Environment(AppServices.self) private var services
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.calendar) private var calendar
   @Environment(\.timeZone) private var timeZone
   @AppStorage(SyncHistoryRange.preferenceKey) private var syncHistoryRange = SyncHistoryRange.defaultRange
@@ -27,12 +28,14 @@ struct SyncView: View {
       let action = primaryAction(for: state)
       let status = status(for: state, action: action, now: now)
       let usesTopAction = history?.lastSuccess != nil && (action == .sync || action == .busy)
+      let buttonProgress = usesTopAction && action == .busy ? status : nil
+      let inlineStatus = buttonProgress == nil ? status : nil
       let showsStale = history?.lastSuccess.map { now.timeIntervalSince($0) >= AppConstants.staleNoticeInterval } ?? false
 
       Form {
-        if status != nil || showsStale {
+        if inlineStatus != nil || showsStale {
           Section {
-            if let status { SyncInlineStatus(status: status) }
+            if let inlineStatus { SyncInlineStatus(status: inlineStatus) }
             if showsStale {
               Label("Apple Health may be out of date.", systemImage: "clock.badge.exclamationmark")
                 .accessibilityIdentifier("StaleSyncNotice")
@@ -62,26 +65,10 @@ struct SyncView: View {
       .contentMargins(.top, usesTopAction ? topActionHeight : 0, for: .scrollContent)
       .overlay(alignment: .topTrailing) {
         if usesTopAction {
-          Button { perform(action) } label: {
-            ZStack {
-              Text("Sync now").hidden()
-              Text("Syncing").hidden()
-              Text(actionTitle(action))
-            }
-            .foregroundStyle(.white)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(minWidth: 44, minHeight: 44)
-            .accessibilityHidden(true)
-          }
-          .buttonStyle(.glassProminent)
-          .tint(Color("ProminentActionColor"))
-          .disabled(isActionDisabled(state: state, now: now))
-          .accessibilityLabel(Text(actionTitle(action)))
-          .accessibilityIdentifier("SyncNowButton")
-          .padding(.horizontal, 16)
-          .padding(.bottom, 4)
-          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topActionHeight = $0 }
+          topActionButton(action, progress: buttonProgress, state: state, now: now)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 4)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topActionHeight = $0 }
         }
       }
     }
@@ -94,6 +81,41 @@ struct SyncView: View {
       }
     }
     .onAppear { services.healthKitService.refreshAuthorizationStatus() }
+  }
+
+  private func topActionButton(_ action: Action, progress: SyncStatusPresentation?,
+                               state: SyncOperationState, now: Date) -> some View {
+    let isSyncing = action == .busy
+    return Button { perform(action) } label: {
+      // Measure both labels so the pinned control and its scroll margin stay stable.
+      ZStack {
+        Text("Sync now")
+          .opacity(isSyncing ? 0 : 1)
+        HStack(spacing: 8) {
+          if reduceMotion {
+            Image(systemName: "arrow.triangle.2.circlepath")
+          } else {
+            ProgressView()
+              .controlSize(.small)
+              .tint(.white)
+          }
+          Text("Syncing")
+        }
+        .opacity(isSyncing ? 1 : 0)
+      }
+      .foregroundStyle(.white)
+      .multilineTextAlignment(.center)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(minWidth: 44, minHeight: 44)
+      .accessibilityHidden(true)
+    }
+    .buttonStyle(.glassProminent)
+    .tint(Color("ProminentActionColor"))
+    .disabled(isActionDisabled(state: state, now: now))
+    .accessibilityLabel(Text(actionTitle(action)))
+    .accessibilityValue(Text(verbatim: progress?.title ?? ""))
+    .accessibilityHint(Text(verbatim: progress?.detail ?? ""))
+    .accessibilityIdentifier("SyncNowButton")
   }
 
   private func bottomActionButton(_ action: Action, state: SyncOperationState, now: Date) -> some View {

@@ -440,26 +440,26 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertFalse(syncingButton.isEnabled)
   }
 
-  func testInlineProgressPersistsAcrossTabNavigationWithoutStatusSheet() {
+  func testRoutineProgressPersistsInSyncButtonAcrossTabNavigation() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-syncing"])
     let action = app.buttons["SyncNowButton"]
     revealFormControl(action, in: app)
     XCTAssertFalse(action.isEnabled)
-    let detail = app.staticTexts["SyncProgressDetail"]
-    revealFormControl(detail, in: app)
-    XCTAssertTrue(detail.waitForExistence(timeout: 5))
+    XCTAssertEqual(action.value as? String, "Preparing sync…")
+    XCTAssertFalse(app.staticTexts["SyncProgressTitle"].exists)
+    XCTAssertFalse(app.staticTexts["SyncProgressDetail"].exists)
     XCTAssertFalse(app.buttons["SyncStatusButton"].exists)
     XCTAssertFalse(app.buttons["DismissSyncMessageButton"].exists)
     XCTAssertFalse(app.navigationBars["Sync details"].exists)
-    attachScreenshot(named: "sync-inline-progress", from: app)
+    attachScreenshot(named: "sync-button-progress", from: app)
     navigate(to: "Settings", in: app)
     XCTAssertFalse(app.buttons["SyncStatusButton"].exists)
     XCTAssertFalse(app.buttons["DismissSyncMessageButton"].exists)
     navigate(to: "Sync", in: app)
     revealFormControl(action, in: app)
     XCTAssertFalse(action.isEnabled)
-    revealFormControl(detail, in: app)
-    XCTAssertTrue(detail.isHittable)
+    XCTAssertEqual(action.value as? String, "Preparing sync…")
+    XCTAssertFalse(app.staticTexts["SyncProgressTitle"].exists)
   }
 
   func testSuccessSummaryPersistsAcrossNavigation() {
@@ -621,18 +621,27 @@ final class PumpSyncUITests: XCTestCase {
     assertFeedbackSystemTextSize(advance)
     let ready = app.buttons["SyncNowButton"]
     XCTAssertTrue(ready.waitForExistence(timeout: 5))
-    let readySize = ready.frame.size
-    for (step, title) in [(1, "Preparing sync…"), (2, "Downloading pump data…"), (3, "Updating Apple Health…")] {
-      advanceFeedback(to: step, title: title, in: app)
-      let action = app.buttons["SyncNowButton"]
-      revealFormControl(action, in: app)
-      XCTAssertFalse(action.isEnabled)
-      XCTAssertEqual(action.label, "Syncing")
-      XCTAssertEqual(action.frame.width, readySize.width, accuracy: 0.5)
-      XCTAssertEqual(action.frame.height, readySize.height, accuracy: 0.5)
+    let heading = app.staticTexts["RecentSyncsHeading"]
+    XCTAssertTrue(heading.waitForExistence(timeout: 5))
+    let readyFrame = ready.frame
+    let historyTop = heading.frame.minY
+    for (step, phase) in [(1, "Preparing sync…"), (2, "Downloading pump data…"), (3, "Updating Apple Health…")] {
+      advanceFeedback(to: step, in: app)
+      let phaseValue = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", phase), object: ready)
+      XCTAssertEqual(XCTWaiter.wait(for: [phaseValue], timeout: 5), .completed)
+      XCTAssertFalse(ready.isEnabled)
+      XCTAssertEqual(ready.label, "Syncing")
+      assertStableSyncLayout(ready.frame, readyFrame, heading: heading, historyTop: historyTop)
+      XCTAssertFalse(app.staticTexts["SyncProgressTitle"].exists)
+      XCTAssertFalse(app.staticTexts["SyncProgressDetail"].exists)
       XCTAssertFalse(app.buttons["DismissSyncMessageButton"].exists)
+      if step == 2 { attachScreenshot(named: "sync-button-downloading", from: app) }
     }
-    advanceFeedback(to: 4, title: nil, in: app)
+    advanceFeedback(to: 4, in: app)
+    XCTAssertTrue(ready.wait(for: \.label, toEqual: "Sync now", timeout: 5))
+    XCTAssertTrue(ready.isEnabled)
+    assertStableSyncLayout(ready.frame, readyFrame, heading: heading, historyTop: historyTop)
+    advanceFeedback(to: 5, in: app)
     let retry = app.buttons["SyncNowButton"]
     revealFormControl(retry, in: app)
     XCTAssertEqual(retry.label, "Try again")
@@ -642,12 +651,22 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "sync-single-recovery-action", from: app)
   }
 
+  private func assertStableSyncLayout(_ frame: CGRect, _ expectedFrame: CGRect, heading: XCUIElement, historyTop: CGFloat,
+                                      file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertEqual(frame.minX, expectedFrame.minX, accuracy: 0.5, file: file, line: line)
+    XCTAssertEqual(frame.minY, expectedFrame.minY, accuracy: 0.5, file: file, line: line)
+    XCTAssertEqual(frame.width, expectedFrame.width, accuracy: 0.5, file: file, line: line)
+    XCTAssertEqual(frame.height, expectedFrame.height, accuracy: 0.5, file: file, line: line)
+    XCTAssertTrue(heading.exists, file: file, line: line)
+    XCTAssertEqual(heading.frame.minY, historyTop, accuracy: 0.5, file: file, line: line)
+  }
+
   func testFeedbackTextAndActionsRemainReachableAtSystemTextSize() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-feedback-sequence"])
     let advance = app.buttons["AdvanceFeedbackFixture"]
     XCTAssertTrue(advance.wait(for: \.isHittable, toEqual: true, timeout: 5))
     assertFeedbackSystemTextSize(advance)
-    for step in 1...7 { advanceFeedback(to: step, title: nil, in: app) }
+    for step in 1...8 { advanceFeedback(to: step, in: app) }
     let notice = app.staticTexts["SyncCompletionDetail"]
     let bodyHeight = UIFont.preferredFont(forTextStyle: .body).lineHeight
     // Move just the form. The final line must be readable above the pinned action.
@@ -685,16 +704,13 @@ final class PumpSyncUITests: XCTestCase {
     add(attachment)
   }
 
-  private func advanceFeedback(to step: Int, title: String?, in app: XCUIApplication) {
+  private func advanceFeedback(to step: Int, in app: XCUIApplication) {
     let control = app.buttons["AdvanceFeedbackFixture"]
     XCTAssertTrue(control.isHittable)
     control.tap()
     let predicate = NSPredicate(format: "value BEGINSWITH %@", "\(step)|")
     let advanced = XCTNSPredicateExpectation(predicate: predicate, object: control)
     XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 5), .completed)
-    if let title {
-      XCTAssertTrue(app.staticTexts["SyncProgressTitle"].wait(for: \.label, toEqual: title, timeout: 5))
-    }
   }
 
   private func feedbackVisibleContent(in app: XCUIApplication) -> CGRect {
@@ -724,6 +740,7 @@ final class PumpSyncUITests: XCTestCase {
     let runningRange = running.buttons["HistoryRangePicker"]
     XCTAssertFalse(runningRange.exists && runningRange.isEnabled)
     XCTAssertFalse(running.buttons["SyncNowButton"].isEnabled)
+    XCTAssertTrue(running.staticTexts["SyncProgressTitle"].waitForExistence(timeout: 5))
     attachScreenshot(named: "first-import-in-progress", from: running)
   }
 
@@ -869,14 +886,14 @@ final class PumpSyncUITests: XCTestCase {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-feedback-sequence"])
     navigate(to: "Settings", in: app)
     tapNavigationLink("Apple Health", in: app)
-    for step in 1...4 { advanceFeedback(to: step, title: nil, in: app) }
+    for step in 1...5 { advanceFeedback(to: step, in: app) }
     let review = app.buttons["SyncMessageActionButton"]
     XCTAssertTrue(review.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertEqual(review.label, "Review sync")
     XCTAssertTrue(meetsMinimumHitTargetDimension(review.frame.height))
     dismissSyncMessage(in: app)
     XCTAssertTrue(app.navigationBars["Apple Health"].exists)
-    for step in 5...6 { advanceFeedback(to: step, title: nil, in: app) }
+    for step in 6...7 { advanceFeedback(to: step, in: app) }
     XCTAssertTrue(review.wait(for: \.isHittable, toEqual: true, timeout: 5))
     review.tap()
     XCTAssertTrue(app.buttons["SyncNowButton"].waitForExistence(timeout: 5))

@@ -6,7 +6,7 @@ struct SyncInlineStatus: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      HStack(alignment: .firstTextBaseline, spacing: 8) {
+      HStack(alignment: status.showsProgress ? .center : .firstTextBaseline, spacing: 8) {
         Group {
           if status.showsProgress && !reduceMotion {
             ProgressView().controlSize(.small)
