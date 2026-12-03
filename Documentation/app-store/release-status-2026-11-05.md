@@ -6,7 +6,7 @@
 >
 > **Still relevant, but verify current state in App Store Connect:**
 >
-> - The published App Privacy label still declares User ID, Device ID, and Purchase History. Replace it with the single Diagnostics entry that the [privacy worksheet](../legal/app-store-privacy.md) describes.
+> - The published App Privacy label still declares User ID, Device ID, and Purchase History. Replace it with the three Diagnostics types that the [privacy worksheet](../legal/app-store-privacy.md) describes.
 > - The monthly subscription product and group remain in Prepare for Submission. Do not attach them to a version. Decide whether to remove them.
 > - App Store Server Notification URLs still point to the retired Azure hosts. Clear them.
 > - Beta description, beta review notes, version preparation notes, and the reviewer-access request mention the subscription, sandbox purchases, and App Attest. Rewrite them for the direct client before any review submission. Eric approves all Apple correspondence.
