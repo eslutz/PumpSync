@@ -1,104 +1,107 @@
 # App Store Privacy Answers
 
-## Direct-client internal beta candidate
+Last reviewed: 2026-12-03, against source `9524ce7` (version 1.0.0, build setting 37).
 
-The candidate sends sign-in and report requests from the tester’s device to the selected Tandem region. Credentials are device-only Keychain items. Tokens, raw events and normalized samples are processed in memory. The device stores import history and keyed hashes for duplicate prevention, and HealthKit stores permitted samples. A tester can choose to share a redacted local support bundle. The candidate does not purchase subscriptions, enroll devices with a PumpSync service or upload diagnostics to that service. Reassess the privacy answers against the actual distributed binary and the applicable Tandem data handling before public submission.
+This is the worksheet for the App Store Connect **App Privacy** answers. It describes the direct Tandem client: the app talks to Tandem Source from the device, and there is no PumpSync server, account, subscription, or in-app purchase. Re-check it before every TestFlight external review and App Store submission, and whenever networking, storage, diagnostics, dependencies, or the support process change.
 
-## Service-backed builds
+The user-facing policy is on the website and must say the same thing:
 
-Effective date: 2026-08-15
+- Privacy Policy: <https://pumpsync.ericslutz.dev/privacy/>
+- Account and Data Deletion: <https://pumpsync.ericslutz.dev/privacy/data-deletion/>
 
-These answers are the intended App Store Connect privacy nutrition label inputs for the service-backed PumpSync builds. Re-check this file before every App Store or TestFlight submission if dependencies, telemetry, subscriptions, analytics, crash reporting, or backend retention change.
+## How Apple decides what to disclose
 
-Apple requires developers to disclose collected data in App Store Connect, including data collected by integrated third-party partners. Apple also treats data transmitted off device and retained beyond real-time request servicing as collected data.
+From [App Privacy Details](https://developer.apple.com/app-store/app-privacy-details/), checked 2026-12-03:
 
-Reference sources:
+- "Collect" means "transmitting data off the device in a way that allows you and/or your third-party partners to access it for a period longer than what is necessary to service the transmitted request in real time."
+- "Data that is processed only on device is not 'collected' and does not need to be disclosed."
+- "Third-party partners" are "analytics tools, advertising networks, third-party SDKs, or other external vendors whose code you've added to your app."
+- "You are not responsible for disclosing data collected by Apple." This covers App Analytics and crash or diagnostic data that users share with developers through Apple.
 
-- Apple App Privacy Details: https://developer.apple.com/app-store/app-privacy-details/
-- Apple App Review Guidelines, Privacy: https://developer.apple.com/app-store/review/guidelines/#privacy
-- Apple App Review Guidelines, Health and Health Research: https://developer.apple.com/app-store/review/guidelines/#health-and-health-research
+## What the app does with data
 
-## Tracking
+| Data | Where it goes | Retention | Source |
+| --- | --- | --- | --- |
+| Tandem username and password | Device-only Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`). Sent over HTTPS only to the selected Tandem region. | Until the user removes the account or deletes the app. | `Storage/SecureKeychainStore.swift`, `Tandem/TandemCredentialStore.swift` |
+| Tandem access token and pumper ID | Memory only, for one sign-in and report session. Redirects are never followed with credentials or tokens. | Released when the attempt ends. | `Tandem/DirectTandemDataSource.swift` |
+| Raw pump events and converted samples | Downloaded from Tandem into memory. Permitted samples are written to HealthKit. Source inspection shows records without writing or saving them. | Not persisted by PumpSync. Apple Health keeps written samples. | `Sync/SyncCoordinator.swift`, `Health/HealthKitService.swift` |
+| Import ledger | `UserDefaults`, as HMAC-SHA256 hashes of Tandem record IDs plus import times. The HMAC key is a device-only Keychain item. | On device until deletion. | `Storage/ImportedSampleLedger.swift` |
+| Sync metadata, attempt history, app event log | `UserDefaults`: timestamps, counts, error text, sync window, and initial range. Attempt history keeps up to 30 days. | On device. | `Storage/SyncMetadataStore.swift`, `Sync/SyncAttemptStore.swift`, `App/DiagnosticsLogStore.swift` |
+| MetricKit reports | Delivered by iOS to the app and stored in Application Support. | On device. | `App/MetricKitDiagnosticsCollector.swift`, `App/NativeDiagnosticsStore.swift` |
+| Support bundle | A redacted text file built only when the user taps **Share support bundle** or **Share all**, then handed to the iOS share sheet. The user chooses the destination. | Outside PumpSync's control once shared. | `App/SupportBundleBuilder.swift`, `UI/DeveloperView.swift` |
 
-- Data used to track the user: No.
-- Third-party advertising: No.
-- Developer advertising or marketing: No.
-- Data broker sharing: No.
+HealthKit access is write-only: the app requests share permission for insulin and carbohydrate samples and requests no read types.
 
-## Data Linked To The User
+Outbound network hosts in the app are limited to Tandem:
 
-Declare these as linked to the user and used for App Functionality:
+- US: `tdcservices.tandemdiabetes.com`, `source.tandemdiabetes.com`, `sso.tandemdiabetes.com`
+- EU: `tdcservices.eu.tandemdiabetes.com`, `source.eu.tandemdiabetes.com`
 
-- Identifiers: User ID, consisting of the PumpSync internal ID, App Store original transaction ID, and app installation ID.
-- Identifiers: Device ID, representing the hosted App Attest key and encrypted receipt associated with the installation and subscription session. Use it for App Functionality, including service security and fraud prevention; it is not used for tracking.
-- Purchases: Purchase History, for the PumpSync subscription.
+The two former PumpSync service URLs remain in `Storage/SyncMetadataStore.swift` only as strings. Upgrades compare stored sync records against them during migration. No request is sent to them. `Tandem/LegacyConnectionCleanup.swift` deletes old service credentials and preferences after an upgrade.
 
-The hosted backend also retains the installation's App Attest public key, a one-way renewable-session token verifier, expiry/revocation state, and replay counter. Treat these as part of the disclosed app/account identifier and app-functionality data, not as a device identifier used for tracking.
+The app links no third-party SDKs. It has no analytics, advertising, crash-reporting service, or account system.
 
-Declare these as linked to the user and used for App Functionality and diagnostics/service operation if retained in backend telemetry:
+## Recommended App Store Connect answers
 
-- Diagnostics: Crash Data, Performance Data, or Other Diagnostic Data, only if collected by App Store Connect, Apple diagnostics, Azure Application Insights, or another configured telemetry provider.
+### Data collection
 
-## Health And Fitness Data
+Answer **"No, we do not collect data from this app."**
 
-PumpSync handles Tandem health data and writes insulin/carbohydrate samples to Apple Health. For the MVP backend contract, raw Tandem events and normalized samples are transmitted to the backend to service active sync or preview requests and are not retained after the response.
+This gives the **Data Not Collected** label. Reasoning:
 
-If App Store Connect asks whether Health data is collected, answer based on the current implementation and Apple's current definition of collection. For the current MVP design:
+- Health data, credentials, tokens, and pump records go only to Tandem. Tandem is the user's own account provider, not a third-party partner whose code is in the app. PumpSync's developer cannot access the data.
+- Everything PumpSync stores stays on the device.
+- MetricKit data is generated by Apple and stays on the device unless the user shares it.
 
-- Health data is processed to service a real-time sync request.
-- Health data is not retained on PumpSync servers.
-- Health data is not used for tracking, advertising, marketing, or data mining.
-- Health data is written to Apple Health only with user permission.
+### Judgment calls to confirm before submitting
 
-If any future telemetry, logging, analytics, support workflow, backup, database table, or third-party SDK retains health data beyond real-time request servicing, update this answer and the privacy policy before release.
+1. **Tandem as recipient.** Apple's definition covers the developer and "third-party partners." Sending data to a service the user signs in to, at the user's request, is not covered by either. The 2026-08 worksheet already disclosed the developer's own service only, not Tandem. If Apple ever questions this, the factual answer is in the table above.
+2. **Support bundles.** The app never sends a bundle to the developer. The user exports a text file through the share sheet and may then email it to support. That falls outside "collect" because the app does not transmit it. If support starts keeping bundles in a tracker or other system, consider declaring **Diagnostics → Other Diagnostic Data** (App Functionality, linked to the user through their email). Bundles are redacted, but sync error text and counts are still health-adjacent.
+3. **Tracking.** No. No data is linked with third-party data or shared with a data broker.
 
-## Data Not Collected By PumpSync
+### Replace the published label
 
-Do not declare these unless the implementation changes:
+As of the 2026-11-05 status record, the published App Store Connect label declares **User ID**, **Device ID**, and **Purchase History**, linked to identity, for App Functionality. That described the retired hosted service, App Attest, and subscription. It is wrong for the direct client and must be replaced with Data Not Collected before external TestFlight review or App Store submission. Changing the label is Eric's action in App Store Connect; this file does not change it.
 
-- Precise Location or Coarse Location.
-- Contacts.
-- Photos or Videos.
-- Audio Data.
-- Browsing History.
-- Search History.
-- Advertising Data.
-- Device ID for tracking or advertising.
-- Sensitive Info beyond the Health data handling described above.
+## Privacy manifest gap
 
-## Privacy Links
+The app target has no `PrivacyInfo.xcprivacy`. The app calls `UserDefaults`, which Apple lists as a required-reason API, so App Store Connect can flag the upload (ITMS-91053) or reject it. Before submission, add a manifest that declares:
 
-Use `https://pumpsync.ericslutz.dev/privacy/` as the required Privacy Policy URL.
+- `NSPrivacyTracking`: `false`
+- `NSPrivacyTrackingDomains`: empty
+- `NSPrivacyCollectedDataTypes`: empty, matching Data Not Collected
+- `NSPrivacyAccessedAPITypes`: `NSPrivacyAccessedAPICategoryUserDefaults` with reason `CA92.1` (data accessible only to the app itself)
 
-Use `https://pumpsync.ericslutz.dev/privacy/data-deletion/` as the optional Privacy Choices URL.
+Re-check Apple's required-reason API list for file timestamp, system boot time, and disk space APIs at that time. The current source has no calls to those APIs. Adding the manifest is a source change and is tracked separately from this document.
 
-Use `https://pumpsync.ericslutz.dev/terms/` as the Terms of Use (EULA) URL. App Review guideline 3.1.2 requires a terms link for the auto-renewable PumpSync subscription.
+## Privacy links
 
-App Store Connect has no dedicated Terms of Use URL field the way it does for the privacy policy. The requirement is met in two places instead: the PumpSync subscription paywall links both policies in-app via `AppConstants.termsOfUseURL` and `AppConstants.privacyPolicyURL`, and the App Description should carry the terms link in its text. Keep those and this file in sync. Setting a custom license agreement under App Information is optional; leaving it unset means the app uses Apple's standard EULA, which is fine alongside the published terms.
+- Privacy Policy URL (required): `https://pumpsync.ericslutz.dev/privacy/`. The in-app **Data handling** screen links to it via `AppConstants.privacyPolicyURL`.
+- Privacy Choices URL (optional): `https://pumpsync.ericslutz.dev/privacy/data-deletion/`. The page explains how to remove Tandem credentials in the app, manage Health permissions, and delete local data by deleting the app.
+- Terms of Use: `https://pumpsync.ericslutz.dev/terms/`. With no subscription, guideline 3.1.2 no longer requires a terms link in the app or the description. Apple's standard EULA applies unless a custom license is set under App Information. `AppConstants.termsOfUseURL` is currently unused.
 
-## HealthKit Submission Wording
+### Account deletion
+
+PumpSync has no PumpSync account. The only sign-in is the user's existing Tandem account, which PumpSync does not create. Guideline 5.1.1(v) requires in-app deletion for accounts an app lets users create, so it should not apply. **Settings → Tandem Account → Remove Account** deletes the saved credentials from the device. The earlier question about an installation-bound hosted identity no longer applies because that identity was retired.
+
+## HealthKit submission wording
 
 Use this wording in App Review notes and public support material:
 
-PumpSync writes Tandem insulin and carbohydrate samples to Apple Health after the user connects PumpSync or a self-hosted backend, stores Tandem credentials on device, grants Health permission, and starts sync. PumpSync does not provide medical advice, diagnosis, treatment, or dosing recommendations. PumpSync does not use HealthKit data for advertising, marketing, or data mining.
+> PumpSync signs in to the user's own Tandem Source account directly from the device, using credentials kept in the device-only Keychain. With the user's permission, it writes Tandem insulin and carbohydrate samples to Apple Health. PumpSync has no server: pump records are processed on the device and are not sent to the developer. PumpSync does not read HealthKit data. It does not use HealthKit data for advertising, marketing, tracking, or data mining. It does not provide medical advice, diagnosis, treatment, or dosing recommendations.
 
-## Required Review Before Submission
+## Checklist before submission
 
-Before App Store submission, verify:
+- [ ] App Store Connect App Privacy shows **Data Not Collected**, and the former User ID, Device ID, and Purchase History entries are removed.
+- [ ] `PrivacyInfo.xcprivacy` is in the app target and the uploaded build has no ITMS-91053 warning.
+- [ ] The build's only outbound hosts are the Tandem hosts listed above. Re-run the URL grep in `PumpSync/Sources` if networking changed.
+- [ ] No third-party SDK, analytics, or crash-reporting dependency has been added.
+- [ ] The Privacy Policy and Account and Data Deletion pages are publicly reachable and match this file.
+- [ ] HealthKit purpose strings (`NSHealthUpdateUsageDescription`, `NSHealthShareUsageDescription`) match actual use. The share string says the app checks authorization status. Confirm that wording with App Review if they question a read string on a write-only app.
+- [ ] Tandem disclosure wording matches the latest review of Tandem's terms.
+- [ ] Physical-device acceptance in [`../app-store/direct-beta.md`](../app-store/direct-beta.md) is recorded for the candidate build.
 
-- The privacy policy URL is publicly accessible.
-- The data deletion URL is publicly accessible.
-- The Terms of Use and Privacy Policy links render on the PumpSync subscription paywall in a sandbox or TestFlight build. A plain simulator run has no StoreKit products, so the paywall may show an error state with no policy links — that is not proof either way.
-- App Store Connect answers match the shipped build and all SDKs.
-- App Attest is configured for development in Debug and production in TestFlight/App Store builds; self-hosted authentication remains Secure Enclave-only and has no Apple dependency.
-- HealthKit purpose strings match the app's actual data use.
-- Tandem disclosure wording matches the final Tandem terms review.
+## History
 
-
-## Safe preview candidate acceptance
-
-Preview-capable rollout remains pending. Verify authenticated **Settings → Sample Preview** connection, public credential validation, Past 2 days/U100 defaults, converted row details, invalid-input/network recovery, retry, dismissal, and background cancellation. No Health permission is needed. Confirm zero synthetic Health writes and byte-for-byte preservation of live configuration, credential records, concentration, ledger, and metadata with test-target instrumentation; screenshot inspection alone cannot prove this boundary.
-
-Verify optional real **Preview Import** with denied Health permission; it reports downloaded records (including already imported records), effective window and concentration, never imported/new counts. It closes back to normal Sync and cannot commit cached rows. Test missing/unknown/inconsistent/stale provenance and all manual/app-open/granted-background/retry entry points.
-
-Actual iPhone Secure Enclave/App Attest authentication, legitimate Health writes and repeat-sync deduplication, spoken VoiceOver, hosted purchase/restore, and distribution-specific acceptance remain separate release gates. Preserve personal data and use an agreed device arrangement for reinstall/reset tests. Apple's confirmation of the sample-preview plus legitimate-import-video arrangement is still pending; do not send or submit this draft without authorization.
+- 2026-12-03: Rewritten for the direct Tandem client. Removed the hosted service, App Attest, subscription, and Sample Preview answers, which applied only to builds before 2026-11-21. Those answers are in git history.
+- 2026-08-15: First version, for service-backed builds.

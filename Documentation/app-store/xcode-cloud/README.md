@@ -62,7 +62,7 @@ Two additional manual workflows were created and read back in App Store Connect:
 
 Both inherit Xcode 27.1 (27A9275), the existing single test destination, cached builds, and manual branch starts. No branch/PR/tag/schedule automation was added. Neither workflow has run, and their saved configuration is not proof of hosted build or distribution acceptance. The internal and validation workflows were preserved. The external testing group exists separately and has no candidate or public link yet.
 
-The October JSON files below remain historical evidence and do not contain these new workflows. See [release preparation status](../release-status-2026-11-05.md) and its screenshot evidence for the current verification limits and blockers.
+The October JSON files below remain historical evidence and do not contain these new workflows. The [November 5 release status](../release-status-2026-11-05.md) and its screenshot evidence record the hosted-service plan. It is now historical; use the [direct-client beta guide](../direct-beta.md) for current gates.
 
 ## October 22 baseline
 
@@ -103,6 +103,6 @@ When Cloud cannot start, an explicitly authorized local delivery can use the exi
 
 Use the required successful local gate and verify its source manifest against the exact archived revision. Choose an unused build number after checking uploaded app builds and Cloud runs. Archive the `PumpSync Beta` scheme/configuration for `generic/platform=iOS`, overriding `CURRENT_PROJECT_VERSION` only for the release invocation. Supply `-allowProvisioningUpdates` and Xcode's `-authenticationKeyPath`, `-authenticationKeyID`, and `-authenticationKeyIssuerID` from the existing protected configuration. Keep the normal warning gates, team, entitlements and Beta environment.
 
-Export with `method=app-store-connect`, `signingStyle=automatic`, the existing distribution identity, `testFlightInternalTestingOnly=true`, `manageAppVersionAndBuildNumber=false`, and `uploadSymbols=true`. First use `destination=export` to inspect the signed IPA; then use `destination=upload`. Put system tools first in PATH to avoid the documented Homebrew/system rsync packaging mismatch. Verify archive/package signatures, version, bundle identifier, Beta backend and App Attest environment before upload.
+Export with `method=app-store-connect`, `signingStyle=automatic`, the existing distribution identity, `testFlightInternalTestingOnly=true`, `manageAppVersionAndBuildNumber=false`, and `uploadSymbols=true`. First use `destination=export` to inspect the signed IPA; then use `destination=upload`. Put system tools first in PATH to avoid the documented Homebrew/system rsync packaging mismatch. Verify archive/package signatures, version, bundle identifier, HealthKit entitlement, and background task configuration before upload.
 
 After upload, inspect Apple's build-upload errors/warnings, require the exact build to become `VALID` and `INTERNAL_ONLY`, then verify its Internal Testers group linkage and `IN_BETA_TESTING` state. Add only that verified new build to the existing internal group if necessary. A successful CLI release does not establish successful Cloud tests or execution of Cloud post-actions. Preserve the saved automatic Internal Beta workflow. Before its next run, verify the Cloud-assigned build number is greater than the CLI-uploaded number to avoid a duplicate version.

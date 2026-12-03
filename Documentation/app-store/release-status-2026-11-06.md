@@ -1,5 +1,9 @@
 # Invite-only external beta continuation — November 6, 2026
 
+> **Superseded, December 3, 2026.** This record covers the hosted-service plan, which ended when PumpSync became a free direct Tandem client on November 21, 2026. There is no PumpSync backend, installation identity, entitlement, or support-operated deletion. The deletion scope, audit retention, backend PR #6, sandbox deployment, and notification gates below no longer apply. Users remove data with **Settings → Tandem Account → Remove Account**, through Health permissions, and by deleting the app, as the [privacy worksheet](../legal/app-store-privacy.md) and the website's deletion page describe.
+>
+> **Still in force:** use the invite-only external group with the public link disabled; add no testers and send no Apple correspondence without Eric's explicit approval; on Eric's iPhone, run only non-destructive checks (no reinstall, reset, credential removal, or deletion of Health samples). Apple case 30000007388462 asked about a demonstration arrangement for the hosted app. Its subscription and App Attest wording is out of date, so any follow-up needs a rewrite that Eric approves. For current release gates, use the [direct-client beta guide](direct-beta.md).
+
 This record supersedes conflicting scope and readiness wording in the November 5 chronology. External TestFlight is not submitted or distributed. Production deployment and App Store release are a later phase.
 
 ## Authorized scope
