@@ -70,7 +70,7 @@ The label will read **Data Linked to You: Diagnostics**.
 
 ### Replace the published label
 
-As of the 2026-11-05 status record, the published App Store Connect label declares **User ID**, **Device ID**, and **Purchase History**, linked to identity, for App Functionality. That described the retired hosted service, App Attest, and subscription. It is wrong for the direct client. Before external TestFlight review or App Store submission, remove those three entries and declare only the three Diagnostics types described above. Changing the label is Eric's action in App Store Connect; this file does not change it.
+When last checked on 2026-11-05, the published App Store Connect label declares **User ID**, **Device ID**, and **Purchase History**, linked to identity, for App Functionality. That described the retired hosted service, App Attest, and subscription. It is wrong for the direct client. Before external TestFlight review or App Store submission, remove those three entries and declare only the three Diagnostics types described above. Changing the label is Eric's action in App Store Connect; this file does not change it.
 
 ## Privacy manifest gap
 

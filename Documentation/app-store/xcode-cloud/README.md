@@ -62,7 +62,7 @@ Two additional manual workflows were created and read back in App Store Connect:
 
 Both inherit Xcode 27.1 (27A9275), the existing single test destination, cached builds, and manual branch starts. No branch/PR/tag/schedule automation was added. Neither workflow has run, and their saved configuration is not proof of hosted build or distribution acceptance. The internal and validation workflows were preserved. The external testing group exists separately and has no candidate or public link yet.
 
-The October JSON files below remain historical evidence and do not contain these new workflows. The [November 5 release status](../release-status-2026-11-05.md) and its screenshot evidence record the hosted-service plan. It is now historical; use the [direct-client beta guide](../direct-beta.md) for current gates.
+The October JSON files below remain historical evidence and do not contain these new workflows. Use the [direct-client beta guide](../direct-beta.md) for current release gates.
 
 ## October 22 baseline
 
