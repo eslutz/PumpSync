@@ -1,18 +1,5 @@
 # Release preparation status — November 5, 2026
 
-> **Superseded, December 3, 2026.** This is a historical record of the hosted-service release plan. On November 21, 2026, PumpSync became a free direct Tandem client: the device signs in to Tandem Source (US or EU) itself, keeps credentials in device-only Keychain, keeps a local import ledger, and uses no PumpSync server, App Attest, subscription, or in-app purchase. For current release work, use the [direct-client beta guide](direct-beta.md) and the [App Store privacy worksheet](../legal/app-store-privacy.md).
->
-> **No longer applicable:** production endpoint and DNS (blocker 3), sandbox and production purchase routing (4), App Store Server Notifications (5), App Attest and subscription evidence (part of 6), the hosted deletion and audit work, the Azure, Container App, and backend PR findings, and the subscription review screenshot and notes.
->
-> **Still relevant, but verify current state in App Store Connect:**
->
-> - The published App Privacy label still declares User ID, Device ID, and Purchase History. Replace it with the three Diagnostics types that the [privacy worksheet](../legal/app-store-privacy.md) describes.
-> - The monthly subscription product and group remain in Prepare for Submission. Do not attach them to a version. Decide whether to remove them.
-> - App Store Server Notification URLs still point to the retired Azure hosts. Clear them.
-> - Beta description, beta review notes, version preparation notes, and the reviewer-access request mention the subscription, sandbox purchases, and App Attest. Rewrite them for the direct client before any review submission. Eric approves all Apple correspondence.
-> - The PumpSync External Beta group, the External Beta and App Store Release Xcode Cloud workflows, manual release, United States availability, light-mode listing screenshots, and the accessibility declarations still stand.
-> - Physical-device Health import, deduplication, and natural background sync acceptance (blocker 6) remain open under the direct-client guide.
-
 **Preparation advanced; neither external TestFlight nor App Store review has been submitted.**
 
 Source inspected and captured: frontend `e5398db`, backend `07a8dce`. The frontend was clean and aligned with its recorded upstream before these documentation/assets changes. The latest live internal TestFlight build is 51; local marketing/build configuration is 1.0.0 (37). Do not infer Cloud build/source equivalence from these numbers; record the actual Cloud revision before selecting a candidate.
