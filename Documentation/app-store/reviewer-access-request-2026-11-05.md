@@ -2,6 +2,8 @@
 
 Prepared November 5, 2026; submitted November 6. **Apple confirmed case 30000007388462. No approval has been received.**
 
+> **December 3, 2026:** This message describes the hosted-service app (sandbox subscription, App Attest, backend correlation). The current app is a free direct Tandem client with none of those. Keep the text below as the record of what was sent. Any follow-up to Apple must describe the direct client and needs Eric's approval before sending.
+
 Canonical process: [App Review access plan](https://github.com/eslutz/PumpSync/wiki/App-Review-Access-Plan).
 
 ## Message submitted to Apple
