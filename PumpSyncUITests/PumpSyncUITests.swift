@@ -147,25 +147,14 @@ final class PumpSyncUITests: XCTestCase {
   }
 
   @available(iOS 27.0, *)
-  func testVoiceOverRegionAndConcentrationSelection() throws {
+  func testVoiceOverConcentrationSelection() throws {
     let voiceOver = XCUIDevice.shared.voiceOverService
     defer { try? voiceOver.disable() }
     let app = launchScreenshotFixture()
     navigate(to: "Settings", in: app)
     tapNavigationLink("Tandem account", in: app)
     tapEditTandemAccount(in: app)
-    try enableVoiceOver()
-    try focusVoiceOver("Tandem region")
-    app.buttons["TandemRegionPicker"].doubleTap()
-    XCTAssertTrue(app.buttons["Europe"].waitForExistence(timeout: 5))
-    try focusVoiceOver("Europe")
-    app.buttons["Europe"].firstMatch.doubleTap()
-    try focusVoiceOver("Tandem region")
-    let regionSpeech = try voiceOver.currentSpeech().utterance
-    print("VOICEOVER region-selected: \(regionSpeech)")
-    XCTAssertEqual(regionSpeech.components(separatedBy: "Tandem region").count - 1, 1)
-    XCTAssertEqual(regionSpeech.components(separatedBy: "Europe").count - 1, 1)
-    try voiceOver.disable()
+    XCTAssertFalse(app.buttons["TandemRegionPicker"].exists, "The region is detected at sign-in")
     tapBack(in: app)
     tapNavigationLink("Insulin concentration", in: app)
     try enableVoiceOver()
@@ -968,15 +957,10 @@ final class PumpSyncUITests: XCTestCase {
       tapEditTandemAccount(in: app)
       let username = app.textFields["Tandem username"]
       let password = app.secureTextFields["Tandem password"]
-      let region = app.buttons["TandemRegionPicker"]
       let savedUsername = username.value as? String
-      let savedRegion = "\(region.label)|\(region.value as? String ?? "")"
       replaceText(in: username, with: "unsaved@pumpsync.example", app: app)
       password.tap()
       password.typeText("unsaved-password\n")
-      region.tap()
-      app.buttons["Europe"].firstMatch.tap()
-      XCTAssertTrue("\(region.label)|\(region.value as? String ?? "")".contains("Europe"))
       XCTAssertFalse(app.buttons["Cancel"].exists)
 
       if leaveByTab {
@@ -994,7 +978,6 @@ final class PumpSyncUITests: XCTestCase {
       tapEditTandemAccount(in: app)
       XCTAssertEqual(username.value as? String, savedUsername)
       assertEmptyField(password)
-      XCTAssertEqual("\(region.label)|\(region.value as? String ?? "")", savedRegion)
       revealFormControl(app.buttons["Save changes"], in: app)
       XCTAssertFalse(app.buttons["Save changes"].isEnabled)
       app.terminate()
@@ -1017,16 +1000,13 @@ final class PumpSyncUITests: XCTestCase {
     replaceText(in: username, with: "unsaved@pumpsync.example", app: app)
     app.secureTextFields["Tandem password"].tap()
     app.secureTextFields["Tandem password"].typeText("unsaved-password\n")
-    app.buttons["TandemRegionPicker"].tap()
-    app.buttons["Europe"].firstMatch.tap()
     tapBack(in: app)
     XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.navigationBars["Tandem"].waitForNonExistence(timeout: 5))
     reopenTandemAfterDiscardingPassword(using: app.buttons["TandemAccountLink"], in: app)
     assertEmptyField(username)
     assertEmptyField(app.secureTextFields["Tandem password"])
-    let region = app.buttons["TandemRegionPicker"]
-    XCTAssertTrue("\(region.label)|\(region.value as? String ?? "")".contains("United States"))
+    XCTAssertFalse(app.buttons["TandemRegionPicker"].exists)
     revealFormControl(app.buttons["Connect account"], in: app, dismissingPasswordPrompt: true)
     XCTAssertFalse(app.buttons["Connect account"].isEnabled)
   }
@@ -1387,12 +1367,8 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(app.navigationBars["Tandem"].exists)
     attachScreenshot(named: "remediation-tandem-light", from: app)
     tapEditTandemAccount(in: app)
-    let regionPicker = app.buttons["TandemRegionPicker"]
-    regionPicker.tap()
-    XCTAssertTrue(app.buttons["Europe"].waitForExistence(timeout: 5))
-    attachScreenshot(named: "remediation-region-menu-light", from: app)
-    app.buttons["Europe"].firstMatch.tap()
-    XCTAssertTrue(regionPicker.label.contains("Europe") || regionPicker.value as? String == "Europe")
+    XCTAssertTrue(app.secureTextFields["Tandem password"].waitForExistence(timeout: 5))
+    attachScreenshot(named: "remediation-tandem-edit-light", from: app)
     tapBack(in: app)
     tapNavigationLink("Insulin concentration", in: app)
     for title in ["U-100", "U-200", "U-500"] {

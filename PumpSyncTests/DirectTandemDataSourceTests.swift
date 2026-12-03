@@ -264,4 +264,55 @@ final class DirectTandemDataSourceTests: XCTestCase {
         }
     }
 
+    func testRegionDetectionTriesTheDeviceRegionFirst() {
+        XCTAssertEqual(TandemRegion.detectionOrder(deviceRegion: "NO"), [.eu, .us])
+        XCTAssertEqual(TandemRegion.detectionOrder(deviceRegion: "gb"), [.eu, .us])
+        XCTAssertEqual(TandemRegion.detectionOrder(deviceRegion: "US"), [.us, .eu])
+        XCTAssertEqual(TandemRegion.detectionOrder(deviceRegion: "CA"), [.us, .eu])
+        XCTAssertEqual(TandemRegion.detectionOrder(deviceRegion: nil), [.us, .eu])
+    }
+
+    func testConnectSavesTheRegionThatAcceptsTheSignIn() async throws {
+        let source = RegionTestSource(accepting: "eu", failure: .credentialsRejected)
+        let found = try await source.connect(request().tandem, regions: [.us, .eu])
+        XCTAssertEqual(found.region, "eu")
+        XCTAssertEqual(found.username, request().tandem.username)
+        XCTAssertEqual(source.calls.withLock { $0 }, ["us", "eu"])
+    }
+
+    func testConnectStopsWhenTandemFailsForAnotherReason() async {
+        for failure: DirectTandemError in [.unavailable, .rateLimited(retryAfter: nil), .accessDenied, .noPump] {
+            let source = RegionTestSource(accepting: "eu", failure: failure)
+            do {
+                _ = try await source.connect(request().tandem, regions: [.us, .eu])
+                XCTFail("Only a rejected sign-in may move on to another region")
+            } catch {
+                XCTAssertEqual(error as? DirectTandemError, failure)
+            }
+            XCTAssertEqual(source.calls.withLock { $0 }, ["us"])
+        }
+    }
+
+    func testConnectRejectsWhenNoRegionAcceptsTheSignIn() async {
+        let source = RegionTestSource(accepting: nil, failure: .credentialsRejected)
+        do {
+            _ = try await source.connect(request().tandem, regions: [.eu, .us])
+            XCTFail("Expected a rejected sign-in")
+        } catch {
+            XCTAssertEqual(error as? DirectTandemError, .credentialsRejected)
+        }
+        XCTAssertEqual(source.calls.withLock { $0 }, ["eu", "us"])
+    }
+}
+
+private struct RegionTestSource: TandemDataSource {
+    let accepting: String?
+    let failure: DirectTandemError
+    let calls = OSAllocatedUnfairLock<[String]>(initialState: [])
+
+    func load(_ request: TandemSyncRequest) async throws -> TandemSyncResponse {
+        calls.withLock { $0.append(request.tandem.region) }
+        guard request.tandem.region == accepting else { throw failure }
+        return .init(samples: [], effectiveMinDate: Date(), effectiveMaxDate: Date(), dataSourceMode: .tandemSource)
+    }
 }

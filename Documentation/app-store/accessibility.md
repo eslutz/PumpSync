@@ -19,7 +19,7 @@ Validate each claimed feature against these common tasks on iPhone compact tab l
 - First launch and status: launch the app, understand connection state, pump credential state, last sync state, and switch between Status, Sync, and Settings.
 - Hosted connection: choose PumpSync mode, read hosted service copy, open the subscription sheet, review benefits, subscribe or cancel, and restore a subscription.
 - Self-hosted connection: switch to Self-hosted, enter a server URL, connect, and disconnect.
-- Pump account: enter username and password, toggle password visibility, choose region, validate connection, save credentials, and remove credentials.
+- Pump account: enter username and password, toggle password visibility, validate connection (the region is detected), save credentials, and remove credentials.
 - Health access: review write permission status and understand instructions for changing Health permissions.
 - Sync: choose the initial history range, understand readiness blockers, start initial or manual sync, and review last sync status.
 - Settings and support: open Data Handling and Developer, review diagnostics, copy summaries, share a support bundle, and clear diagnostics.
