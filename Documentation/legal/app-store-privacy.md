@@ -45,13 +45,15 @@ The app links no third-party SDKs. It has no analytics, advertising, crash-repor
 
 ### Data collection
 
-Answer **"Yes, we collect data from this app"** and declare one data type:
+Answer **"Yes, we collect data from this app"** and declare three data types:
 
 | Category | Type | Linked to the user | Used for tracking | Purpose |
 | --- | --- | --- | --- | --- |
+| Diagnostics | Crash Data | Yes | No | App Functionality |
+| Diagnostics | Performance Data | Yes | No | App Functionality |
 | Diagnostics | Other Diagnostic Data | Yes | No | App Functionality |
 
-This covers support bundles that users email to support and that support keeps. Decided by Eric on 2026-12-03. Everything else stays uncollected:
+This covers support bundles that users email to support and that support keeps. Crash Data and Performance Data come from the MetricKit reports in the bundle (crash and hang call stacks, CPU, memory, launch, and responsiveness metrics). Other Diagnostic Data covers the rest of the bundle. Decided by Eric on 2026-12-03, keeping MetricKit reports in the bundle. Everything else stays uncollected:
 
 - Health data, credentials, tokens, and pump records go only to Tandem. Tandem is the user's own account provider, not a third-party partner whose code is in the app. PumpSync's developer cannot access the data.
 - Everything else PumpSync stores stays on the device.
@@ -62,13 +64,13 @@ The label will read **Data Linked to You: Diagnostics**.
 ### Judgment calls to confirm before submitting
 
 1. **Tandem as recipient.** Apple's definition covers the developer and "third-party partners." Sending data to a service the user signs in to, at the user's request, is not covered by either. The 2026-08 worksheet already disclosed the developer's own service only, not Tandem. If Apple ever questions this, the factual answer is in the table above.
-2. **Support bundles: declared.** The app never sends a bundle itself. The user exports a redacted text file through the share sheet and may email it to support, where it is kept. Apple's optional-disclosure exemption for customer-service data applies only if every condition holds. One condition is that the user's name or account name is prominently displayed in the submission form, and a share-sheet export to Mail does not meet it. So the bundle is declared as **Other Diagnostic Data**, linked to the user through their email address. A bundle holds app and iOS versions, device model, sync timestamps, counts, initial range, redacted error text, the app event log, and MetricKit reports. It holds no credentials, tokens, or pump records. If a bundle format change adds health values, reassess whether **Health & Fitness → Health** must also be declared.
+2. **Support bundles: declared.** The app never sends a bundle itself. The user exports a redacted text file through the share sheet and may email it to support, where it is kept. Apple's optional-disclosure exemption for customer-service data applies only if every condition holds. One condition is that the user's name or account name is prominently displayed in the submission form, and a share-sheet export to Mail does not meet it. So the bundle is declared as **Crash Data**, **Performance Data**, and **Other Diagnostic Data**, linked to the user through their email address. A bundle holds app and iOS versions, device model, sync timestamps, counts, initial range, redacted error text, the app event log, and up to 50 MetricKit reports with crash and hang call stacks and performance metrics. It holds no credentials, tokens, or pump records. If a bundle format change adds health values, reassess whether **Health & Fitness → Health** must also be declared.
 3. **Support email address.** The user's email address reaches support through their own mail app, not through PumpSync. It is not declared separately. Revisit this if the app ever adds an in-app contact form.
 4. **Tracking.** No. No data is linked with third-party data or shared with a data broker.
 
 ### Replace the published label
 
-As of the 2026-11-05 status record, the published App Store Connect label declares **User ID**, **Device ID**, and **Purchase History**, linked to identity, for App Functionality. That described the retired hosted service, App Attest, and subscription. It is wrong for the direct client. Before external TestFlight review or App Store submission, remove those three entries and declare only Diagnostics → Other Diagnostic Data as described above. Changing the label is Eric's action in App Store Connect; this file does not change it.
+As of the 2026-11-05 status record, the published App Store Connect label declares **User ID**, **Device ID**, and **Purchase History**, linked to identity, for App Functionality. That described the retired hosted service, App Attest, and subscription. It is wrong for the direct client. Before external TestFlight review or App Store submission, remove those three entries and declare only the three Diagnostics types described above. Changing the label is Eric's action in App Store Connect; this file does not change it.
 
 ## Privacy manifest gap
 
@@ -76,7 +78,7 @@ The app target has no `PrivacyInfo.xcprivacy`. The app calls `UserDefaults`, whi
 
 - `NSPrivacyTracking`: `false`
 - `NSPrivacyTrackingDomains`: empty
-- `NSPrivacyCollectedDataTypes`: one entry, `NSPrivacyCollectedDataTypeOtherDiagnosticData`, with `NSPrivacyCollectedDataTypeLinked` `true`, `NSPrivacyCollectedDataTypeTracking` `false`, and purpose `NSPrivacyCollectedDataTypePurposeAppFunctionality`, matching the label
+- `NSPrivacyCollectedDataTypes`: three entries, `NSPrivacyCollectedDataTypeCrashData`, `NSPrivacyCollectedDataTypePerformanceData`, and `NSPrivacyCollectedDataTypeOtherDiagnosticData`, each with `NSPrivacyCollectedDataTypeLinked` `true`, `NSPrivacyCollectedDataTypeTracking` `false`, and purpose `NSPrivacyCollectedDataTypePurposeAppFunctionality`, matching the label
 - `NSPrivacyAccessedAPITypes`: `NSPrivacyAccessedAPICategoryUserDefaults` with reason `CA92.1` (data accessible only to the app itself)
 
 Re-check Apple's required-reason API list for file timestamp, system boot time, and disk space APIs at that time. The current source has no calls to those APIs. Adding the manifest is a source change and is tracked separately from this document.
@@ -99,7 +101,7 @@ Use this wording in App Review notes and public support material:
 
 ## Checklist before submission
 
-- [ ] App Store Connect App Privacy declares only Diagnostics → Other Diagnostic Data (linked, App Functionality, no tracking), and the former User ID, Device ID, and Purchase History entries are removed.
+- [ ] App Store Connect App Privacy declares only Diagnostics → Crash Data, Performance Data, and Other Diagnostic Data (each linked, App Functionality, no tracking), and the former User ID, Device ID, and Purchase History entries are removed.
 - [ ] The website Privacy Policy says that support keeps support bundles users choose to email, and for how long.
 - [ ] `PrivacyInfo.xcprivacy` is in the app target and the uploaded build has no ITMS-91053 warning.
 - [ ] The build's only outbound hosts are the Tandem hosts listed above. Re-run the URL grep in `PumpSync/Sources` if networking changed.
@@ -111,6 +113,6 @@ Use this wording in App Review notes and public support material:
 
 ## History
 
-- 2026-12-03: Support bundles emailed to support are declared as Other Diagnostic Data, per Eric's decision after review.
+- 2026-12-03: Support bundles emailed to support are declared as Crash Data, Performance Data, and Other Diagnostic Data, per Eric's decision after review.
 - 2026-12-03: Rewritten for the direct Tandem client. Removed the hosted service, App Attest, subscription, and Sample Preview answers, which applied only to builds before 2026-11-21. Those answers are in git history.
 - 2026-08-15: First version, for service-backed builds.
