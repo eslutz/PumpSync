@@ -12,6 +12,25 @@ extension TandemDataSource {
         _ = try await load(.init(tandem: credentials, minDate: nil, maxDate: nil,
                                  timeZoneIdentifier: timeZone.identifier))
     }
+
+    /// Finds the Tandem region that holds this account and returns the
+    /// credentials bound to it. Only a rejected sign-in moves on to the next
+    /// region: rate limits, outages and report errors stop the search, so a
+    /// Tandem problem is never mistaken for the wrong region.
+    func connect(_ credentials: TandemCredentials, regions: [TandemRegion],
+                 timeZone: TimeZone = .current) async throws -> TandemCredentials {
+        for region in regions {
+            var candidate = credentials
+            candidate.region = region.rawValue
+            do {
+                try await validate(candidate, timeZone: timeZone)
+                return candidate
+            } catch DirectTandemError.credentialsRejected {
+                try Task.checkCancellation()
+            }
+        }
+        throw DirectTandemError.credentialsRejected
+    }
 }
 
 enum DirectTandemError: Error, LocalizedError, Equatable {
@@ -20,7 +39,7 @@ enum DirectTandemError: Error, LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .credentialsRejected: "Tandem did not accept this sign-in. Check your region and account details."
+        case .credentialsRejected: "Tandem did not accept this sign-in. Check your username and password."
         case .rateLimited: "Tandem is limiting requests. Try again later."
         case .accessDenied: "Tandem did not grant access to pump reports for this account."
         case .invalidResponse: "Tandem returned an unexpected response. Try again later."
