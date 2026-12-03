@@ -1,6 +1,6 @@
 # Connection recovery and sync feedback
 
-PumpSync connects directly to the selected Tandem region using the sign-in saved on the device. The Sync tab shows up to three recent completed imports for the current account. Select a run to see its timestamp and counts in **Sync Details**. The latest issue appears above the timeline, and the primary action stays at the bottom of the Sync tab.
+PumpSync connects directly to the Tandem region found at sign-in, using the sign-in saved on the device. The Sync tab shows up to three recent completed imports for the current account. Select a run to see its timestamp and counts in **Sync Details**. The latest issue appears above the timeline, and the primary action stays at the bottom of the Sync tab.
 
 ## Recovering an import
 
