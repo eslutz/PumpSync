@@ -8,7 +8,6 @@ struct TandemCredentialForm: View {
 
   @State private var username = ""
   @State private var password = ""
-  @State private var region = TandemRegion.us
   @State private var alert: CredentialAlert?
   @State private var isShowingPassword = false
   private var isValidating: Bool { validation.isRunning }
@@ -157,15 +156,9 @@ struct TandemCredentialForm: View {
             .disabled(password.isEmpty)
           }
 
-          Picker("Tandem region", selection: $region) {
-            ForEach(TandemRegion.allCases) { choice in Text(choice.title).tag(choice) }
-          }
-          .pickerStyle(.menu)
-          .accessibilityIdentifier("TandemRegionPicker")
-
           Button {
             focusedField = nil
-            validation.start { await validateAndSave(currentCredentials) }
+            validation.start { await validateAndSave(currentCredentials, detectingRegion: true) }
           } label: {
             if isValidating {
               HStack {
@@ -188,7 +181,7 @@ struct TandemCredentialForm: View {
           Text("Tandem Source")
             .foregroundStyle(Color.primary)
         } footer: {
-          Text("PumpSync connects directly to Tandem and saves your sign-in on this device.")
+          Text("PumpSync finds your Tandem Source region, connects directly to Tandem and saves your sign-in on this device.")
             .fixedSize(horizontal: false, vertical: true)
         }
         .headerProminence(.increased)
@@ -201,7 +194,7 @@ struct TandemCredentialForm: View {
     TandemCredentials(
       username: username.trimmingCharacters(in: .whitespacesAndNewlines),
       password: password,
-      region: region.rawValue
+      region: baselineRegion.rawValue
     )
   }
 
@@ -245,7 +238,6 @@ struct TandemCredentialForm: View {
 
   private func load() {
     username = ""
-    region = .us
     baselineUsername = ""
     baselineRegion = .us
     do {
@@ -258,9 +250,8 @@ struct TandemCredentialForm: View {
       // anyone with momentary access to an unlocked device. The entered
       // password validates the current Tandem login, not the saved password.
       username = credentials.username
-      region = TandemRegion(rawValue: credentials.region) ?? .us
       baselineUsername = credentials.username
-      baselineRegion = region
+      baselineRegion = TandemRegion(rawValue: credentials.region) ?? .us
     } catch {
       services.diagnosticsLogStore.record(source: .credential, severity: .error, title: "Credentials unavailable", message: error.localizedDescription)
     }
@@ -276,11 +267,20 @@ struct TandemCredentialForm: View {
     }
   }
 
-  private func validateAndSave(_ credentials: TandemCredentials) async {
+  private func validateAndSave(_ entered: TandemCredentials, detectingRegion: Bool = false) async {
     guard !Task.isCancelled else { return }
     let revision = services.credentialStore.revision
     do {
-      try await services.dataSource.validate(credentials, timeZone: .current)
+      // New or edited sign-ins find their region; a saved account reconnects
+      // to the region it was found in until it is removed.
+      let credentials: TandemCredentials
+      if detectingRegion {
+        credentials = try await services.dataSource.connect(
+          entered, regions: TandemRegion.detectionOrder(deviceRegion: Locale.current.region?.identifier), timeZone: .current)
+      } else {
+        try await services.dataSource.validate(entered, timeZone: .current)
+        credentials = entered
+      }
       try Task.checkCancellation()
       guard revision == services.credentialStore.revision else { return }
       try services.credentialStore.saveValidated(credentials)
@@ -306,7 +306,6 @@ struct TandemCredentialForm: View {
       password = ""
       baselineUsername = ""
       baselineRegion = .us
-      region = .us
       alert = nil
     } catch {
       services.diagnosticsLogStore.record(error: error, source: .credential, title: "Credentials removal failed")

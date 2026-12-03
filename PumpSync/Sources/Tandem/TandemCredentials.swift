@@ -28,4 +28,17 @@ enum TandemRegion: String, CaseIterable, Identifiable {
       return "Europe"
     }
   }
+
+  /// Order in which account setup tries Tandem's regional services. The
+  /// device's region only picks which service is tried first; any account
+  /// can still be found in the other.
+  static func detectionOrder(deviceRegion: String?) -> [TandemRegion] {
+    guard let code = deviceRegion?.uppercased(), europeanRegionCodes.contains(code) else { return [.us, .eu] }
+    return [.eu, .us]
+  }
+
+  private static let europeanRegionCodes: Set<String> = [
+    "AT", "BE", "BG", "CH", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GB", "GR", "HR", "HU", "IE", "IS",
+    "IT", "LI", "LT", "LU", "LV", "MT", "NL", "NO", "PL", "PT", "RO", "SE", "SI", "SK"
+  ]
 }

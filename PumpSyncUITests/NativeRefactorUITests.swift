@@ -115,7 +115,7 @@ final class NativeRefactorUITests: XCTestCase {
         capture("native-typography-tandem-edit", app: app)
         edit.tap()
         XCTAssertTrue(app.secureTextFields["Tandem password"].waitForExistence(timeout: 5))
-        assertReadableText("PumpSync connects directly to Tandem and saves your sign-in on this device.",
+        assertReadableText("PumpSync finds your Tandem Source region, connects directly to Tandem and saves your sign-in on this device.",
             app: app, bodyLineHeight: bodyLineHeight, evidenceName: "native-typography-tandem-instructions")
         back(app)
 

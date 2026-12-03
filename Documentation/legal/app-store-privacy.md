@@ -22,7 +22,7 @@ From [App Privacy Details](https://developer.apple.com/app-store/app-privacy-det
 
 | Data | Where it goes | Retention | Source |
 | --- | --- | --- | --- |
-| Tandem username and password | Device-only Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`). Sent over HTTPS only to the selected Tandem region. | Until the user removes the account or deletes the app. | `Storage/SecureKeychainStore.swift`, `Tandem/TandemCredentialStore.swift` |
+| Tandem username and password | Device-only Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`). Sent over HTTPS only to Tandem. Account setup tries the US and EU services until one accepts the sign-in; later syncs use only that region. | Until the user removes the account or deletes the app. | `Storage/SecureKeychainStore.swift`, `Tandem/TandemCredentialStore.swift` |
 | Tandem access token and pumper ID | Memory only, for one sign-in and report session. Redirects are never followed with credentials or tokens. | Released when the attempt ends. | `Tandem/DirectTandemDataSource.swift` |
 | Raw pump events and converted samples | Downloaded from Tandem into memory. Permitted samples are written to HealthKit. Source inspection shows records without writing or saving them. | Not persisted by PumpSync. Apple Health keeps written samples. | `Sync/SyncCoordinator.swift`, `Health/HealthKitService.swift` |
 | Import ledger | `UserDefaults`, as HMAC-SHA256 hashes of Tandem record IDs plus import times. The HMAC key is a device-only Keychain item. | On device until deletion. | `Storage/ImportedSampleLedger.swift` |
