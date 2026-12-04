@@ -58,6 +58,14 @@ final class SyncViewTests: XCTestCase {
                    "Insulin Delivery is turned off for PumpSync in Apple Health. Carbohydrate records were saved.")
   }
 
+  func testPartialSaveAfterAccessIsRestoredAsksForASyncInstead() throws {
+    let partial = SyncCompletion(received: 5, saved: 3, permissionSkipped: 2, completedAt: now)
+    let card = try XCTUnwrap(status(.succeeded(partial), lastSuccess: now, health: .allowed))
+    XCTAssertEqual(card.title, "2 records weren’t saved")
+    XCTAssertEqual(card.notice, "Apple Health access is on now. Tap Sync now to save these records.")
+    XCTAssertNil(card.action, "Access is already allowed, so the card doesn't send people back to it")
+  }
+
   func testUpToDateNamesTheResultAndAnyImportGap() throws {
     let gap = SyncCompletion(received: 4, saved: 4, gapBefore: now.addingTimeInterval(-15 * 86400), completedAt: now)
     let card = try XCTUnwrap(status(.succeeded(gap), lastSuccess: now))

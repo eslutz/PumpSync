@@ -136,8 +136,14 @@ struct SyncHomeStatus: Equatable {
       let title = result.permissionSkipped == 1
         ? String(localized: "1 record wasn’t saved")
         : String(localized: "\(result.permissionSkipped, format: .number) records weren’t saved")
-      let notice = [health.skippedExplanation(saved: result.saved), result.gapNotice].compactMap { $0 }.joined(separator: " ")
-      return Self(title: title, lines: [], notice: notice, tone: .warning, action: .reviewHealth)
+      // Access can be turned back on before the next sync runs. Skipped records stay behind the
+      // sync watermark, so the next sync saves them; don't ask for access that is already allowed.
+      let explanation = health.isFullyAllowed
+        ? String(localized: "Apple Health access is on now. Tap Sync now to save these records.")
+        : health.skippedExplanation(saved: result.saved)
+      let notice = [explanation, result.gapNotice].compactMap { $0 }.joined(separator: " ")
+      return Self(title: title, lines: [], notice: notice, tone: .warning,
+                  action: health.isFullyAllowed ? nil : .reviewHealth)
     case .idle, .succeeded:
       guard let lastSuccess else { return nil }
       if now.timeIntervalSince(lastSuccess) >= staleInterval {
