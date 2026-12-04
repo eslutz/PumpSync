@@ -280,6 +280,7 @@ struct SyncView: View {
 private struct SetupWelcomeScreen: View {
   let maximumWidth: CGFloat
   let getStarted: () -> Void
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 72
 
   var body: some View {
@@ -318,17 +319,25 @@ private struct SetupWelcomeScreen: View {
         }
         .setupBareRow()
       }
+      // At accessibility sizes the note scrolls with the content so the pinned area stays small.
+      if dynamicTypeSize.isAccessibilitySize {
+        Section { privacyNote.setupBareRow() }
+      }
     }
     .listSectionSpacing(.compact)
     .setupActions(maximumWidth: maximumWidth) {
-      Label("Your Tandem sign-in stays on this iPhone and is sent only to Tandem.", systemImage: "lock")
-        .font(.footnote)
-        .foregroundStyle(Color.secondaryText)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
+      if !dynamicTypeSize.isAccessibilitySize { privacyNote }
       SetupPrimaryButton(title: String(localized: "Get started"), action: getStarted)
         .accessibilityIdentifier("GetStartedButton")
     }
+  }
+
+  private var privacyNote: some View {
+    Label("Your Tandem sign-in stays on this iPhone and is sent only to Tandem.", systemImage: "lock")
+      .font(.footnote)
+      .foregroundStyle(Color.secondaryText)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .fixedSize(horizontal: false, vertical: true)
   }
 
   private func bareHeader(_ title: LocalizedStringKey) -> some View {
