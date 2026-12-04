@@ -64,8 +64,8 @@ struct SyncFeedbackSequenceFixture: ViewModifier {
       return .running(SyncProgress(phase: .updatingHealth, trigger: .manual, startedAt: startedAt))
     case 5, 7:
       return .failed(SyncFailure(
-        message: "Sync could not be completed. Check your connection and try again. Your previously saved samples remain available in Apple Health.",
-        recovery: .retry))
+        message: "PumpSync could not reach Tandem. Check your connection and try again.",
+        recovery: .retry, kind: .network))
     case 8:
       return .succeeded(SyncCompletion(received: 48, saved: 4, gapBefore: startedAt.addingTimeInterval(-14 * 86400), completedAt: startedAt))
     default:

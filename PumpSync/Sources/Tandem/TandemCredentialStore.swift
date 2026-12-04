@@ -29,6 +29,8 @@ final class TandemCredentialStore {
   private(set) var needsDirectReconnect = false
   private(set) var validatedAt: Date?
   private(set) var redactedUsername: String?
+  /// The Tandem Source region found at sign-in.
+  private(set) var region: TandemRegion?
 
   init(keychain: any TandemCredentialPersistence) {
     self.keychain = keychain
@@ -53,6 +55,7 @@ final class TandemCredentialStore {
       hasValidatedCredentials = false
       validatedAt = nil
       redactedUsername = nil
+      region = nil
       observe(nil)
       return nil
     }
@@ -62,6 +65,7 @@ final class TandemCredentialStore {
     needsDirectReconnect = stored.directConnection != true
     hasStoredCredentials = true
     redactedUsername = credentials.redactedUsername
+    region = TandemRegion(rawValue: credentials.region)
     if stored.accountId != nil || stored.status != nil {
       guard let record = stored.validationRecord else { throw KeychainStoreError.invalidData }
       applyValidation(record)
@@ -143,6 +147,7 @@ final class TandemCredentialStore {
       hasValidatedCredentials = false
       validatedAt = nil
       redactedUsername = nil
+      region = nil
       observe(nil)
     }
   }
@@ -248,6 +253,7 @@ extension TandemCredentialStore {
     hasValidatedCredentials = true
     self.validatedAt = validatedAt
     self.redactedUsername = redactedUsername
+    region = .us
   }
 }
 #endif

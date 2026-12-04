@@ -47,7 +47,7 @@ struct DataHandlingView: View {
       }
     }
     .textCase(nil)
-    .navigationTitle("Data handling")
+    .navigationTitle("Data and privacy")
     .navigationBarTitleDisplayMode(.inline)
   }
 }

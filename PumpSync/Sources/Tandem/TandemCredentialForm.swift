@@ -4,6 +4,7 @@ struct TandemCredentialForm: View {
   @Environment(AppServices.self) private var services
   @Environment(\.editingScreenDepartureID) private var editingScreenDepartureID
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.dismiss) private var dismiss
   @State private var validation = CredentialValidationLifetime()
 
   @State private var username = ""
@@ -24,31 +25,15 @@ struct TandemCredentialForm: View {
     .scrollDismissesKeyboard(.interactively)
     .privacySensitive()
     .redacted(reason: scenePhase == .active ? [] : .privacy)
-    .navigationTitle("Tandem")
+    .navigationTitle("Tandem account")
     .navigationBarTitleDisplayMode(.inline)
+    // While a saved sign-in is edited, Cancel is the only way out; Back would duplicate it.
+    .navigationBarBackButtonHidden(isEditing)
     .toolbar {
-      if showsSavedAccount {
-        ToolbarItem(placement: .topBarTrailing) {
-          Menu {
-            Button {
-              isEditing = true
-            } label: {
-              Label("Edit account…", systemImage: "pencil")
-            }
-            .disabled(accountActionsDisabled)
-            .accessibilityIdentifier("EditSavedTandemAccount")
-            Button(role: .destructive) {
-              isConfirmingRemoval = true
-            } label: {
-              Label("Remove account", systemImage: "trash")
-            }
-            .disabled(accountActionsDisabled)
-          } label: {
-            Label("Account actions", systemImage: "ellipsis")
-              .labelStyle(.iconOnly)
-          }
-          .menuOrder(.fixed)
-          .accessibilityIdentifier("TandemAccountActions")
+      if isEditing {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Cancel") { discardDraft() }
+            .disabled(isValidating)
         }
       }
     }
@@ -69,7 +54,7 @@ struct TandemCredentialForm: View {
       Button("Remove account", role: .destructive, action: delete)
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("Removes the Tandem sign-in from this device and stops pump sync until you save an account again. The next account will start with a new sync history. You can manage previous imports in Apple Health.")
+      Text("Removes the sign-in from this iPhone and stops syncing. Records already in Apple Health stay there.")
     }
     .alert(
       alert?.title ?? "",
@@ -96,55 +81,90 @@ struct TandemCredentialForm: View {
   @ViewBuilder
   private var accountScreen: some View {
     if showsSavedAccount {
-      ScrollView {
-        VStack(alignment: .leading, spacing: 20) {
-          if services.credentialStore.needsDirectReconnect {
-            VStack(alignment: .leading, spacing: 8) {
-              Button {
-                validation.start { await reconnectSavedAccount() }
-              } label: {
-                if isValidating { ProgressView("Connecting to Tandem…") }
-                else { Label("Reconnect to Tandem", systemImage: "key.fill") }
-              }
-              .disabled(isValidating || services.syncCoordinator.hasActiveSyncExecution)
-
-              Text("Use the sign-in saved on this device to connect directly to Tandem.")
+      Form {
+        if services.credentialStore.needsDirectReconnect {
+          Section {
+            Button {
+              validation.start { await reconnectSavedAccount() }
+            } label: {
+              if isValidating { ProgressView("Connecting to Tandem…") }
+              else { Text("Reconnect to Tandem") }
             }
+            .disabled(accountActionsDisabled)
+          } footer: {
+            Text("Use the sign-in saved on this iPhone to connect directly to Tandem.")
+              .foregroundStyle(Color.secondaryText)
           }
-          SavedTandemAccountSummary(username: baselineUsername, region: baselineRegion)
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
+        SavedTandemAccountSummary(
+          username: baselineUsername, region: baselineRegion,
+          isConnected: services.credentialStore.hasValidatedCredentials,
+          checkedAt: services.credentialStore.validatedAt)
+        Section {
+          Button("Change sign-in") { isEditing = true }
+            .disabled(accountActionsDisabled)
+            .accessibilityIdentifier("EditSavedTandemAccount")
+        }
+        Section {
+          Button("Remove account", role: .destructive) { isConfirmingRemoval = true }
+            .foregroundStyle(Color.statusNegative)
+            .disabled(accountActionsDisabled)
+            .accessibilityIdentifier("RemoveTandemAccount")
+        }
+        Section {
+          // A plain row styled like a footer: a native section footer here did not grow with Dynamic Type.
+          Text("Removes the sign-in from this iPhone and stops syncing. Records already in Apple Health stay there.")
+            .font(.footnote)
+            .foregroundStyle(Color.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+        }
+        .listSectionSpacing(.compact)
       }
     } else {
       Form {
         Section {
-          TextField("Username", text: $username)
-            .textContentType(.username)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .accessibilityLabel("Tandem username")
-            .accessibilityHint("Enter the username for your pump account")
-            .focused($focusedField, equals: .username)
-            .submitLabel(.next)
-            .onSubmit { focusedField = .password }
+          VStack(alignment: .leading, spacing: 2) {
+            Text("Username")
+              .font(.footnote)
+              .foregroundStyle(Color.secondaryText)
+              .accessibilityHidden(true)
+            TextField("Username", text: $username, prompt: Text("Tandem Source username"))
+              .textContentType(.username)
+              .textInputAutocapitalization(.never)
+              .autocorrectionDisabled()
+              .accessibilityLabel("Tandem username")
+              .accessibilityHint("Enter the username for your pump account")
+              .focused($focusedField, equals: .username)
+              .submitLabel(.next)
+              .onSubmit { focusedField = .password }
+          }
+          .padding(.vertical, 2)
 
           HStack {
-            Group {
-              if isShowingPassword {
-                TextField("Password", text: $password)
-              } else {
-                SecureField("Password", text: $password)
+            VStack(alignment: .leading, spacing: 2) {
+              Text("Password")
+                .font(.footnote)
+                .foregroundStyle(Color.secondaryText)
+                .accessibilityHidden(true)
+              Group {
+                if isShowingPassword {
+                  TextField("Password", text: $password, prompt: Text("Required"))
+                } else {
+                  SecureField("Password", text: $password, prompt: Text("Required"))
+                }
               }
+              .textContentType(.password)
+              .textInputAutocapitalization(.never)
+              .autocorrectionDisabled()
+              .accessibilityLabel("Tandem password")
+              .accessibilityHint("Enter the password for your pump account")
+              .focused($focusedField, equals: .password)
+              .submitLabel(.done)
+              .onSubmit { focusedField = nil }
             }
-            .textContentType(.password)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .accessibilityLabel("Tandem password")
-            .accessibilityHint("Enter the password for your pump account")
-            .focused($focusedField, equals: .password)
-            .submitLabel(.done)
-            .onSubmit { focusedField = nil }
+            .padding(.vertical, 2)
 
             Button(isShowingPassword ? "Hide password" : "Show password",
               systemImage: isShowingPassword ? "eye.slash" : "eye") {
@@ -155,37 +175,41 @@ struct TandemCredentialForm: View {
             .frame(minWidth: 44, minHeight: 44)
             .disabled(password.isEmpty)
           }
-
-          Button {
-            focusedField = nil
-            validation.start { await validateAndSave(currentCredentials, detectingRegion: true) }
-          } label: {
-            if isValidating {
-              HStack {
-                ProgressView()
-                Text(primaryActionTitle)
-                  .fixedSize(horizontal: false, vertical: true)
-              }
-            } else {
-              Label {
-                Text(primaryActionTitle)
-                  .fixedSize(horizontal: false, vertical: true)
-              } icon: {
-                Image(systemName: "key.fill")
-              }
-            }
-          }
-          .disabled(!canUsePrimaryAction)
-          .accessibilityHint(primaryActionHint)
         } header: {
           Text("Tandem Source")
-            .foregroundStyle(Color.primary)
+            .foregroundStyle(Color.secondaryText)
         } footer: {
-          Text("PumpSync finds your Tandem Source region, connects directly to Tandem and saves your sign-in on this device.")
+          Text("PumpSync checks this sign-in with Tandem, finds your Tandem Source region, then saves the sign-in in this iPhone’s Keychain. It is never sent anywhere else.")
+            .foregroundStyle(Color.secondaryText)
             .fixedSize(horizontal: false, vertical: true)
         }
-        .headerProminence(.increased)
         .disabled(isValidating)
+      }
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        Button {
+          focusedField = nil
+          validation.start { await validateAndSave(currentCredentials, detectingRegion: true) }
+        } label: {
+          HStack(spacing: 8) {
+            if isValidating { ProgressView().tint(.white) }
+            Text(primaryActionTitle)
+              .fontWeight(.semibold)
+              .multilineTextAlignment(.center)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+          .foregroundStyle(.white)
+          .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.glassProminent)
+        .tint(Color("ProminentActionColor"))
+        .controlSize(.large)
+        .frame(minHeight: 44)
+        .disabled(!canUsePrimaryAction)
+        .accessibilityHint(primaryActionHint)
+        .accessibilityIdentifier("ConnectTandemButton")
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 16)
       }
     }
   }
@@ -215,10 +239,10 @@ struct TandemCredentialForm: View {
 
   private var primaryActionTitle: String {
     if isValidating {
-      return "Saving"
+      return "Connecting"
     }
 
-    return isEditing ? "Save changes" : "Connect account"
+    return isEditing ? "Save changes" : "Connect"
   }
 
   private var primaryActionHint: String {
@@ -270,6 +294,7 @@ struct TandemCredentialForm: View {
   private func validateAndSave(_ entered: TandemCredentials, detectingRegion: Bool = false) async {
     guard !Task.isCancelled else { return }
     let revision = services.credentialStore.revision
+    let isFirstConnection = !services.credentialStore.hasStoredCredentials
     do {
       // New or edited sign-ins find their region; a saved account reconnects
       // to the region it was found in until it is removed.
@@ -291,6 +316,8 @@ struct TandemCredentialForm: View {
       isShowingPassword = false
       alert = nil
       services.diagnosticsLogStore.record(source: .credential, title: "Tandem account validated")
+      // Setup continues on the screen that opened this one.
+      if isFirstConnection { dismiss() }
     } catch {
       guard !Task.isCancelled, revision == services.credentialStore.revision else { return }
       let message = (error as? DirectTandemError)?.localizedDescription ?? "The sign-in could not be saved on this device. Try again."
@@ -320,37 +347,37 @@ struct TandemCredentialForm: View {
 private struct SavedTandemAccountSummary: View {
   let username: String
   let region: TandemRegion
+  var isConnected = true
+  var checkedAt: Date?
 
   var body: some View {
-    Text("Saved account")
-      .font(.headline)
-      .accessibilityAddTraits(.isHeader)
-    VStack(alignment: .leading, spacing: 12) {
-      LabeledContent {
+    Section {
+      LabeledContent("Username") {
         Text(username)
-          .foregroundStyle(Color.primary)
-          .fixedSize(horizontal: false, vertical: true)
-      } label: {
-        Text("Username")
+          .foregroundStyle(.primary)
           .fixedSize(horizontal: false, vertical: true)
       }
-      .font(.body)
       .accessibilityElement(children: .combine)
       .accessibilityLabel("Tandem username")
       .accessibilityValue(username)
-      Divider()
-      LabeledContent {
+      LabeledContent("Region") {
         Text(region.title)
-          .foregroundStyle(Color.primary)
-          .fixedSize(horizontal: false, vertical: true)
-      } label: {
-        Text("Region")
+          .foregroundStyle(.primary)
           .fixedSize(horizontal: false, vertical: true)
       }
-      .font(.body)
+      LabeledContent {
+        Text(isConnected ? "Connected" : "Needs reconnecting")
+          .foregroundStyle(Color.secondaryText)
+      } label: {
+        Text("Status")
+        if let checkedAt {
+          Text("Checked \(SyncHomeStatus.relativeDateTime(checkedAt))")
+            .foregroundStyle(Color.secondaryText)
+        }
+      }
+      .accessibilityElement(children: .combine)
+      .accessibilityIdentifier("TandemConnectionStatus")
     }
-    .padding()
-    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
   }
 }
 
@@ -363,13 +390,10 @@ private struct CredentialAlert: Identifiable {
 #if DEBUG
 #Preview("Saved Tandem account") {
   NavigationStack {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 20) {
-        SavedTandemAccountSummary(username: "demo@example.com", region: .us)
-      }
-      .padding()
+    Form {
+      SavedTandemAccountSummary(username: "demo@example.com", region: .us, checkedAt: .now)
     }
-    .navigationTitle("Tandem")
+    .navigationTitle("Tandem account")
   }
 }
 #endif

@@ -7,7 +7,6 @@ struct AppView: View {
   @State private var selectedTab: AppTab = .sync
   @State private var syncPath: [SyncDestination] = []
   @State private var editingScreenDepartureID = UUID()
-  @State private var syncMessage: SyncMessage?
 
   #if DEBUG
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -19,6 +18,11 @@ struct AppView: View {
       && ProcessInfo.processInfo.arguments.contains("--pumpsync-audit-without-system-tabs") ? .hidden : .automatic
   }
   #endif
+
+  /// The Sync tab's badge stands in for a banner when sync needs a fix the person must make.
+  private var needsAttention: Bool {
+    SyncMessage(for: services.syncCoordinator.dashboardState) != nil
+  }
 
   var body: some View {
     // A single TabView hierarchy adapts between a tab bar (iPhone/compact) and
@@ -45,36 +49,29 @@ struct AppView: View {
                 #if DEBUG
                 .toolbarVisibility(settingsAuditTabVisibility, for: .tabBar)
                 #endif
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                  if let syncMessage {
-                    SyncMessageBanner(message: syncMessage, review: {
-                      syncPath.removeAll()
-                      selectedTab = .sync
-                    }, dismiss: { self.syncMessage = nil })
-                  }
-                }
               }
             }
             .contentMargins(.horizontal, margin > 20 ? margin : nil, for: .scrollContent)
           }
         }
+        .badge(tab == .sync && needsAttention ? Text("!") : nil)
       }
     }
     .environment(\.editingScreenDepartureID, editingScreenDepartureID)
     .tabViewStyle(.sidebarAdaptable)
     .onChange(of: selectedTab) { _, tab in
       editingScreenDepartureID = UUID()
-      if tab == .sync { syncMessage = nil }
     }
     #if DEBUG
     .modifier(SyncFeedbackSequenceFixture())
     #endif
     .onChange(of: services.syncCoordinator.operationState) { oldState, state in
-      syncMessage = selectedTab == .settings ? SyncMessage(for: state) : nil
       let announcement: String?
       switch state {
       case .succeeded, .failed:
-        announcement = SyncStatusPresentation.make(for: state, now: .now)?.announcement
+        announcement = SyncHomeStatus.make(
+          state: state, lastSuccess: services.syncCoordinator.dashboardHistory?.lastSuccess,
+          health: HealthAccessSummary(services.healthKitService.writePermissions), now: .now)?.announcement
       case .running(let progress):
         if case .running = oldState { announcement = nil }
         else { announcement = progress.trigger == .background ? nil : String(localized: "Sync started.") }

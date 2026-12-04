@@ -44,12 +44,14 @@ final class HealthAccessTests: XCTestCase {
     )
 
     XCTAssertEqual(permissions.map(\.title), ["Insulin delivery", "Carbohydrates"])
-    XCTAssertEqual(permissions.map(\.statusDescription), ["Allowed", "Not allowed"])
+    XCTAssertEqual(permissions.map(\.statusDescription), ["Allowed", "Off"])
   }
 
   func testHealthAccessInstructionsAreReadableSteps() {
-    XCTAssertEqual(HealthAccessCopy.healthAppInstructionSteps.map(\.title), [
-      "Open your Health profile", "Find PumpSync", "Choose what PumpSync can write"
+    XCTAssertEqual(HealthAccessCopy.healthAppInstructionSteps, [
+      "Open the Health app and tap your picture.",
+      "Tap Apps under Privacy, then PumpSync.",
+      "Turn each permission on or off."
     ])
   }
 

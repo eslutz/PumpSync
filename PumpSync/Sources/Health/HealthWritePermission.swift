@@ -27,7 +27,7 @@ enum HealthWriteAccessStatus: Equatable {
     case .notDetermined:
       return "Not set"
     case .sharingDenied:
-      return "Not allowed"
+      return "Off"
     case .sharingAuthorized:
       return "Allowed"
     case .unavailable:
@@ -54,17 +54,21 @@ struct HealthWritePermission: Identifiable, Equatable {
 }
 
 enum HealthAccessCopy {
-  struct Step {
-    let title: String
-    let detail: String
-  }
-
   static let healthAppInstructionSteps = [
-    Step(title: String(localized: "Open your Health profile"),
-         detail: String(localized: "In Health, tap your profile picture or initials on iPhone, or tap Profile on iPad.")),
-    Step(title: String(localized: "Find PumpSync"),
-         detail: String(localized: "Under Privacy, tap Apps, then PumpSync.")),
-    Step(title: String(localized: "Choose what PumpSync can write"),
-         detail: String(localized: "Turn Insulin Delivery and Carbohydrates on or off."))
+    String(localized: "Open the Health app and tap your picture."),
+    String(localized: "Tap Apps under Privacy, then PumpSync."),
+    String(localized: "Turn each permission on or off.")
   ]
+
+  /// Says what Off means for each type that is off.
+  static func footer(for permissions: [HealthWritePermission]) -> String {
+    let off = permissions.filter { $0.status == .sharingDenied }.map(\.kind)
+    let skipped: String? = switch off {
+    case [.dietaryCarbohydrates]: String(localized: "Carbohydrate records are skipped while this is off.")
+    case [.insulinDelivery]: String(localized: "Insulin records are skipped while this is off.")
+    case []: nil
+    default: String(localized: "Records are skipped while these are off.")
+    }
+    return [skipped, String(localized: "PumpSync never reads Health data.")].compactMap { $0 }.joined(separator: " ")
+  }
 }
