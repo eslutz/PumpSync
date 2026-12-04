@@ -54,8 +54,10 @@ struct SyncStatusCard: View {
         }
         .accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 3) {
+          // The card keeps the standard background; only the icon and title carry status.
           Text(status.title)
             .font(.title3.weight(.semibold))
+            .foregroundStyle(status.tone.color)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("SyncProgressTitle")
           ForEach(Array(status.lines.enumerated()), id: \.offset) { index, line in

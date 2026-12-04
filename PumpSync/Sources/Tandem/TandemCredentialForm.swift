@@ -27,6 +27,8 @@ struct TandemCredentialForm: View {
     .redacted(reason: scenePhase == .active ? [] : .privacy)
     .navigationTitle("Tandem account")
     .navigationBarTitleDisplayMode(.inline)
+    // While a saved sign-in is edited, Cancel is the only way out; Back would duplicate it.
+    .navigationBarBackButtonHidden(isEditing)
     .toolbar {
       if isEditing {
         ToolbarItem(placement: .cancellationAction) {

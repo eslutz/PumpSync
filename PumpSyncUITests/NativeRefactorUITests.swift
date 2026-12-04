@@ -113,6 +113,11 @@ final class NativeRefactorUITests: XCTestCase {
         XCTAssertTrue(app.secureTextFields["Tandem password"].waitForExistence(timeout: 5))
         assertReadableText("PumpSync checks this sign-in with Tandem, finds your Tandem Source region, then saves the sign-in in this iPhone’s Keychain. It is never sent anywhere else.",
             app: app, bodyLineHeight: bodyLineHeight, evidenceName: "native-typography-tandem-instructions")
+        // Editing hides Back: Cancel returns to the account summary first.
+        let cancel = app.navigationBars.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 3))
+        cancel.tap()
+        XCTAssertTrue(app.navigationBars.buttons.matching(identifier: "BackButton").firstMatch.waitForExistence(timeout: 5))
         back(app)
 
         open("AppleHealthLink", app: app)

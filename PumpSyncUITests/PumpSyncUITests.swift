@@ -151,6 +151,7 @@ final class PumpSyncUITests: XCTestCase {
     tapNavigationLink("Tandem account", in: app)
     tapEditTandemAccount(in: app)
     XCTAssertFalse(app.buttons["TandemRegionPicker"].exists, "The region is detected at sign-in")
+    cancelTandemEditing(in: app)
     tapBack(in: app)
     tapNavigationLink("Insulin concentration", in: app)
     try enableVoiceOver()
@@ -867,7 +868,7 @@ final class PumpSyncUITests: XCTestCase {
     }
   }
 
-  func testSavedAccountEditingBackPreservesSavedSummary() {
+  func testSavedAccountEditingCancelPreservesSavedSummary() {
     let app = launchScreenshotFixture()
     navigate(to: "Settings", in: app)
     tapNavigationLink("Tandem account", in: app)
@@ -879,13 +880,14 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertEqual(password.value as? String, "Required")
     password.tap()
     password.typeText("unsaved-password\n")
-    tapBack(in: app)
-    XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.navigationBars["Tandem account"].waitForNonExistence(timeout: 5))
-    reopenTandemAfterDiscardingPassword(using: app.buttons["TandemAccountLink"], in: app)
+    XCTAssertFalse(app.navigationBars.descendants(matching: .any).matching(identifier: "BackButton").firstMatch.exists,
+                   "Cancel is the only way out of editing")
+    cancelTandemEditing(in: app)
     XCTAssertTrue(app.staticTexts["Username"].waitForExistence(timeout: 3))
     XCTAssertFalse(password.exists)
     XCTAssertTrue(app.buttons["EditSavedTandemAccount"].exists)
+    tapEditTandemAccount(in: app)
+    assertEmptyField(password)
   }
 
   func testFailureArrivingInSettingsBadgesTheSyncTab() {
@@ -991,10 +993,7 @@ final class PumpSyncUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Sync"].waitForExistence(timeout: 5))
         reopenTandemAfterDiscardingPassword(using: app.buttons["Settings"].firstMatch, in: app)
       } else {
-        tapBack(in: app)
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.navigationBars["Tandem account"].waitForNonExistence(timeout: 5))
-        reopenTandemAfterDiscardingPassword(using: app.buttons["TandemAccountLink"], in: app)
+        cancelTandemEditing(in: app)
       }
       XCTAssertTrue(app.staticTexts["Username"].waitForExistence(timeout: 5))
       XCTAssertFalse(password.exists)
@@ -1127,6 +1126,7 @@ final class PumpSyncUITests: XCTestCase {
     tapEditTandemAccount(in: app)
     reveal(app.buttons["Save changes"])
     XCTAssertFalse(app.buttons["Save changes"].isEnabled)
+    cancelTandemEditing(in: app)
     tapBack(in: app)
     tapNavigationLink("Insulin concentration", in: app)
     reveal(app.buttons["How insulin conversion works"])
@@ -1392,6 +1392,7 @@ final class PumpSyncUITests: XCTestCase {
     tapEditTandemAccount(in: app)
     XCTAssertTrue(app.secureTextFields["Tandem password"].waitForExistence(timeout: 5))
     attachScreenshot(named: "remediation-tandem-edit-light", from: app)
+    cancelTandemEditing(in: app)
     tapBack(in: app)
     tapNavigationLink("Insulin concentration", in: app)
     for title in ["U-100", "U-200", "U-500"] {
@@ -1610,10 +1611,28 @@ final class PumpSyncUITests: XCTestCase {
     else { app.navigationBars.firstMatch.staticTexts.firstMatch.tap() }
   }
 
+  /// Editing a saved sign-in hides Back; Cancel discards the draft and returns to the summary.
+  private func cancelTandemEditing(in app: XCUIApplication) {
+    // AutoFill can offer to save the typed password before Cancel is reachable.
+    _ = dismissSyntheticPasswordPrompt(in: app)
+    let cancel = app.navigationBars.buttons["Cancel"].firstMatch
+    XCTAssertTrue(cancel.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    cancel.tap()
+    _ = dismissSyntheticPasswordPrompt(in: app)
+    XCTAssertTrue(app.buttons["EditSavedTandemAccount"].waitForExistence(timeout: 5))
+  }
+
   private func tapEditTandemAccount(in app: XCUIApplication) {
+    // After a draft is cancelled, AutoFill can present its save sheet over the summary.
     let edit = app.buttons["EditSavedTandemAccount"]
-    XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5))
-    edit.tap()
+    let deadline = Date.now.addingTimeInterval(15)
+    while Date.now < deadline {
+      if dismissSyntheticPasswordPrompt(in: app) { continue }
+      if edit.exists && edit.isHittable { edit.tap(); return }
+      RunLoop.current.run(until: Date.now.addingTimeInterval(0.2))
+    }
+    recordUIState(named: "could-not-edit-tandem", in: app)
+    XCTFail("Change sign-in must be reachable on the Tandem account screen")
   }
 
   private func revealFormControl(_ element: XCUIElement, in app: XCUIApplication,
