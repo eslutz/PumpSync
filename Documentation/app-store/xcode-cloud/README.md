@@ -5,17 +5,21 @@
 | Workflow | Starts on | Runs |
 | --- | --- | --- |
 | GitHub PR Checks | Every PR targeting `main` | Whitespace and formatting, SwiftLint, Semgrep, and static version, script, and SwiftUI boundary checks. Markdown/Design-only PRs run the whitespace check. Version tags verify the marketing version. |
-| PumpSync PR Tests | Code PRs from any branch targeting `main` | One required iOS Test action. The `PumpSync Cloud Smoke` scheme builds the app and runs all unit tests plus the app-launch and connection-recovery UI smoke tests. |
-| PumpSync Internal TestFlight | Manual on `main` | Required Cloud Smoke tests, a clean internal-only `PumpSync Beta` archive, and automatic TestFlight distribution to **Internal Testers**. |
-| PumpSync Release Candidate | Manual on `main` | Required full `PumpSync` simulator suite and a clean `PumpSync` Release archive eligible for App Store Connect. External TestFlight promotion and App Store submission are manual. |
+| [PumpSync PR Tests](https://appstoreconnect.apple.com/teams/1f3fb703-e0b0-42fc-bc0b-d00a3bfdf58e/xcode-cloud/products/2E9036C0-9B68-4B35-9F7C-1867AB66EAC1/workflows/3fdf7a99-a43d-4523-b738-29db6b8df9b6) | Code PRs from any branch targeting `main` | One required iOS Test action. The `PumpSync Cloud Smoke` scheme builds the app and runs all unit tests plus the app-launch and connection-recovery UI smoke tests. |
+| [PumpSync Internal TestFlight](https://appstoreconnect.apple.com/teams/1f3fb703-e0b0-42fc-bc0b-d00a3bfdf58e/xcode-cloud/products/2E9036C0-9B68-4B35-9F7C-1867AB66EAC1/workflows/0549B95A-6802-4DE6-8A2E-0D79DF62DD1A) | Manual on `main` | Required Cloud Smoke tests, a clean internal-only `PumpSync Beta` archive, and automatic TestFlight distribution to **Internal Testers**. |
+| [PumpSync Release Candidate](https://appstoreconnect.apple.com/teams/1f3fb703-e0b0-42fc-bc0b-d00a3bfdf58e/xcode-cloud/products/2E9036C0-9B68-4B35-9F7C-1867AB66EAC1/workflows/62e8529f-3823-4866-ba93-0f7a82d14eac) | Manual on `main` | Required full `PumpSync` simulator suite and a clean `PumpSync` Release archive eligible for App Store Connect. External TestFlight promotion and App Store submission are manual. |
 
-Cloud uses Latest Release Xcode and macOS, with an iPhone SE (3rd generation) on the latest simulator runtime from the selected Xcode. PR builds use caches and cancel superseded runs. Xcode Cloud skips pull requests whose changed files are all Markdown or under `Design/`. Mixed code and Markdown changes run the simulator tests. The old **PumpSync External Beta** workflow is inactive and its history is retained.
+Cloud uses Latest Release Xcode and macOS, with an iPhone SE (3rd generation) on the latest simulator runtime from the selected Xcode. PR builds use caches and cancel superseded runs. Xcode Cloud skips pull requests whose changed files are all Markdown or under `Design/`. Mixed code and Markdown changes run the simulator tests. PumpSync has [three active Xcode Cloud workflows](https://appstoreconnect.apple.com/teams/1f3fb703-e0b0-42fc-bc0b-d00a3bfdf58e/xcode-cloud/products/2E9036C0-9B68-4B35-9F7C-1867AB66EAC1/workflows).
 
-Before starting either distribution workflow, run the [full local preflight](../../../AGENTS.md#build-test-and-development-commands) on the exact release revision, including the iOS 27.0 compact-device accessibility checks. Verify the GitHub PR check and, for code changes, the Cloud PR result. After a distribution run, verify the archive and processed build in App Store Connect. For an internal candidate, verify linkage to **Internal Testers**. For a release candidate, select the processed build when you are ready to promote it or submit it for review.
+Before starting either distribution workflow, run the [full local preflight](../../../AGENTS.md#build-test-and-development-commands) on the exact release revision, including the iOS 27.0 compact-device accessibility checks. Verify the GitHub PR check and, for code changes, the Cloud PR result. After a distribution run, verify the archive and processed build in App Store Connect. For an internal candidate, verify linkage to **Internal Testers**. For a release candidate, select the processed build in App Store Connect when you are ready to add it to external TestFlight or submit it for App Review. The workflow has no distribution post-action.
 
 ## Configuration history
 
-## November 8 Internal Beta repair
+### December 4 Release Candidate consolidation
+
+The original **PumpSync External Beta** workflow became **PumpSync Release Candidate**, retaining its workflow ID and all 11 prior runs. It now runs manually from `main`, uses the full `PumpSync` simulator suite, and archives the production `PumpSync` scheme with App Store Connect eligibility. The earlier Release Candidate workflow (formerly **PumpSync App Store Release**) was removed after confirming it had zero runs. The November and October sections below describe the settings and names at those dates.
+
+### November 8 Internal Beta repair
 
 PumpSync Internal Beta is repaired and saved through App Store Connect's web editor.
 It now selects **Latest Release Xcode** (currently 27.2, `27B52`), with iPhone SE (3rd generation) using **Latest from Selected Xcode** (currently iOS 27.2, runtime identifier `default`).
@@ -33,7 +37,7 @@ Rollback restores the before-record's Xcode relationship, matching test runtime 
 
 The November 7 Internal Beta API-repair limitation below is historical and is resolved by this web-editor repair.
 
-## November 7 design remediation
+### November 7 design remediation
 
 API readback confirmed **Latest Release Xcode**, currently 27.2 (`27B52`), and iPhone SE (3rd generation) / iOS 27.2 on PumpSync Validation, PumpSync External Beta, and PumpSync App Store Release.
 The previous iOS 27.0 destination is unavailable under the current Cloud toolchain; local compact preflight remains on iOS 27.0 with Xcode 27.2.
@@ -54,7 +58,7 @@ Restore the saved Xcode relationship and matching test destinations together if 
 Cloud validation run 52 and Beta tests/archive run 53 were started against frontend commit `8e3ebf17b1fcb16ea940b4a21841d7f128127875`.
 Both runs succeeded: 467/467 tests each on iPhone SE (3rd generation) / iOS 27.2, and the Beta archive succeeded. Build 53 processed as VALID and was added only to Internal Testers; API readback verified group membership and IN_BETA_TESTING. Test counts and distribution readback are retained in the dated JSON evidence here. Physical-device acceptance remains deferred by Eric Slutz.
 
-## November 5 release preparation
+### November 5 release preparation
 
 Two additional manual workflows were created and read back in App Store Connect:
 
@@ -67,7 +71,7 @@ Both inherit Xcode 27.1 (27A9275), the existing single test destination, cached 
 
 The October JSON files below remain historical evidence and do not contain these new workflows. Use the [direct-client beta guide](../direct-beta.md) for current release gates.
 
-## October 22 baseline
+### October 22 baseline
 
 Saved and independently read back on October 22, 2026.
 
@@ -90,12 +94,12 @@ The saved settings were checked through the UI and independently through the App
 No Cloud build was started as part of this configuration change, so runtime savings, successful cache reuse, and post-change TestFlight delivery remain unmeasured.
 The first run of a new workflow may need to populate its cache.
 
-## Evidence and rollback
+### Evidence and rollback
 
 `workflows-2026-10-22.json` records the two saved workflows.
 `workflow-before-2026-10-22.json` preserves the original internal beta settings.
 To roll back, restore the original Recommended iPhones/default-runtime test destination, enable Clean, and restore the original description on Internal Beta.
-Deactivate PumpSync Validation rather than deleting its build history.
+The October rollback plan called for deactivating PumpSync Validation to preserve its build history. That workflow now runs as PumpSync PR Tests.
 
 The App Store Connect API returned HTTP 405 for create/update requests during this change; saves were completed through App Store Connect in Codex Browser.
 Read-only API verification succeeded.
