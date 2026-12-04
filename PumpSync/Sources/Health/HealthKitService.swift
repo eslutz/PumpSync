@@ -410,12 +410,12 @@ enum HealthKitError: LocalizedError {
 
 #if DEBUG
 extension HealthKitService {
-  func applyScreenshotAuthorization(granted: Bool = true, deniedType: HealthWriteSampleKind? = nil) {
+  func applyScreenshotAuthorization(granted: Bool = true, deniedTypes: Set<HealthWriteSampleKind> = []) {
     usesScreenshotFixture = true
     writePermissions = HealthWritePermission.defaultWritePermissions(
       statuses: Dictionary(
         uniqueKeysWithValues: HealthWriteSampleKind.allCases.map { kind in
-          (kind, kind == deniedType ? .sharingDenied : (granted ? .sharingAuthorized : .notDetermined))
+          (kind, deniedTypes.contains(kind) ? .sharingDenied : (granted ? .sharingAuthorized : .notDetermined))
         }
       )
     )

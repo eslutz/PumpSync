@@ -35,6 +35,7 @@ struct RecentSync: Identifiable, Equatable {
   let permissionSkipped: Int?
   var retrievedWindow: DateInterval? = nil
   var duplicateCount: Int? = nil
+  var failureKind: SyncFailureKind? = nil
 
   var duplicates: Int? {
     if let duplicateCount { return duplicateCount }
@@ -50,6 +51,18 @@ struct RecentSync: Identifiable, Equatable {
     let received = String(localized: "\(returned, format: .number) received")
     guard let duplicates, duplicates > 0 else { return received }
     return received + " · " + String(localized: "\(duplicates, format: .number) already in Apple Health")
+  }
+
+  /// Why a run didn't finish, in a few words for its history row.
+  var failureSummary: String? {
+    guard outcome == .failed, let failureKind else { return nil }
+    return switch failureKind {
+    case .network: String(localized: "Couldn’t reach Tandem")
+    case .signIn: String(localized: "Tandem sign-in needs updating")
+    case .healthAccess: String(localized: "Apple Health access is off")
+    case .rateLimited: String(localized: "Tandem is busy")
+    case .other: nil
+    }
   }
 
   /// A completed check that found nothing; consecutive ones fold into one history row.
@@ -92,7 +105,7 @@ struct RecentSync: Identifiable, Equatable {
     guard let saved else { return String(localized: "Saved count unavailable") }
     let skipped = permissionSkipped ?? 0
     if saved > 0 && skipped > 0 {
-      return String(localized: "\(saved, format: .number) records saved, \(skipped, format: .number) skipped")
+      return String(localized: "\(saved, format: .number) saved, \(skipped, format: .number) skipped")
     }
     if saved > 0 {
       let text = AttributedString(localized: "^[\(saved, format: .number) record](inflect: true) saved")
@@ -113,7 +126,7 @@ struct RecentSync: Identifiable, Equatable {
                   trigger: attempt.trigger, outcome: outcome,
                   returned: attempt.returnedCount, saved: attempt.importedCount,
                   permissionSkipped: attempt.permissionSkippedCount, retrievedWindow: attempt.retrievedWindow,
-                  duplicateCount: attempt.duplicateCount)
+                  duplicateCount: attempt.duplicateCount, failureKind: attempt.failureKind)
     }
     if let success = metadata.lastSuccessfulSyncAt,
        !scoped.contains(where: { attempt in

@@ -6,6 +6,9 @@ struct TandemCredentialForm: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dismiss) private var dismiss
   @State private var validation = CredentialValidationLifetime()
+  /// Opened from setup: the first connection shows the setup steps and explains a rejected sign-in in place.
+  var isSetup = false
+  @State private var setupError: SetupError?
 
   @State private var username = ""
   @State private var password = ""
@@ -25,7 +28,7 @@ struct TandemCredentialForm: View {
     .scrollDismissesKeyboard(.interactively)
     .privacySensitive()
     .redacted(reason: scenePhase == .active ? [] : .privacy)
-    .navigationTitle("Tandem account")
+    .navigationTitle(isSetupForm ? "" : String(localized: "Tandem account"))
     .navigationBarTitleDisplayMode(.inline)
     // While a saved sign-in is edited, Cancel is the only way out; Back would duplicate it.
     .navigationBarBackButtonHidden(isEditing)
@@ -50,11 +53,11 @@ struct TandemCredentialForm: View {
         validation.cancel()
       }
     }
-    .confirmationDialog("Remove this account?", isPresented: $isConfirmingRemoval, titleVisibility: .visible) {
+    .confirmationDialog("Remove your Tandem account?", isPresented: $isConfirmingRemoval, titleVisibility: .visible) {
       Button("Remove account", role: .destructive, action: delete)
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("Removes the sign-in from this iPhone and stops syncing. Records already in Apple Health stay there.")
+      Text("PumpSync stops syncing and deletes the saved sign-in from this iPhone. Records already in Apple Health stay there.")
     }
     .alert(
       alert?.title ?? "",
@@ -75,6 +78,8 @@ struct TandemCredentialForm: View {
   }
 
   private var showsSavedAccount: Bool { services.credentialStore.hasStoredCredentials && !isEditing }
+  private var isSetupForm: Bool { isSetup && !services.credentialStore.hasStoredCredentials }
+  private var fieldCaptionColor: Color { setupError == nil ? .secondaryText : .statusNegative }
 
   private var accountActionsDisabled: Bool { isValidating || services.syncCoordinator.hasActiveSyncExecution }
 
@@ -124,11 +129,26 @@ struct TandemCredentialForm: View {
       }
     } else {
       Form {
+        if isSetupForm {
+          Section {
+            VStack(alignment: .leading, spacing: 24) {
+              SetupStepIndicator(current: 1)
+              SetupHeader(systemImage: "person", title: String(localized: "Connect your Tandem account"),
+                          subtitle: String(localized: "Sign in with the account you use for Tandem Source."))
+            }
+            .setupBareRow()
+          }
+          if let setupError {
+            Section {
+              SetupNotice(tone: .failure, title: setupError.title, message: setupError.message)
+            }
+          }
+        }
         Section {
           VStack(alignment: .leading, spacing: 2) {
-            Text("Username")
+            Text(isSetupForm ? "Tandem Source email" : "Username")
               .font(.footnote)
-              .foregroundStyle(Color.secondaryText)
+              .foregroundStyle(fieldCaptionColor)
               .accessibilityHidden(true)
             TextField("Username", text: $username, prompt: Text("Tandem Source username"))
               .textContentType(.username)
@@ -146,7 +166,7 @@ struct TandemCredentialForm: View {
             VStack(alignment: .leading, spacing: 2) {
               Text("Password")
                 .font(.footnote)
-                .foregroundStyle(Color.secondaryText)
+                .foregroundStyle(fieldCaptionColor)
                 .accessibilityHidden(true)
               Group {
                 if isShowingPassword {
@@ -176,12 +196,25 @@ struct TandemCredentialForm: View {
             .disabled(password.isEmpty)
           }
         } header: {
-          Text("Tandem Source")
-            .foregroundStyle(Color.secondaryText)
+          if !isSetupForm {
+            Text("Tandem Source")
+              .foregroundStyle(Color.secondaryText)
+          }
         } footer: {
-          Text("PumpSync checks this sign-in with Tandem, finds your Tandem Source region, then saves the sign-in in this iPhone’s Keychain. It is never sent anywhere else.")
-            .foregroundStyle(Color.secondaryText)
-            .fixedSize(horizontal: false, vertical: true)
+          Group {
+            if isSetupForm, setupError != nil {
+              Text("\(Text("Forgot your password?").foregroundStyle(Color.secondaryText)) \(Text(resetPasswordLink))")
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+            } else if isSetupForm {
+              Text("PumpSync checks this sign-in with Tandem, finds your region, then saves it in this iPhone’s Keychain. It is never sent anywhere else.")
+                .foregroundStyle(Color.secondaryText)
+            } else {
+              Text("PumpSync checks this sign-in with Tandem, finds your Tandem Source region, then saves the sign-in in this iPhone’s Keychain. It is never sent anywhere else.")
+                .foregroundStyle(Color.secondaryText)
+            }
+          }
+          .fixedSize(horizontal: false, vertical: true)
         }
         .disabled(isValidating)
       }
@@ -242,7 +275,16 @@ struct TandemCredentialForm: View {
       return "Connecting"
     }
 
-    return isEditing ? "Save changes" : "Connect"
+    if isEditing { return "Save changes" }
+    return setupError == nil ? "Connect" : "Try again"
+  }
+
+  /// Tandem Source in the person's likely region, before sign-in finds the real one.
+  private var resetPasswordLink: AttributedString {
+    var link = AttributedString(localized: "Reset it in Tandem Source")
+    link.link = (TandemRegion.detectionOrder(deviceRegion: Locale.current.region?.identifier).first ?? .us).sourceURL
+    link.underlineStyle = .single
+    return link
   }
 
   private var primaryActionHint: String {
@@ -258,6 +300,7 @@ struct TandemCredentialForm: View {
     isEditing = false
     alert = nil
     isConfirmingRemoval = false
+    setupError = nil
   }
 
   private func load() {
@@ -315,6 +358,7 @@ struct TandemCredentialForm: View {
       password = ""
       isShowingPassword = false
       alert = nil
+      setupError = nil
       services.diagnosticsLogStore.record(source: .credential, title: "Tandem account validated")
       // Setup continues on the screen that opened this one.
       if isFirstConnection { dismiss() }
@@ -322,7 +366,14 @@ struct TandemCredentialForm: View {
       guard !Task.isCancelled, revision == services.credentialStore.revision else { return }
       let message = (error as? DirectTandemError)?.localizedDescription ?? "The sign-in could not be saved on this device. Try again."
       services.diagnosticsLogStore.record(source: .credential, severity: .warning, title: "Tandem account setup failed")
-      alert = CredentialAlert(title: "Account setup failed", message: message)
+      if isSetupForm {
+        setupError = error as? DirectTandemError == .credentialsRejected
+          ? SetupError(title: String(localized: "Tandem didn’t accept this sign-in"),
+                       message: String(localized: "Check the email and password you use for Tandem Source."))
+          : SetupError(title: String(localized: "Couldn’t connect to Tandem"), message: message)
+      } else {
+        alert = CredentialAlert(title: "Account setup failed", message: message)
+      }
     }
   }
 
@@ -379,6 +430,11 @@ private struct SavedTandemAccountSummary: View {
       .accessibilityIdentifier("TandemConnectionStatus")
     }
   }
+}
+
+private struct SetupError: Equatable {
+  let title: String
+  let message: String
 }
 
 private struct CredentialAlert: Identifiable {

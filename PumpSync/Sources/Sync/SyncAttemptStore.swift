@@ -59,6 +59,8 @@ struct SyncAttempt: Codable, Equatable {
   var permissionSkippedCount: Int? = nil
   var retrievedWindow: DateInterval? = nil
   var duplicateCount: Int? = nil
+  /// The kind of failure shown to people; no error text is kept.
+  var failureKind: SyncFailureKind? = nil
   var importCheckpoint: SyncImportCheckpoint? = nil
   var lastObservedAt: Date? = nil
   var interruptionDetectedAt: Date? = nil
@@ -67,7 +69,7 @@ struct SyncAttempt: Codable, Equatable {
 
 extension SyncAttempt {
   private enum CodingKeys: String, CodingKey {
-    case retrievedWindow, duplicateCount
+    case retrievedWindow, duplicateCount, failureKind
     case operationID, trigger, startedAt, stage, outcome, reason, durationSeconds, backendCorrelationID, requestLinks, droppedRequestLinkCount, historyScopeID, completedAt, returnedCount, importedCount, permissionSkippedCount, importCheckpoint, lastObservedAt, interruptionDetectedAt, protectedDataAvailable
   }
 
@@ -82,6 +84,7 @@ extension SyncAttempt {
     returnedCount = try values.decodeIfPresent(Int.self, forKey: .returnedCount)
     retrievedWindow = try values.decodeIfPresent(DateInterval.self, forKey: .retrievedWindow)
     duplicateCount = try values.decodeIfPresent(Int.self, forKey: .duplicateCount)
+    failureKind = try values.decodeIfPresent(SyncFailureKind.self, forKey: .failureKind)
     importedCount = try values.decodeIfPresent(Int.self, forKey: .importedCount)
     permissionSkippedCount = try values.decodeIfPresent(Int.self, forKey: .permissionSkippedCount)
     operationID = try values.decode(UUID.self, forKey: .operationID)
@@ -171,6 +174,12 @@ final class SyncAttemptStore {
     active?.returnedCount = returned
     active?.importedCount = imported
     active?.permissionSkippedCount = permissionSkipped
+    persist()
+  }
+
+  func recordFailureKind(operationID: UUID, kind: SyncFailureKind) {
+    guard active?.operationID == operationID else { return }
+    active?.failureKind = kind
     persist()
   }
 

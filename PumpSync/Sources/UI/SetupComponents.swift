@@ -1,0 +1,205 @@
+import SwiftUI
+
+/// The three setup steps, shown across the top of each setup screen.
+struct SetupStepIndicator: View {
+  /// The step in progress, from 1 to 3. Nil shows the steps as an overview on the welcome screen.
+  let current: Int?
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @ScaledMetric(relativeTo: .footnote) private var markerSize: CGFloat = 28
+
+  static let titles: [LocalizedStringKey] = ["Connect Tandem", "Allow Apple Health", "Choose history"]
+  private static let spokenTitles = [
+    String(localized: "Connect Tandem"), String(localized: "Allow Apple Health"), String(localized: "Choose history")
+  ]
+
+  var body: some View {
+    Group {
+      if dynamicTypeSize.isAccessibilitySize {
+        VStack(alignment: .leading, spacing: 10) {
+          ForEach(1...3, id: \.self) { step in
+            HStack(spacing: 12) {
+              marker(step)
+              title(step)
+            }
+          }
+        }
+      } else {
+        HStack(alignment: .top, spacing: 0) {
+          ForEach(1...3, id: \.self) { step in
+            VStack(spacing: 6) {
+              HStack(spacing: 0) {
+                connector(complete: step <= (current ?? 0)).opacity(step == 1 ? 0 : 1)
+                marker(step)
+                connector(complete: step < (current ?? 0)).opacity(step == 3 ? 0 : 1)
+              }
+              title(step)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 2)
+            }
+            .frame(maxWidth: .infinity)
+          }
+        }
+      }
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(accessibilityLabel)
+    .accessibilityIdentifier("SetupProgress")
+  }
+
+  private var accessibilityLabel: Text {
+    guard let current else { return Text(Self.spokenTitles.joined(separator: ", ")) }
+    return Text("Step \(current) of 3, \(Self.spokenTitles[current - 1])")
+  }
+
+  private func state(_ step: Int) -> SetupStepState {
+    guard let current else { return .overview }
+    if step < current { return .done }
+    return step == current ? .current : .upcoming
+  }
+
+  private func title(_ step: Int) -> some View {
+    let state = state(step)
+    return Text(Self.titles[step - 1])
+      .font(.footnote.weight(state == .current ? .semibold : .regular))
+      .foregroundStyle(state == .current || state == .overview ? Color.primary : Color.secondaryText)
+      .fixedSize(horizontal: false, vertical: true)
+  }
+
+  private func connector(complete: Bool) -> some View {
+    Rectangle()
+      .fill(current == nil ? Color.accentColor.opacity(0.35) : complete ? Color.statusPositive : Color.secondaryText.opacity(0.6))
+      .frame(height: 2)
+      .frame(maxWidth: .infinity)
+  }
+
+  @ViewBuilder
+  private func marker(_ step: Int) -> some View {
+    let state = state(step)
+    ZStack {
+      switch state {
+      case .done:
+        Circle().fill(Color.statusPositive)
+        Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white)
+      case .current:
+        Circle().fill(Color("ProminentActionColor"))
+        Text(step.formatted()).font(.subheadline.weight(.bold)).foregroundStyle(.white)
+      case .upcoming:
+        Circle().strokeBorder(Color.secondaryText, lineWidth: 2)
+        Text(step.formatted()).font(.subheadline.weight(.bold)).foregroundStyle(Color.secondaryText)
+      case .overview:
+        Circle().fill(Color.accentColor.opacity(0.14))
+        Text(step.formatted()).font(.subheadline.weight(.bold)).foregroundStyle(.tint)
+      }
+    }
+    .frame(width: markerSize, height: markerSize)
+  }
+}
+
+private enum SetupStepState { case done, current, upcoming, overview }
+
+/// The icon, title and explanation at the top of a setup screen.
+struct SetupHeader: View {
+  let systemImage: String
+  let title: String
+  let subtitle: String
+  @ScaledMetric(relativeTo: .largeTitle) private var tileSize: CGFloat = 56
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Image(systemName: systemImage)
+        .font(.title)
+        .foregroundStyle(.tint)
+        .frame(width: tileSize, height: tileSize)
+        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: tileSize / 4, style: .continuous))
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 8) {
+        Text(title)
+          .font(.largeTitle.bold())
+          .accessibilityAddTraits(.isHeader)
+          .accessibilityIdentifier("SetupTitle")
+        Text(subtitle)
+          .foregroundStyle(Color.secondaryText)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .fixedSize(horizontal: false, vertical: true)
+  }
+}
+
+/// A problem on a setup screen. Like the Sync status card, it keeps the standard background and
+/// carries its status in the icon and title only.
+struct SetupNotice: View {
+  enum Tone { case warning, failure }
+  let tone: Tone
+  let title: String
+  let message: String
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 12) {
+      Image(systemName: "exclamationmark.circle")
+        .font(.title3)
+        .foregroundStyle(color)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 3) {
+        Text(title)
+          .fontWeight(.semibold)
+          .foregroundStyle(color)
+        Text(message)
+          .font(.subheadline)
+          .foregroundStyle(Color.secondaryText)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .fixedSize(horizontal: false, vertical: true)
+    }
+    .padding(.vertical, 4)
+    .accessibilityElement(children: .combine)
+    .accessibilityIdentifier("SetupNotice")
+  }
+
+  private var color: Color { tone == .warning ? .statusWarning : .statusNegative }
+}
+
+/// The full-width action pinned to the bottom of a setup screen.
+struct SetupPrimaryButton: View {
+  let title: String
+  var isWorking = false
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 8) {
+        if isWorking { ProgressView().tint(.white) }
+        Text(title)
+          .fontWeight(.semibold)
+          .multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      .foregroundStyle(.white)
+      .frame(maxWidth: .infinity)
+    }
+    .buttonStyle(.glassProminent)
+    .tint(Color("ProminentActionColor"))
+    .controlSize(.large)
+    .frame(minHeight: 44)
+  }
+}
+
+extension View {
+  /// A setup row drawn straight on the screen background rather than in a grouped card.
+  func setupBareRow() -> some View {
+    listRowBackground(Color.clear)
+      .listRowSeparator(.hidden)
+  }
+
+  /// Pins setup actions to the bottom, within the readable width.
+  func setupActions(maximumWidth: CGFloat, @ViewBuilder _ actions: () -> some View) -> some View {
+    safeAreaInset(edge: .bottom, spacing: 0) {
+      VStack(spacing: 12) { actions() }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: maximumWidth)
+        .padding(.top, 8)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity)
+    }
+  }
+}

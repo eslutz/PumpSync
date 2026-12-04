@@ -22,6 +22,7 @@ struct HealthAccessView: View {
 }
 
 private struct HealthAccessContent: View {
+  @Environment(\.openURL) private var openURL
   let permissions: [HealthWritePermission]
   let isRequestingAccess: Bool
   let errorMessage: String?
@@ -93,6 +94,11 @@ private struct HealthAccessContent: View {
         }
       } header: {
         SectionHeader("Change access in the Health app")
+      }
+
+      Section {
+        Button("Open Health app") { openURL(AppConstants.healthAppURL) }
+          .accessibilityIdentifier("OpenHealthApp")
       }
     }
     .navigationTitle("Apple Health")
