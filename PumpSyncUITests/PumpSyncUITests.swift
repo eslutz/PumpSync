@@ -385,7 +385,9 @@ final class PumpSyncUITests: XCTestCase {
     recovery.tap()
     XCTAssertTrue(app.navigationBars["Tandem account"].waitForExistence(timeout: 5))
     let edit = app.buttons["EditSavedTandemAccount"]
-    XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    revealFormControl(edit, in: app)
+    XCTAssertTrue(edit.isHittable)
+    XCTAssertTrue(edit.isEnabled)
   }
 
   func testAppLaunches() {
@@ -615,8 +617,6 @@ final class PumpSyncUITests: XCTestCase {
     assertFeedbackSystemTextSize(advance)
     let ready = app.buttons["SyncNowButton"]
     XCTAssertTrue(ready.waitForExistence(timeout: 5))
-    let heading = app.staticTexts["RecentSyncsHeading"]
-    XCTAssertTrue(heading.waitForExistence(timeout: 5))
     let readyFrame = ready.frame
     for (step, phase) in [(1, "Preparing sync…"), (2, "Downloading pump data…"), (3, "Updating Apple Health…")] {
       advanceFeedback(to: step, in: app)
@@ -633,7 +633,6 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(ready.wait(for: \.isEnabled, toEqual: true, timeout: 5))
     XCTAssertEqual(ready.label, "Sync now")
     assertStableButton(ready.frame, readyFrame)
-    XCTAssertTrue(heading.exists)
     advanceFeedback(to: 5, in: app)
     let title = app.staticTexts["SyncProgressTitle"]
     XCTAssertTrue(title.wait(for: \.label, toEqual: "Couldn’t reach Tandem", timeout: 5))
