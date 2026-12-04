@@ -964,10 +964,14 @@ final class PumpSyncUITests: XCTestCase {
     let notice = app.descendants(matching: .any)["SetupNotice"].firstMatch
     XCTAssertTrue(notice.waitForExistence(timeout: 5))
     XCTAssertTrue(notice.label.contains("Apple Health access is off"))
-    XCTAssertTrue(app.buttons["OpenHealthApp"].exists)
-    XCTAssertTrue(app.buttons["CheckHealthAccessAgain"].exists)
-    XCTAssertFalse(app.buttons["AllowHealthAccessButton"].exists, "iOS asks only once")
     XCTAssertEqual(app.descendants(matching: .any)["SetupProgress"].firstMatch.label, "Step 2 of 3, Allow Apple Health")
+    let openHealth = app.buttons["OpenHealthApp"]
+    XCTAssertTrue(openHealth.exists)
+    // On compact screens the Health app steps push Check again below the fold.
+    let checkAgain = app.buttons["CheckHealthAccessAgain"]
+    revealFormControl(checkAgain, in: app, above: openHealth)
+    XCTAssertTrue(checkAgain.isHittable)
+    XCTAssertFalse(app.buttons["AllowHealthAccessButton"].exists, "iOS asks only once")
     attachScreenshot(named: "setup-health-off", from: app)
   }
 
