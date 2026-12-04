@@ -111,7 +111,7 @@ final class AppServices {
     services.healthKitService.applyScreenshotAuthorization(granted: !arguments.contains("--pumpsync-screenshot-health-setup"),
                                                            deniedType: limitedHealth ? .dietaryCarbohydrates : nil)
     var metadata = SyncMetadata(lastAttemptAt: nil, lastSuccessfulSyncAt: nil, lastSampleCount: 0,
-                                lastImportedCount: 0, lastErrorMessage: nil, initialImportRange: .pastTwoWeeks)
+                                lastImportedCount: 0, lastErrorMessage: nil, initialImportRange: .default)
     metadata.owner = store.accountId.map { TandemSyncOwner(accountId: $0) }
     if !AppLaunchEnvironment.isScreenshotInitialSync && store.hasValidatedCredentials {
       let recent = Date().addingTimeInterval(-45 * 60)

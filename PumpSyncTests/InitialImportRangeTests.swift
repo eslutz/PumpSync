@@ -13,14 +13,14 @@ final class InitialImportRangeTests: XCTestCase {
     XCTAssertEqual(InitialImportRange.pastTwoWeeks.minimumDate(relativeTo: now, calendar: calendar), ISO8601DateFormatter().date(from: "2026-06-08T00:00:00Z"))
   }
 
-  func testDefaultInitialImportRangeIsPastWeek() {
-    XCTAssertEqual(InitialImportRange.default, .pastWeek)
+  func testDefaultInitialImportRangeStartsFromNow() {
+    XCTAssertEqual(InitialImportRange.default, .startFromNow)
   }
 
-  func testInitialSyncButtonTitlesReflectSelectedRange() {
-    XCTAssertEqual(InitialImportRange.startFromNow.initialSyncButtonTitle, "Start syncing")
-    XCTAssertEqual(InitialImportRange.pastTwoDays.initialSyncButtonTitle, "Sync past 2 days")
-    XCTAssertEqual(InitialImportRange.pastWeek.initialSyncButtonTitle, "Sync past 7 days")
-    XCTAssertEqual(InitialImportRange.pastTwoWeeks.initialSyncButtonTitle, "Sync past 14 days")
+  func testOnlyTheEndpointsCarryDetail() {
+    XCTAssertEqual(InitialImportRange.startFromNow.detail, "Only records from now on")
+    XCTAssertNil(InitialImportRange.pastTwoDays.detail)
+    XCTAssertNil(InitialImportRange.pastWeek.detail)
+    XCTAssertEqual(InitialImportRange.pastTwoWeeks.detail, "The most Tandem history PumpSync imports")
   }
 }

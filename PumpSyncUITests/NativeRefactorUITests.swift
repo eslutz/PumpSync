@@ -33,7 +33,7 @@ final class NativeRefactorUITests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "TandemAccountLink").count, 1)
         capture("native-settings", app: app)
         open("TandemAccountLink", app: app)
-        XCTAssertTrue(app.buttons["TandemAccountActions"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["EditSavedTandemAccount"].waitForExistence(timeout: 5))
         capture("native-tandem", app: app)
     }
 
@@ -84,7 +84,7 @@ final class NativeRefactorUITests: XCTestCase {
         let app = fixture(arguments: ["--pumpsync-screenshot-recent-syncs"])
         let saved = app.buttons["RecentSyncRow0"]
         revealEnd(of: saved, in: app, minimumVisibleHeight: bodyLineHeight)
-        XCTAssertTrue(saved.label.contains("39 samples saved"))
+        XCTAssertTrue(saved.label.contains("39 records saved"))
         // The whole tappable row must grow to fit its time and result.
         XCTAssertGreaterThanOrEqual(saved.frame.height, bodyLineHeight * 0.85)
         if category.isAccessibilityCategory {
@@ -106,25 +106,26 @@ final class NativeRefactorUITests: XCTestCase {
         // Follow the Settings row order. At maximum text size, revealing a
         // later row can recycle earlier rows out of the accessibility tree.
         open("TandemAccountLink", app: app)
-        let actions = app.navigationBars.buttons["TandemAccountActions"]
-        XCTAssertTrue(actions.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        actions.tap()
-        let edit = app.buttons["Edit account…"].firstMatch
-        XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        XCTAssertTrue(edit.isEnabled)
+        XCTAssertTrue(app.navigationBars["Tandem account"].waitForExistence(timeout: 5))
         capture("native-typography-tandem-edit", app: app)
-        edit.tap()
+        // At maximum text size the account summary can push Change sign-in below the fold.
+        open("EditSavedTandemAccount", app: app)
         XCTAssertTrue(app.secureTextFields["Tandem password"].waitForExistence(timeout: 5))
-        assertReadableText("PumpSync finds your Tandem Source region, connects directly to Tandem and saves your sign-in on this device.",
+        assertReadableText("PumpSync checks this sign-in with Tandem, finds your Tandem Source region, then saves the sign-in in this iPhone’s Keychain. It is never sent anywhere else.",
             app: app, bodyLineHeight: bodyLineHeight, evidenceName: "native-typography-tandem-instructions")
+        // Editing hides Back: Cancel returns to the account summary first.
+        let cancel = app.navigationBars.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 3))
+        cancel.tap()
+        XCTAssertTrue(app.navigationBars.buttons.matching(identifier: "BackButton").firstMatch.waitForExistence(timeout: 5))
         back(app)
 
         open("AppleHealthLink", app: app)
-        assertReadableText("PumpSync requests write access only.",
+        assertReadableText("PumpSync never reads Health data.",
             app: app, bodyLineHeight: bodyLineHeight, evidenceName: "native-typography-health-explanation")
         let finalStep = app.descendants(matching: .any)["HealthAccessStep3"].firstMatch
         revealEnd(of: finalStep, in: app, minimumVisibleHeight: bodyLineHeight)
-        XCTAssertTrue(finalStep.label.contains("Turn Insulin Delivery and Carbohydrates on or off."))
+        XCTAssertTrue(finalStep.label.contains("Turn each permission on or off."))
         capture("native-typography-health-access-steps", app: app)
         back(app)
         assertReadableText("U-100", app: app, bodyLineHeight: bodyLineHeight,
@@ -154,7 +155,7 @@ final class NativeRefactorUITests: XCTestCase {
     private func auditSettingsDetails(_ app: XCUIApplication, expectsSystemTabFindings: Bool) {
         settings(app)
         open("TandemAccountLink", app: app)
-        XCTAssertTrue(app.buttons["TandemAccountActions"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["EditSavedTandemAccount"].waitForExistence(timeout: 5))
         capture("native-tandem-accessibility", app: app)
         audit(app, screen: "Tandem", expectsSystemTabFindings: expectsSystemTabFindings)
 

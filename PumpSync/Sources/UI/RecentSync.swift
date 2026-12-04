@@ -46,19 +46,20 @@ struct RecentSync: Identifiable, Equatable {
   }
 
   var retrievalSummary: String? {
-    guard let returned else { return nil }
-    if let duplicates {
-      let text = AttributedString(localized: "\(returned, format: .number) retrieved · ^[\(duplicates, format: .number) duplicate](inflect: true)")
-      return String(text.inflected().characters)
-    }
-    return String(localized: "\(returned, format: .number) retrieved · duplicates unavailable")
+    guard let returned, returned > 0 else { return nil }
+    let received = String(localized: "\(returned, format: .number) received")
+    guard let duplicates, duplicates > 0 else { return received }
+    return received + " · " + String(localized: "\(duplicates, format: .number) already in Apple Health")
   }
+
+  /// A completed check that found nothing; consecutive ones fold into one history row.
+  var isNothingNew: Bool { outcome == .completed && returned == 0 && (permissionSkipped ?? 0) == 0 }
 
   var triggerTitle: String? {
     switch trigger {
-    case .background: String(localized: "Background")
-    case .appOpen: String(localized: "App open")
-    case .manual: String(localized: "Manual")
+    case .background: String(localized: "Started in the background")
+    case .appOpen: String(localized: "Started when the app opened")
+    case .manual: String(localized: "Started from Sync now")
     case nil: nil
     }
   }
@@ -89,13 +90,17 @@ struct RecentSync: Identifiable, Equatable {
   var summary: String {
     guard outcome == .completed else { return status }
     guard let saved else { return String(localized: "Saved count unavailable") }
+    let skipped = permissionSkipped ?? 0
+    if saved > 0 && skipped > 0 {
+      return String(localized: "\(saved, format: .number) records saved, \(skipped, format: .number) skipped")
+    }
     if saved > 0 {
-      let text = AttributedString(localized: "^[\(saved, format: .number) sample](inflect: true) saved")
+      let text = AttributedString(localized: "^[\(saved, format: .number) record](inflect: true) saved")
       return String(text.inflected().characters)
     }
-    if returned == 0 { return String(localized: "No new samples") }
-    if let returned, returned > 0, duplicates == returned { return String(localized: "All samples already imported") }
-    return String(localized: "No samples saved")
+    if returned == 0 { return String(localized: "No new records") }
+    if let returned, returned > 0, duplicates == returned { return String(localized: "All records already in Apple Health") }
+    return String(localized: "No records saved")
   }
 
   static func retained(metadata: SyncMetadata, attempts: [SyncAttempt]) -> [Self] {
@@ -125,9 +130,47 @@ struct RecentSync: Identifiable, Equatable {
   }
 }
 
+/// One row in the Sync history: a single run, or several checks in a row that found nothing new.
+enum RecentSyncEntry: Identifiable, Equatable {
+  case run(RecentSync)
+  case quiet([RecentSync])
+
+  var id: RecentSync.ID {
+    switch self {
+    case .run(let run): run.id
+    case .quiet(let runs): runs[0].id
+    }
+  }
+
+  /// The run a row opens: the newest one it covers.
+  var newest: RecentSync {
+    switch self {
+    case .run(let run): run
+    case .quiet(let runs): runs[0]
+    }
+  }
+
+  /// Groups runs that are already sorted newest first.
+  static func entries(for runs: [RecentSync]) -> [Self] {
+    var entries: [Self] = []
+    var quiet: [RecentSync] = []
+    func flush() {
+      if quiet.count > 1 { entries.append(.quiet(quiet)) } else { entries += quiet.map(Self.run) }
+      quiet = []
+    }
+    for run in runs {
+      if run.isNothingNew { quiet.append(run) } else { flush(); entries.append(.run(run)) }
+    }
+    flush()
+    return entries
+  }
+}
+
 struct RecentSyncDay: Identifiable {
   let id: Date
   let runs: [RecentSync]
+
+  var entries: [RecentSyncEntry] { RecentSyncEntry.entries(for: runs) }
 
   static func groups(for runs: [RecentSync], calendar: Calendar) -> [Self] {
     let grouped = Dictionary(grouping: runs) { calendar.startOfDay(for: $0.date) }
