@@ -5,3 +5,5 @@ included:
 only_rules:
   - duplicate_imports
   - force_try
+  - trailing_newline
+  - trailing_whitespace
