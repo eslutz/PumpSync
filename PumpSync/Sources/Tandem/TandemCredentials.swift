@@ -29,6 +29,14 @@ enum TandemRegion: String, CaseIterable, Identifiable {
     }
   }
 
+  /// Tandem Source's sign-in page, where people can also reset their password.
+  var sourceURL: URL {
+    switch self {
+    case .us: URL(string: "https://source.tandemdiabetes.com/")!
+    case .eu: URL(string: "https://source.eu.tandemdiabetes.com/")!
+    }
+  }
+
   /// Order in which account setup tries Tandem's regional services. The
   /// device's region only picks which service is tried first; any account
   /// can still be found in the other.

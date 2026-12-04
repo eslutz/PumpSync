@@ -47,6 +47,20 @@ final class SyncAttemptStoreTests: XCTestCase {
     XCTAssertEqual(restarted.history.first?.interruptionDetectedAt, Date(timeIntervalSince1970: 12))
   }
 
+  func testFailedAttemptKeepsItsFailureKindAcrossLaunch() throws {
+    let suite = "AttemptFailureKind.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = SyncAttemptStore(defaults: defaults)
+    let id = UUID()
+    store.begin(operationID: id, trigger: .manual)
+    store.recordFailureKind(operationID: id, kind: .network)
+    store.finish(operationID: id, result: .failed)
+    let relaunched = SyncAttemptStore(defaults: defaults)
+    XCTAssertEqual(relaunched.history.first?.failureKind, .network)
+    XCTAssertEqual(relaunched.history.first?.reason, .requestFailed)
+  }
+
   func testRestartPreservesEachImportCheckpointAndCountsWithoutInventingDuration() throws {
     for checkpoint in [SyncImportCheckpoint.healthSaveStarted, .healthSaveCompleted, .ledgerCommitStarted, .ledgerCommitCompleted, .metadataCommitted] {
       let suite = "Checkpoint.\(UUID())"
