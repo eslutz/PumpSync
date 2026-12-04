@@ -1,0 +1,70 @@
+name: PR Checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: PR Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check PR whitespace and classify changes
+        if: github.event_name == 'pull_request'
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git diff --check "$BASE_SHA...$HEAD_SHA"
+          git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/changed-files"
+          docs_only=true
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              *.md|Design/*) ;;
+              *) docs_only=false ;;
+            esac
+          done < "$RUNNER_TEMP/changed-files"
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
+      - name: Validate release version
+        if: steps.changes.outputs.docs_only != 'true'
+        run: |
+          Scripts/tests/validate-version-tests.sh
+          Scripts/validate-version.sh
+
+      - name: Validate CI scripts, simulator allocation and SwiftUI boundary
+        if: github.event_name == 'pull_request' && steps.changes.outputs.docs_only != 'true'
+        run: |
+          ruby Scripts/tests/validate-ci-workflow-tests.rb
+          python3 Scripts/tests/validate-test-runner-tests.py
+          python3 Scripts/tests/validate-test-allocation.py
+          python3 Scripts/tests/validate-swiftui-boundary.py
+
+      - name: Lint Swift and check formatting
+        if: github.event_name == 'pull_request' && steps.changes.outputs.docs_only != 'true'
+        run: |
+          docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace \
+            ghcr.io/realm/swiftlint:0.65.1@sha256:f47e083201e47a136cda5ae847595bfe00226c444ca226fa74fa5dc648a9b057 \
+            lint --strict --no-cache
+
+      - name: Scan Swift for security issues
+        if: github.event_name == 'pull_request' && steps.changes.outputs.docs_only != 'true'
+        run: |
+          docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace \
+            semgrep/semgrep:1.179.0 semgrep scan --config p/swift --disable-version-check --metrics off --error PumpSync/Sources

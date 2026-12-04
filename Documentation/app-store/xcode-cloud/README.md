@@ -1,16 +1,19 @@
 # Xcode Cloud workflow configuration
 
-## Lean internal release allocation (November 10)
+## Current pipeline
 
-The owner requested reduced Cloud quota use. The `PumpSync` scheme remains the full, unfiltered unit and UI suite used for local preflight. GitHub Actions runs simulator-free checks to preserve compute quotas. The GitHub change does not alter Xcode Cloud workflows. The required local preflight still includes the full suite and standard/maximum accessibility-text checks. No accessibility checks are waived.
+| Workflow | Starts on | Runs |
+| --- | --- | --- |
+| GitHub PR Checks | Every PR targeting `main` | Whitespace and formatting, SwiftLint, Semgrep, and static version, script, and SwiftUI boundary checks. Markdown/Design-only PRs run the whitespace check. Version tags verify the marketing version. |
+| PumpSync PR Tests | Code PRs from any branch targeting `main` | One required iOS Test action. The `PumpSync Cloud Smoke` scheme builds the app and runs all unit tests plus the app-launch and connection-recovery UI smoke tests. |
+| PumpSync Internal TestFlight | Manual on `main` | Required Cloud Smoke tests, a clean internal-only `PumpSync Beta` archive, and automatic TestFlight distribution to **Internal Testers**. |
+| PumpSync Release Candidate | Manual on `main` | Required full `PumpSync` simulator suite and a clean `PumpSync` Release archive eligible for App Store Connect. External TestFlight promotion and App Store submission are manual. |
 
-The post-clone script requires a Swift 6.4.x compiler for all PumpSync workflows.
+Cloud uses Latest Release Xcode and macOS, with an iPhone SE (3rd generation) on the latest simulator runtime from the selected Xcode. PR builds use caches and cancel superseded runs. Xcode Cloud skips pull requests whose changed files are all Markdown or under `Design/`. Mixed code and Markdown changes run the simulator tests. The old **PumpSync External Beta** workflow is inactive and its history is retained.
 
-The separate `PumpSync Cloud Smoke` scheme runs all unit tests plus two UI smoke checks: app launch and connection-recovery navigation. The Internal Beta test action should use this scheme, remain required, and retain Latest Release Xcode/runtime. The existing required `PumpSync Beta` internal-only archive and automatic Internal Testers distribution must remain unchanged. Verify the live saved workflow before starting a run.
+Before starting either distribution workflow, run the [full local preflight](../../../AGENTS.md#build-test-and-development-commands) on the exact release revision, including the iOS 27.0 compact-device accessibility checks. Verify the GitHub PR check and, for code changes, the Cloud PR result. After a distribution run, verify the archive and processed build in App Store Connect. For an internal candidate, verify linkage to **Internal Testers**. For a release candidate, select the processed build when you are ready to promote it or submit it for review.
 
-Release requires the full local gate and exact-head GitHub CI to pass before starting Apple Cloud. The full accessibility and UI suite runs on the local iOS 27.0 simulator. The Apple release job runs its existing smoke suite on the latest supported simulator runtime. Verify any known latest-runtime failure locally before release; physical-device acceptance remains separate.
-
-Cloud run 57's test action elapsed 60m54s, versus 2m33s for its failed archive action. These are action wall-clock durations, not measured billed quota. Its core-screen accessibility test stalled waiting for app idle after a Developer-screen swipe and timed out at 600s; the root cause is not proven. Its archive also reused already-uploaded build 57. Neither failure is waived by this allocation change.
+## Configuration history
 
 ## November 8 Internal Beta repair
 
