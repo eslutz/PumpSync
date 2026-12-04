@@ -4,7 +4,7 @@ require "yaml"
 require "tempfile"
 
 repository_root = File.expand_path("../..", __dir__)
-workflow = YAML.load_file(File.join(repository_root, ".github/workflows/ios-ci.yml"))
+workflow = YAML.load_file(File.join(repository_root, ".github/workflows/pr-checks.yml"))
 workflow.fetch("jobs").each do |job_name, job|
   job.fetch("steps").each do |step|
     next unless step["run"]
