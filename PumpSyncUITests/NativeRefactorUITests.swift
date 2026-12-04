@@ -106,11 +106,10 @@ final class NativeRefactorUITests: XCTestCase {
         // Follow the Settings row order. At maximum text size, revealing a
         // later row can recycle earlier rows out of the accessibility tree.
         open("TandemAccountLink", app: app)
-        let edit = app.buttons["EditSavedTandemAccount"].firstMatch
-        XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        XCTAssertTrue(edit.isEnabled)
+        XCTAssertTrue(app.navigationBars["Tandem account"].waitForExistence(timeout: 5))
         capture("native-typography-tandem-edit", app: app)
-        edit.tap()
+        // At maximum text size the account summary can push Change sign-in below the fold.
+        open("EditSavedTandemAccount", app: app)
         XCTAssertTrue(app.secureTextFields["Tandem password"].waitForExistence(timeout: 5))
         assertReadableText("PumpSync checks this sign-in with Tandem, finds your Tandem Source region, then saves the sign-in in this iPhone’s Keychain. It is never sent anywhere else.",
             app: app, bodyLineHeight: bodyLineHeight, evidenceName: "native-typography-tandem-instructions")
