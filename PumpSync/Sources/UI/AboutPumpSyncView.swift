@@ -35,7 +35,7 @@ struct AboutPumpSyncView: View {
             }
             .headerProminence(.increased)
         }
-        .navigationTitle("About PumpSync")
+        .navigationTitle("How PumpSync works")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

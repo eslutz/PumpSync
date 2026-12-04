@@ -6,7 +6,7 @@ enum InitialImportRange: String, CaseIterable, Codable, Identifiable {
   case pastWeek
   case pastTwoWeeks
 
-  static let `default`: InitialImportRange = .pastWeek
+  static let `default`: InitialImportRange = .startFromNow
 
   var id: String { rawValue }
 
@@ -23,26 +23,12 @@ enum InitialImportRange: String, CaseIterable, Codable, Identifiable {
     }
   }
 
-  // Short values keep the native menu control readable at accessibility text sizes.
-  var compactTitle: String {
+  /// Shown under the option in the first-run history list.
+  var detail: String? {
     switch self {
-    case .startFromNow: return "Now"
-    case .pastTwoDays: return "2 days"
-    case .pastWeek: return "7 days"
-    case .pastTwoWeeks: return "14 days"
-    }
-  }
-
-  var initialSyncButtonTitle: String {
-    switch self {
-    case .startFromNow:
-      return "Start syncing"
-    case .pastTwoDays:
-      return "Sync past 2 days"
-    case .pastWeek:
-      return "Sync past 7 days"
-    case .pastTwoWeeks:
-      return "Sync past 14 days"
+    case .startFromNow: return String(localized: "Only records from now on")
+    case .pastTwoWeeks: return String(localized: "The most Tandem history PumpSync imports")
+    case .pastTwoDays, .pastWeek: return nil
     }
   }
 

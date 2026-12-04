@@ -7,8 +7,6 @@ struct HealthAccessView: View {
   var body: some View {
     HealthAccessContent(
       permissions: services.healthKitService.writePermissions,
-      hasAnyWritePermission: services.healthKitService.hasAnyWritePermission,
-      isAuthorized: services.healthKitService.isAuthorized,
       isRequestingAccess: isRequestingAccess,
       errorMessage: services.healthKitService.errorMessage,
       requestAccess: {
@@ -25,8 +23,6 @@ struct HealthAccessView: View {
 
 private struct HealthAccessContent: View {
   let permissions: [HealthWritePermission]
-  let hasAnyWritePermission: Bool
-  let isAuthorized: Bool
   let isRequestingAccess: Bool
   let errorMessage: String?
   let requestAccess: () -> Void
@@ -37,7 +33,7 @@ private struct HealthAccessContent: View {
         ForEach(permissions) { permission in
           LabeledContent {
             Text(permission.statusDescription)
-              .foregroundStyle(.primary)
+              .foregroundStyle(permission.status == .sharingAuthorized ? Color.statusPositive : Color.primary)
               .fixedSize(horizontal: false, vertical: true)
           } label: {
             Label {
@@ -50,21 +46,13 @@ private struct HealthAccessContent: View {
           }
         }
       } header: {
-        Text("Write permissions")
-          .foregroundStyle(Color.primary)
+        Text("PumpSync can write")
+          .foregroundStyle(Color.secondaryText)
       } footer: {
-        Text("PumpSync requests write access only.")
-          .foregroundStyle(Color.primary)
+        Text(HealthAccessCopy.footer(for: permissions))
+          .foregroundStyle(Color.secondaryText)
           .fixedSize(horizontal: false, vertical: true)
-      }
-      .headerProminence(.increased)
-
-      if hasAnyWritePermission && !isAuthorized {
-        Section {
-          Text("Enable the missing permission to import both types while their records are available from Tandem.")
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("PartialHealthAccessNotice")
-        }
+          .accessibilityIdentifier("HealthAccessFooter")
       }
 
       if permissions.contains(where: { $0.status == .notDetermined }) {
@@ -73,7 +61,7 @@ private struct HealthAccessContent: View {
             if isRequestingAccess {
               HStack { ProgressView(); Text("Requesting access") }
             } else {
-              Text("Allow access to health")
+              Text("Allow Apple Health access")
                 .fixedSize(horizontal: false, vertical: true)
             }
           }
@@ -90,40 +78,25 @@ private struct HealthAccessContent: View {
       }
 
       Section {
-        instructions
+        ForEach(Array(HealthAccessCopy.healthAppInstructionSteps.enumerated()), id: \.offset) { index, step in
+          HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: "\(index + 1).circle.fill")
+              .font(.title3)
+              .foregroundStyle(.tint)
+              .accessibilityHidden(true)
+            Text(step)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel(Text("Step \(index + 1). \(step)"))
+          .accessibilityIdentifier("HealthAccessStep\(index + 1)")
+        }
       } header: {
-        Text("Change access in health")
-          .foregroundStyle(Color.primary)
+        SectionHeader("Change access in the Health app")
       }
-      .headerProminence(.increased)
     }
     .navigationTitle("Apple Health")
     .navigationBarTitleDisplayMode(.inline)
-  }
-  private var instructions: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      ForEach(Array(HealthAccessCopy.healthAppInstructionSteps.enumerated()), id: \.offset) { index, step in
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-          Image(systemName: "\(index + 1).circle.fill")
-            .font(.title3)
-            .foregroundStyle(.tint)
-            .accessibilityHidden(true)
-          VStack(alignment: .leading, spacing: 4) {
-            Text(step.title)
-              .font(.headline)
-            Text(step.detail)
-              .font(.body)
-              .foregroundStyle(Color.primary.opacity(0.85))
-          }
-          .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("Step \(index + 1), \(step.title). \(step.detail)"))
-        .accessibilityIdentifier("HealthAccessStep\(index + 1)")
-      }
-    }
-    .padding(.vertical, 8)
-    .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 
@@ -134,8 +107,7 @@ private struct HealthAccessContent: View {
       permissions: HealthWritePermission.defaultWritePermissions(statuses: [
         .insulinDelivery: .sharingAuthorized, .dietaryCarbohydrates: .sharingDenied
       ]),
-      hasAnyWritePermission: true, isAuthorized: false, isRequestingAccess: false,
-      errorMessage: nil, requestAccess: {}
+      isRequestingAccess: false, errorMessage: nil, requestAccess: {}
     )
   }
 }

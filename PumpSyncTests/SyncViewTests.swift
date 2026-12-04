@@ -3,42 +3,147 @@ import XCTest
 
 @MainActor
 final class SyncViewTests: XCTestCase {
-  func testForegroundKeepOpenHintAppearsAfterThreeSeconds() {
-    let start = Date(timeIntervalSince1970: 100)
-    let state = SyncOperationState.running(SyncProgress(phase: .preparing, trigger: .manual, startedAt: start))
-    XCTAssertNil(SyncStatusPresentation.make(for: state, now: start.addingTimeInterval(2.9))?.detail)
-    XCTAssertEqual(SyncStatusPresentation.make(for: state, now: start.addingTimeInterval(3))?.detail,
-                   "Keep PumpSync open while syncing.")
-    let background = SyncOperationState.running(SyncProgress(phase: .downloading, trigger: .background, startedAt: start))
-    let downloading = SyncStatusPresentation.make(for: background, now: start.addingTimeInterval(60))
-    XCTAssertEqual(downloading?.title, "Downloading pump data…")
-    XCTAssertNil(downloading?.detail)
-    XCTAssertEqual(downloading?.showsProgress, true)
+  private let now = Date(timeIntervalSince1970: 1_800_000_000)
+  private var utc: Calendar {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+    return calendar
+  }
+
+  private func status(_ state: SyncOperationState, lastSuccess: Date?,
+                      health: HealthAccessSummary = .allowed) -> SyncHomeStatus? {
+    SyncHomeStatus.make(state: state, lastSuccess: lastSuccess, health: health, now: now, calendar: utc)
+  }
+
+  func testRunningShowsPhaseAndStage() throws {
+    let progress = SyncProgress(phase: .downloading, trigger: .manual, startedAt: now)
+    let routine = try XCTUnwrap(status(.running(progress), lastSuccess: now.addingTimeInterval(-600)))
+    XCTAssertEqual(routine.title, "Syncing")
+    XCTAssertEqual(routine.lines.first, "Downloading pump data…")
+    XCTAssertEqual(routine.stage, .downloading)
+    XCTAssertEqual(routine.tone, .progress)
+    let first = try XCTUnwrap(status(.running(progress), lastSuccess: nil))
+    XCTAssertEqual(first.title, "Running your first sync")
+    XCTAssertEqual(first.lines.last, "Keep PumpSync open until this finishes. You can switch tabs.")
   }
 
   func testSummaryDistinguishesEmptyDuplicateAndPartialResults() throws {
-    let now = Date()
     func result(_ received: Int, _ saved: Int, skipped: Int = 0) -> SyncCompletion {
       SyncCompletion(received: received, saved: saved, permissionSkipped: skipped, completedAt: now)
     }
-    XCTAssertEqual(result(0, 0).message, "No new samples")
-    XCTAssertEqual(result(3, 0).message, "All samples already imported")
-    XCTAssertEqual(result(3, 0, skipped: 2).message, "No samples saved to Apple Health")
-    XCTAssertEqual(result(2, 1).message, "1 sample saved to Apple Health")
-    XCTAssertEqual(result(1631, 1410).message, "1,410 samples saved to Apple Health")
-    let partial = result(10, 3, skipped: 1)
-    let status = try XCTUnwrap(SyncStatusPresentation.make(for: .succeeded(partial), now: now))
-    let notice = try XCTUnwrap(status.notice)
-    XCTAssertEqual(notice, "1 record awaiting Health write access.")
-    XCTAssertEqual(status.announcement.components(separatedBy: notice).count, 2)
+    XCTAssertEqual(result(0, 0).message, "No new records")
+    XCTAssertEqual(result(3, 0).message, "All records were already in Apple Health")
+    XCTAssertEqual(result(3, 0, skipped: 2).message, "No records saved to Apple Health")
+    XCTAssertEqual(result(2, 1).message, "1 record saved to Apple Health")
+    XCTAssertEqual(result(1631, 1410).message, "1,410 records saved to Apple Health")
+    let partial = try XCTUnwrap(status(.succeeded(result(10, 3, skipped: 1)), lastSuccess: now,
+                                       health: HealthAccessSummary(insulinAllowed: true, carbohydratesAllowed: false)))
+    XCTAssertEqual(partial.title, "1 record wasn’t saved")
+    XCTAssertEqual(partial.tone, .warning)
+    XCTAssertEqual(partial.action, .reviewHealth)
+    let notice = try XCTUnwrap(partial.notice)
+    XCTAssertTrue(notice.hasPrefix("Carbohydrates is turned off for PumpSync in Apple Health."))
+    XCTAssertEqual(partial.announcement.components(separatedBy: notice).count, 2)
   }
 
-  func testFailedSyncOnlyShowsRetryDateBeforeDeadline() {
-    let date = Date(timeIntervalSince1970: 100)
-    let deadline = date.addingTimeInterval(300)
-    let failure = SyncOperationState.failed(SyncFailure(message: "Wait.", recovery: .waitAndRetry, retryAfter: deadline))
-    XCTAssertTrue(SyncStatusPresentation.make(for: failure, now: date)?.detail?.contains("Try again after") == true)
-    XCTAssertEqual(SyncStatusPresentation.make(for: failure, now: deadline)?.detail, "Wait.")
+  func testUpToDateNamesTheResultAndAnyImportGap() throws {
+    let gap = SyncCompletion(received: 4, saved: 4, gapBefore: now.addingTimeInterval(-15 * 86400), completedAt: now)
+    let card = try XCTUnwrap(status(.succeeded(gap), lastSuccess: now))
+    XCTAssertEqual(card.title, "Up to date")
+    XCTAssertEqual(card.tone, .success)
+    XCTAssertEqual(card.lines.last, "4 records saved to Apple Health")
+    XCTAssertTrue(card.notice?.contains("outside the 14-day import window") == true)
+    XCTAssertNil(status(.idle, lastSuccess: nil), "Setup replaces the card before the first sync")
+  }
+
+  func testFailuresAreNamedWithoutATryAgainAction() throws {
+    let lastSuccess = now.addingTimeInterval(-3600)
+    func card(_ failure: SyncFailure) throws -> SyncHomeStatus {
+      try XCTUnwrap(status(.failed(failure), lastSuccess: lastSuccess))
+    }
+    let network = try card(SyncFailure(message: "Offline.", recovery: .retry, kind: .network))
+    XCTAssertEqual(network.title, "Couldn’t reach Tandem")
+    XCTAssertEqual(network.lines.first, "Check your internet connection, then tap Sync now.")
+    XCTAssertTrue(network.lines.last?.hasPrefix("Apple Health was last updated") == true)
+    XCTAssertNil(network.action)
+    XCTAssertTrue(network.tandemNeedsAttention)
+
+    let signIn = try card(SyncFailure(message: "Denied.", recovery: .account))
+    XCTAssertEqual(signIn.title, "Tandem sign-in needs updating")
+    XCTAssertEqual(signIn.action, .reconnect)
+
+    let health = try card(SyncFailure(message: "Off.", recovery: .health))
+    XCTAssertEqual(health.title, "Apple Health access is off")
+    XCTAssertEqual(health.action, .reviewHealth)
+
+    let other = try card(SyncFailure(message: "Tandem returned an unreadable file.", recovery: .retry))
+    XCTAssertEqual(other.title, "Sync didn’t finish")
+    XCTAssertEqual(other.lines.first, "Tandem returned an unreadable file.")
+    XCTAssertNil(other.action)
+    for item in [network, signIn, health, other] {
+      XCTAssertFalse(item.announcement.contains("Try again"), item.announcement)
+    }
+  }
+
+  func testRateLimitOnlyShowsRetryTimeBeforeDeadline() throws {
+    let deadline = now.addingTimeInterval(300)
+    let failure = SyncFailure(message: "Wait.", recovery: .waitAndRetry, retryAfter: deadline)
+    let waiting = try XCTUnwrap(status(.failed(failure), lastSuccess: nil))
+    XCTAssertEqual(waiting.title, "Tandem is busy")
+    XCTAssertTrue(waiting.lines[0].contains("Try again after"))
+    let later = try XCTUnwrap(SyncHomeStatus.make(state: .failed(failure), lastSuccess: nil, health: .allowed,
+                                                  now: deadline, calendar: utc))
+    XCTAssertEqual(later.lines[0], "Tandem is limiting requests. Tap Sync now to try again.")
+  }
+
+  func testStaleCardExplainsBackgroundSync() throws {
+    let lastSuccess = now.addingTimeInterval(-5 * 3600)
+    let card = try XCTUnwrap(status(.idle, lastSuccess: lastSuccess))
+    XCTAssertEqual(card.tone, .warning)
+    XCTAssertTrue(card.title.hasPrefix("Last synced "), card.title)
+    XCTAssertTrue(card.title.contains("5 hours ago"), card.title)
+    XCTAssertTrue(card.lines[0].contains("iOS decides when it runs"))
+    let fresh = try XCTUnwrap(status(.idle, lastSuccess: now.addingTimeInterval(-3 * 3600)))
+    XCTAssertEqual(fresh.title, "Up to date")
+  }
+
+  func testHealthSummaryNamesWhatIsOff() {
+    XCTAssertEqual(HealthAccessSummary.allowed.chipTitle, "Apple Health")
+    XCTAssertEqual(HealthAccessSummary.allowed.settingsValue, "Insulin and carbs allowed")
+    let carbsOff = HealthAccessSummary(insulinAllowed: true, carbohydratesAllowed: false)
+    XCTAssertEqual(carbsOff.chipTitle, "Carbs off")
+    XCTAssertEqual(carbsOff.settingsValue, "Carbs off")
+    XCTAssertEqual(HealthAccessSummary(insulinAllowed: false, carbohydratesAllowed: false).settingsValue, "Not allowed")
+  }
+
+  func testConsecutiveNothingNewRunsFoldIntoOneHistoryRow() {
+    let scope = UUID()
+    func run(_ minutes: Double, returned: Int, saved: Int) -> RecentSync {
+      RecentSync(id: .attempt(scope: scope, operation: UUID()), date: now.addingTimeInterval(-minutes * 60),
+                 completedAt: now.addingTimeInterval(-minutes * 60), trigger: .background, outcome: .completed,
+                 returned: returned, saved: saved, permissionSkipped: 0)
+    }
+    let saved = run(0, returned: 3, saved: 3)
+    let quietA = run(30, returned: 0, saved: 0)
+    let quietB = run(60, returned: 0, saved: 0)
+    let single = run(120, returned: 0, saved: 0)
+    let earlier = run(150, returned: 2, saved: 2)
+    let entries = RecentSyncEntry.entries(for: [saved, quietA, quietB, earlier, single])
+    XCTAssertEqual(entries, [.run(saved), .quiet([quietA, quietB]), .run(earlier), .run(single)])
+    XCTAssertEqual(entries[1].newest, quietA)
+    XCTAssertEqual(saved.retrievalSummary, "3 received")
+    XCTAssertNil(quietA.retrievalSummary)
+  }
+
+  func testFailureKindPersistsInMetadata() throws {
+    let suite = "SyncViewTests.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = SyncMetadataStore(defaults: defaults)
+    store.reconcileOwner(TandemSyncOwner(accountId: UUID()))
+    store.recordFailure(SyncFailure(message: "Offline.", recovery: .retry, kind: .network))
+    XCTAssertEqual(SyncMetadataStore(defaults: defaults).metadata.latestFailure?.kind, .network)
+    XCTAssertEqual(SyncMetadataStore(defaults: defaults).metadata.latestFailure?.displayKind, .network)
   }
 
   func testReadinessMessagePromptsForTandemAccount() {

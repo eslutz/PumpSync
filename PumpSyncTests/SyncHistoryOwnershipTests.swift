@@ -28,10 +28,12 @@ final class SyncHistoryOwnershipTests: XCTestCase {
       .attempt(scope: scope, operation: latest.operationID), .attempt(scope: scope, operation: earlier.operationID),
       .attempt(scope: scope, operation: failed.operationID), .attempt(scope: scope, operation: interrupted.operationID)
     ])
-    XCTAssertEqual(rows.map(\.summary), ["4 samples saved", "No new samples", "Sync failed", "Sync interrupted"])
+    XCTAssertEqual(rows.map(\.summary), ["4 records saved", "No new records", "Sync failed", "Sync interrupted"])
     XCTAssertEqual(rows.map(\.duplicates), [nil, 0, nil, nil])
     XCTAssertNil(rows.first?.retrievedWindow)
-    XCTAssertEqual(rows.map(\.triggerTitle), ["Manual", "Manual", "Background", "Background"])
+    XCTAssertEqual(rows.map(\.triggerTitle), [
+      "Started from Sync now", "Started from Sync now", "Started in the background", "Started in the background"
+    ])
     XCTAssertEqual(rows.last?.date, interrupted.startedAt)
     XCTAssertNil(rows.last?.completedAt)
     XCTAssertEqual(RecentSync.retained(metadata: metadata, attempts: [earlier]).first?.id,
