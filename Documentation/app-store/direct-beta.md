@@ -11,3 +11,12 @@ The candidate is free and connects directly to the tester’s Tandem account. Te
 7. In Settings, change **Show sync history** between 7, 14, and 30 days. The choice limits the visible history, and the app retains up to 30 days of attempts on the device. In Sync, check the result and retrieval and duplicate counts. Open Sync details to check the trigger and retrieval window. Older attempts may lack a recorded window. Verify the last row remains reachable with **Sync now** at the top right of the Sync screen. Check that account setup and Health access recovery offer their primary action above the tab bar. In Support & diagnostics, use Share support bundle and verify the export contains redacted diagnostic information.
 
 Start live acceptance with a tester’s US account. Record EU fixture coverage separately from any later live EU run.
+
+## Acceptance record: 2026-12-03
+
+Eric accepted this candidate on a local simulator pass, with no TestFlight build.
+
+- Source: `b6e9941` (automatic Tandem region detection, PR #11). Main at `84f126b` adds only documentation.
+- Validation: `Scripts/ios/validate-cloud-tests.sh`, unfiltered, Xcode 27.2, iPhone SE (3rd generation), iOS 27.0. 213 of 213 tests passed. Dynamic Type at Large passed 4 of 4, and at the largest accessibility size 4 of 4. The source hash was unchanged during the run.
+- Archive (checked on `de493d4`, before region detection): bundle `dev.ericslutz.PumpSync`, 1.0.0 (37), HealthKit entitlement present, background task `dev.ericslutz.PumpSync.daily-sync`, background mode `fetch`.
+- Not run: steps 2 to 7 (TestFlight assignment, upgrade and fresh install on a physical iPhone, Health values compared against Tandem, locked-device background sync, live EU sign-in). These remain open for a later device run.
