@@ -59,12 +59,17 @@ struct HealthAccessSummary: Equatable {
     }
   }
 
-  var skippedExplanation: String {
+  /// Names what is off, and claims the other type was saved only when the sync saved records.
+  func skippedExplanation(saved: Int) -> String {
     switch (insulinAllowed, carbohydratesAllowed) {
     case (true, false):
-      String(localized: "Carbohydrates is turned off for PumpSync in Apple Health. Insulin records were saved.")
+      saved > 0
+        ? String(localized: "Carbohydrates is turned off for PumpSync in Apple Health. Insulin records were saved.")
+        : String(localized: "Carbohydrates is turned off for PumpSync in Apple Health.")
     case (false, true):
-      String(localized: "Insulin Delivery is turned off for PumpSync in Apple Health. Carbohydrate records were saved.")
+      saved > 0
+        ? String(localized: "Insulin Delivery is turned off for PumpSync in Apple Health. Carbohydrate records were saved.")
+        : String(localized: "Insulin Delivery is turned off for PumpSync in Apple Health.")
     default:
       String(localized: "Apple Health access is off for PumpSync.")
     }
@@ -131,7 +136,7 @@ struct SyncHomeStatus: Equatable {
       let title = result.permissionSkipped == 1
         ? String(localized: "1 record wasn’t saved")
         : String(localized: "\(result.permissionSkipped, format: .number) records weren’t saved")
-      let notice = [health.skippedExplanation, result.gapNotice].compactMap { $0 }.joined(separator: " ")
+      let notice = [health.skippedExplanation(saved: result.saved), result.gapNotice].compactMap { $0 }.joined(separator: " ")
       return Self(title: title, lines: [], notice: notice, tone: .warning, action: .reviewHealth)
     case .idle, .succeeded:
       guard let lastSuccess else { return nil }

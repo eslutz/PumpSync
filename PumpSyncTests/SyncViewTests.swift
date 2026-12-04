@@ -46,6 +46,18 @@ final class SyncViewTests: XCTestCase {
     XCTAssertEqual(partial.announcement.components(separatedBy: notice).count, 2)
   }
 
+  func testPartialSaveOnlyClaimsSavedRecordsWhenSomeWereSaved() throws {
+    let carbsOff = HealthAccessSummary(insulinAllowed: true, carbohydratesAllowed: false)
+    let nothingSaved = SyncCompletion(received: 3, saved: 0, permissionSkipped: 3, completedAt: now)
+    let none = try XCTUnwrap(status(.succeeded(nothingSaved), lastSuccess: now, health: carbsOff))
+    XCTAssertEqual(none.notice, "Carbohydrates is turned off for PumpSync in Apple Health.")
+    XCTAssertFalse(none.announcement.contains("were saved"))
+    let insulinOff = HealthAccessSummary(insulinAllowed: false, carbohydratesAllowed: true)
+    XCTAssertEqual(insulinOff.skippedExplanation(saved: 0), "Insulin Delivery is turned off for PumpSync in Apple Health.")
+    XCTAssertEqual(insulinOff.skippedExplanation(saved: 2),
+                   "Insulin Delivery is turned off for PumpSync in Apple Health. Carbohydrate records were saved.")
+  }
+
   func testUpToDateNamesTheResultAndAnyImportGap() throws {
     let gap = SyncCompletion(received: 4, saved: 4, gapBefore: now.addingTimeInterval(-15 * 86400), completedAt: now)
     let card = try XCTUnwrap(status(.succeeded(gap), lastSuccess: now))
