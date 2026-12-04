@@ -134,6 +134,13 @@ final class HealthKitService {
   }
 
   func manageWriteAccess() async {
+    #if DEBUG
+    // Screenshot fixtures grant synthetic access instead of opening the system sheet.
+    if usesScreenshotFixture {
+      applyScreenshotAuthorization()
+      return
+    }
+    #endif
     do {
       guard HKHealthStore.isHealthDataAvailable() else {
         throw HealthKitError.notAvailable

@@ -39,9 +39,11 @@ struct SyncMetadata: Codable, Equatable {
   var lastRecovery: SyncRecovery?
   var lastRetryAfter: Date?
   var lastGapBefore: Date?
+  var lastFailureKind: SyncFailureKind?
 
   var latestFailure: SyncFailure? {
-    lastErrorMessage.map { SyncFailure(message: $0, recovery: lastRecovery ?? .retry, retryAfter: lastRetryAfter) }
+    lastErrorMessage.map { SyncFailure(message: $0, recovery: lastRecovery ?? .retry, retryAfter: lastRetryAfter,
+                                       kind: lastFailureKind ?? .other) }
   }
 
   var initialImportRange: InitialImportRange
@@ -61,7 +63,7 @@ struct SyncMetadata: Codable, Equatable {
     case lastSuccessfulSyncAt
     case lastSampleCount
     case lastImportedCount
-    case lastRecovery, lastRetryAfter, lastGapBefore
+    case lastRecovery, lastRetryAfter, lastGapBefore, lastFailureKind
     case lastErrorMessage
     case initialImportRange
     case syncWatermark
@@ -100,6 +102,7 @@ struct SyncMetadata: Codable, Equatable {
     lastRecovery = try container.decodeIfPresent(SyncRecovery.self, forKey: .lastRecovery)
     lastRetryAfter = try container.decodeIfPresent(Date.self, forKey: .lastRetryAfter)
     lastGapBefore = try container.decodeIfPresent(Date.self, forKey: .lastGapBefore)
+    lastFailureKind = try? container.decodeIfPresent(SyncFailureKind.self, forKey: .lastFailureKind)
     lastErrorMessage = try container.decodeIfPresent(String.self, forKey: .lastErrorMessage)
     initialImportRange = try container.decodeIfPresent(InitialImportRange.self, forKey: .initialImportRange) ?? .default
     syncWatermark = try container.decodeIfPresent(Date.self, forKey: .syncWatermark) ?? lastSuccessfulSyncAt
@@ -160,6 +163,7 @@ final class SyncMetadataStore {
     metadata.historyScopeID = UUID()
     metadata.lastGapBefore = nil
     metadata.lastRecovery = nil
+    metadata.lastFailureKind = nil
     metadata.lastRetryAfter = nil
     metadata.lastPermissionSkippedCount = nil
     metadata.syncWatermark = nil
@@ -196,6 +200,7 @@ final class SyncMetadataStore {
     metadata.lastGapBefore = gapBefore
     metadata.lastRetryAfter = nil
     metadata.lastRecovery = nil
+    metadata.lastFailureKind = nil
     metadata.lastPermissionSkippedCount = permissionSkippedCount
     metadata.lastErrorMessage = nil
     save()
@@ -205,6 +210,7 @@ final class SyncMetadataStore {
     metadata.lastErrorMessage = failure.message
     metadata.lastRecovery = failure.recovery
     metadata.lastRetryAfter = failure.retryAfter
+    metadata.lastFailureKind = failure.kind
     save()
   }
 

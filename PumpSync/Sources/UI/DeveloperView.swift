@@ -55,7 +55,7 @@ struct DeveloperView: View {
       }
       .headerProminence(.increased)
     }
-    .navigationTitle("Support & diagnostics")
+    .navigationTitle("Support and diagnostics")
   }
 
   private var inspectUnavailableReason: String? {

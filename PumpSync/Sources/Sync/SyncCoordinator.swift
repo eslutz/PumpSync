@@ -46,10 +46,30 @@ struct SyncCompletion: Equatable {
   let completedAt: Date
 }
 
+/// Names the problem in the Sync status card. Older stored failures decode as `.other`.
+enum SyncFailureKind: String, Codable {
+  case network
+  case signIn
+  case healthAccess
+  case rateLimited
+  case other
+}
+
 struct SyncFailure: Equatable {
   let message: String
   let recovery: SyncRecovery
   var retryAfter: Date?
+  var kind: SyncFailureKind = .other
+
+  /// The kind shown to people: recovery decides it when the failure needs a different fix.
+  var displayKind: SyncFailureKind {
+    switch recovery {
+    case .account: .signIn
+    case .health: .healthAccess
+    case .waitAndRetry: .rateLimited
+    case .retry, .none: kind
+    }
+  }
 }
 
 enum SyncOperationState: Equatable {
@@ -199,7 +219,7 @@ final class SyncCoordinator {
   }
 
   func applyScreenshotFailure(recovery: SyncRecovery = .retry) {
-    operationState = .failed(SyncFailure(message: recovery == .account ? "Check your connection settings before syncing again." : "Sync could not be completed. Try again.", recovery: recovery))
+    operationState = .failed(SyncFailure(message: recovery == .account ? "Check your connection settings before syncing again." : "PumpSync could not reach Tandem. Check your connection and try again.", recovery: recovery, kind: .network))
   }
 #endif
 
@@ -548,7 +568,8 @@ final class SyncCoordinator {
           retryAfter = deadline
         default: recovery = .retry
         }
-        failure = SyncFailure(message: providerError.localizedDescription, recovery: recovery, retryAfter: retryAfter)
+        failure = SyncFailure(message: providerError.localizedDescription, recovery: recovery, retryAfter: retryAfter,
+                              kind: providerError == .unavailable ? .network : .other)
       } else if let importError = error as? HealthImportError {
         failure = SyncFailure(message: importError.localizedDescription, recovery: .retry)
       } else if isHealthAuthorizationFailure(error) {

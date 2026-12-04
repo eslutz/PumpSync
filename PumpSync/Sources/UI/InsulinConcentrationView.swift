@@ -13,28 +13,47 @@ struct InsulinConcentrationView: View {
 
 private struct InsulinConcentrationForm: View {
   @Binding var concentration: InsulinConcentration
+  @State private var pendingConcentration: InsulinConcentration?
 
   var body: some View {
     Form {
       Section {
-        Picker("Insulin concentration", selection: $concentration) {
-          ForEach(InsulinConcentration.allCases) { choice in Text(choice.title).tag(choice) }
+        ForEach(InsulinConcentration.allCases) { choice in
+          Button { choose(choice) } label: {
+            HStack(spacing: 10) {
+              VStack(alignment: .leading, spacing: 2) {
+                Text(choice.title)
+                  .fontWeight(choice == concentration ? .semibold : .regular)
+                  .foregroundStyle(Color.primary)
+                Text(InsulinConcentrationPresentation.optionDetail(for: choice))
+                  .font(.subheadline)
+                  .foregroundStyle(Color.secondaryText)
+              }
+              .fixedSize(horizontal: false, vertical: true)
+              Spacer(minLength: 8)
+              if choice == concentration {
+                Image(systemName: "checkmark")
+                  .fontWeight(.semibold)
+                  .foregroundStyle(.tint)
+                  .accessibilityHidden(true)
+              }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+          }
+          .accessibilityAddTraits(choice == concentration ? .isSelected : [])
+          .accessibilityIdentifier("Concentration-\(choice.title)")
         }
-        .pickerStyle(.inline)
-        .labelsHidden()
-        Text(InsulinConcentrationPresentation.effect(for: concentration))
-          .font(.body)
-          .foregroundStyle(Color.primary)
-          .fixedSize(horizontal: false, vertical: true)
       } header: {
-        Text("Current setting")
-          .foregroundStyle(Color.primary)
+        Text("Concentration in your pump")
+          .foregroundStyle(Color.secondaryText)
+      } footer: {
+        Text("Applies to future imports only. Your pump settings don’t change.")
+          .foregroundStyle(Color.secondaryText)
+          .fixedSize(horizontal: false, vertical: true)
       }
-      .headerProminence(.increased)
 
       Section {
-        Text("Applies to future imports. Existing Apple Health records and pump settings stay the same.")
-          .fixedSize(horizontal: false, vertical: true)
         NavigationLink {
           InsulinConversionExplanation()
         } label: {
@@ -49,6 +68,23 @@ private struct InsulinConcentrationForm: View {
     }
     .navigationTitle("Insulin concentration")
     .navigationBarTitleDisplayMode(.inline)
+    .confirmationDialog(
+      pendingConcentration.map { InsulinConcentrationPresentation.confirmationTitle(for: $0) } ?? "",
+      isPresented: Binding(get: { pendingConcentration != nil }, set: { if !$0 { pendingConcentration = nil } }),
+      titleVisibility: .visible,
+      presenting: pendingConcentration
+    ) { choice in
+      Button("Use \(choice.title)") { concentration = choice }
+      Button("Cancel", role: .cancel) {}
+    } message: { choice in
+      Text(InsulinConcentrationPresentation.confirmationMessage(for: choice))
+    }
+  }
+
+  /// A non-standard value multiplies every dose saved to Apple Health, so it needs a second look.
+  private func choose(_ choice: InsulinConcentration) {
+    guard choice != concentration else { return }
+    if choice == .u100 { concentration = choice } else { pendingConcentration = choice }
   }
 }
 
@@ -107,8 +143,17 @@ private struct InsulinConversionExplanation: View {
 }
 
 enum InsulinConcentrationPresentation {
-  static func effect(for concentration: InsulinConcentration) -> String {
-    String(localized: "Apple Health imports use \(concentration.healthMultiplierFactor)× the pump-reported insulin amount.")
+  static func optionDetail(for concentration: InsulinConcentration) -> String {
+    if concentration == .u100 { return String(localized: "Standard. Saved as reported (×1).") }
+    return String(localized: "Saved as \(concentration.healthMultiplierFactor)× the reported amount.")
+  }
+
+  static func confirmationTitle(for concentration: InsulinConcentration) -> String {
+    String(localized: "Use \(concentration.title) for future imports?")
+  }
+
+  static func confirmationMessage(for concentration: InsulinConcentration) -> String {
+    String(localized: "Insulin saved to Apple Health will be \(concentration.healthMultiplierFactor) times what your pump reports. Check this against your prescription or care team first.")
   }
 }
 

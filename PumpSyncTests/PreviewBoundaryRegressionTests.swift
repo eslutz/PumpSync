@@ -19,7 +19,9 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
       let before = metadata.metadata
       await preview.load()
       let lastRequest = await source.requests.last
-      XCTAssertEqual(lastRequest?.minDate, sameAccount ? cursor : before.initialImportRange.minimumDate(relativeTo: Date()))
+      let expected = sameAccount ? cursor : before.initialImportRange.minimumDate(relativeTo: Date())
+      // The default range starts from now, so allow for the time the load took.
+      XCTAssertEqual(try XCTUnwrap(lastRequest?.minDate).timeIntervalSince1970, expected.timeIntervalSince1970, accuracy: 5)
       XCTAssertEqual(metadata.metadata, before)
       guard case .ready = preview.controller.state else { return XCTFail("Expected read-only inspection") }
     }
