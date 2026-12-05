@@ -1,6 +1,6 @@
-# App Store Accessibility Support
+# App Store Accessibility Labels
 
-PumpSync should claim the following App Store accessibility labels once the manual validation checklist below passes on iPhone and iPad:
+PumpSync claims these accessibility labels in App Store Connect for iPhone and iPad:
 
 - VoiceOver
 - Voice Control
@@ -10,7 +10,7 @@ PumpSync should claim the following App Store accessibility labels once the manu
 - Sufficient Contrast
 - Reduced Motion
 
-Do not claim Captions or Audio Descriptions: no common task uses audio or video.
+Every common task below must work with each claimed feature. Recheck them with the manual validation before each release.
 
 ## Common task matrix
 
@@ -47,4 +47,4 @@ The UI tests (run locally with `Scripts/ios/run-full-tests.sh`) cover:
 - Dark appearance on core screens, and iPad screen coverage.
 - Unique accessible names for diagnostics actions, and concentration choices with native selection and adequate targets.
 
-These tests are a guardrail. Claiming a label in App Store Connect still requires the manual validation above.
+These tests are a guardrail. They do not replace the manual validation above.
