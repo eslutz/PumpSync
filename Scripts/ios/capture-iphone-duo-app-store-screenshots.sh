@@ -6,6 +6,10 @@
 # (Closed for the outer display, Open for the inner display). Each export is
 # checked against App Store Connect's iPhone Duo sizes, so a capture taken in
 # the wrong fold state fails instead of producing an unusable image.
+#
+# For non-interactive runs (for example an agent), set the fold state
+# yourself and pass DUO_DISPLAY=outer or DUO_DISPLAY=inner: the script then
+# captures only that display, without pausing.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -13,6 +17,7 @@ DEVICE_NAME="${DEVICE_NAME:-iPhone Duo}"
 WORK_DIR="${WORK_DIR:-/tmp/PumpSync-iPhone-Duo-App-Store-Screenshots}"
 DERIVED_DATA="${WORK_DIR}/DerivedData"
 OUTPUT_DIR="${OUTPUT_DIR:-${ROOT_DIR}/Documentation/app-store/listing-screenshots}"
+DUO_DISPLAY="${DUO_DISPLAY:-}"
 
 # The iPhone screenshot test drives the same seven screens on any iPhone. Its
 # attachment names keep the historical iphone-6-7 prefix; this script renames
@@ -35,10 +40,20 @@ DISPLAYS=(
   "inner|Open|2007x2853"
 )
 
-if [[ ! -t 0 ]]; then
-  echo "Run this script from an interactive terminal: it pauses for you to fold and unfold the simulator." >&2
-  exit 1
-fi
+case "${DUO_DISPLAY}" in
+  "")
+    if [[ ! -t 0 ]]; then
+      echo "Run this script from an interactive terminal, or set the fold state and pass DUO_DISPLAY=outer or DUO_DISPLAY=inner." >&2
+      exit 1
+    fi
+    ;;
+  outer) DISPLAYS=("${DISPLAYS[0]}") ;;
+  inner) DISPLAYS=("${DISPLAYS[1]}") ;;
+  *)
+    echo "DUO_DISPLAY must be outer or inner." >&2
+    exit 1
+    ;;
+esac
 
 # Picks the newest installed iOS runtime that supports the iPhone Duo, then
 # reuses a simulator of that device type and runtime: the stock name first,
@@ -76,15 +91,19 @@ select_simulator() {
   fi
 }
 
-# Moves every existing iPhone Duo listing image, including screens that are no
+# Moves every existing iPhone Duo listing image for the displays being captured, including screens that are no
 # longer captured, into a timestamped zip so the directory only holds the new set.
 archive_existing_screenshots() {
   local existing=()
   local path
 
+  local entry display
   shopt -s nullglob
-  for path in "${OUTPUT_DIR}"/iphone-duo-*-app-store-listing-*.png; do
-    existing+=("$(basename "${path}")")
+  for entry in "${DISPLAYS[@]}"; do
+    display="${entry%%|*}"
+    for path in "${OUTPUT_DIR}"/iphone-duo-"${display}"-app-store-listing-*.png; do
+      existing+=("$(basename "${path}")")
+    done
   done
   shopt -u nullglob
 
@@ -138,9 +157,11 @@ for entry in "${DISPLAYS[@]}"; do
   result_bundle="${WORK_DIR}/${display}.xcresult"
   attachments_dir="${WORK_DIR}/${display}-attachments"
 
-  echo
-  echo "Set the ${DEVICE_NAME} simulator to ${fold_state} in Device Hub (${display} display), wait for it to settle, then press Return."
-  read -r
+  if [[ -z "${DUO_DISPLAY}" ]]; then
+    echo
+    echo "Set the ${DEVICE_NAME} simulator to ${fold_state} in Device Hub (${display} display), wait for it to settle, then press Return."
+    read -r
+  fi
 
   xcodebuild test-without-building \
     -project "${ROOT_DIR}/PumpSync.xcodeproj" \

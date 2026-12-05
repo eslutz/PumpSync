@@ -38,6 +38,8 @@ The iPhone Duo screenshots are captured from an iPhone Duo simulator on the newe
 Scripts/ios/capture-iphone-duo-app-store-screenshots.sh
 ```
 
+For a non-interactive run, such as from an agent, set the fold state first and capture one display per run with `DUO_DISPLAY=outer` (Closed) or `DUO_DISPLAY=inner` (Open).
+
 It writes `iphone-duo-outer-app-store-listing-*.png` and `iphone-duo-inner-app-store-listing-*.png`, with the same seven screens and numbering as the iPhone set.
 
 ## November 5, 2026 refresh
