@@ -32,6 +32,14 @@ Scripts/ios/capture-ipad-app-store-screenshots.sh
 - `ipad-pro-13-app-store-listing-08-data-handling.png`: App Store listing screenshot for data handling.
 - `ipad-pro-13-app-store-listing-09-developer.png`: App Store listing screenshot for diagnostics and support export.
 
+The iPhone Duo screenshots are captured from the iPhone Duo simulator (Xcode 27.1 or later, latest installed iOS runtime) using the same iPhone screenshot test, once per display. App Store Connect treats the two displays as separate screenshot sets: outer `1398 x 2034` and inner `2007 x 2853` (landscape also accepted). XCUITest and `simctl` cannot fold the simulator, so the script pauses before each pass: set the simulator to **Closed** in Device Hub for the outer display, then **Open** for the inner display, and press Return. It sets the simulator to light mode, builds once, and fails if an image does not match the expected size for that display. Run it from an interactive terminal:
+
+```sh
+Scripts/ios/capture-iphone-duo-app-store-screenshots.sh
+```
+
+It writes `iphone-duo-outer-app-store-listing-*.png` and `iphone-duo-inner-app-store-listing-*.png`, with the same seven screens and numbering as the iPhone set.
+
 ## November 5, 2026 refresh
 
 iPhone source: frontend `3bf79a6` plus a DEBUG-only policy-test seam, iPhone 18 Pro Max / iOS 27.0 in light mode, using the current Debug screenshot fixture. `testIPhoneAppStoreScreenshots` passed on November 5; result `/tmp/PumpSyncLightIPhone-20261105.xcresult`. Screenshots use isolated fixture data; they do not demonstrate real HealthKit writes, App Attest, or subscription purchase acceptance. Capture acceptance is separate from the pinned release preflight.

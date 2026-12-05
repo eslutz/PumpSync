@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# Captures App Store listing screenshots for both iPhone Duo displays.
+#
+# XCUITest and simctl have no fold control, so the script pauses before each
+# display and asks you to set the simulator's fold state in Device Hub
+# (Closed for the outer display, Open for the inner display). Each export is
+# checked against App Store Connect's iPhone Duo sizes, so a capture taken in
+# the wrong fold state fails instead of producing an unusable image.
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+DEVICE_NAME="${DEVICE_NAME:-iPhone Duo}"
+WORK_DIR="${WORK_DIR:-/tmp/PumpSync-iPhone-Duo-App-Store-Screenshots}"
+DERIVED_DATA="${WORK_DIR}/DerivedData"
+OUTPUT_DIR="${OUTPUT_DIR:-${ROOT_DIR}/Documentation/app-store/listing-screenshots}"
+
+# The iPhone screenshot test drives the same seven screens on any iPhone. Its
+# attachment names keep the historical iphone-6-7 prefix; this script renames
+# them per display.
+TEST_ID="PumpSyncUITests/PumpSyncUITests/testIPhoneAppStoreScreenshots"
+SOURCE_PREFIX="iphone-6-7"
+SCREENS=(
+  "app-store-listing-01-status-overview.png"
+  "app-store-listing-02-sync-workflow.png"
+  "app-store-listing-03-settings-pumpsync.png"
+  "app-store-listing-06-tandem-account.png"
+  "app-store-listing-07-apple-health.png"
+  "app-store-listing-08-data-handling.png"
+  "app-store-listing-09-developer.png"
+)
+
+# display|fold state to set|accepted portrait size (landscape is also accepted)
+DISPLAYS=(
+  "outer|Closed|1398x2034"
+  "inner|Open|2007x2853"
+)
+
+if [[ ! -t 0 ]]; then
+  echo "Run this script from an interactive terminal: it pauses for you to fold and unfold the simulator." >&2
+  exit 1
+fi
+
+simulator_udid() {
+  xcrun simctl list devices available -j | ruby -rjson -e '
+    name = ARGV[0]
+    devices = JSON.parse(STDIN.read).fetch("devices")
+    runtime, device = devices
+      .select { |key, _| key.include?("SimRuntime.iOS-") }
+      .flat_map { |key, list| list.map { |entry| [key, entry] } }
+      .select { |_, entry| entry["name"] == name }
+      .max_by { |key, _| key[/iOS-([\d-]+)\z/, 1].to_s.split("-").map(&:to_i) }
+    exit unless device
+    STDERR.puts "Using #{name} on #{runtime.sub(/.*SimRuntime\./, "")}"
+    puts device.fetch("udid")
+  ' "${DEVICE_NAME}"
+}
+
+# Reuse an existing simulator; create one with the stock name only when the
+# device type and runtime combination is missing (see AGENTS.md).
+create_simulator() {
+  xcrun simctl list -j devicetypes runtimes | ruby -rjson -e '
+    name = ARGV[0]
+    data = JSON.parse(STDIN.read)
+    type = data.fetch("devicetypes").find { |entry| entry["name"] == name }
+    abort "Xcode has no #{name} device type. Install Xcode 27.1 or later." unless type
+    runtime = data.fetch("runtimes")
+      .select { |entry| entry["platform"] == "iOS" && entry["isAvailable"] }
+      .select { |entry| entry.fetch("supportedDeviceTypes", []).any? { |supported| supported["identifier"] == type["identifier"] } }
+      .max_by { |entry| entry["version"].split(".").map(&:to_i) }
+    abort "No installed iOS runtime supports #{name}. Install the iOS 27.1 or later simulator runtime." unless runtime
+    puts "#{type["identifier"]} #{runtime["identifier"]}"
+  ' "${DEVICE_NAME}"
+}
+
+archive_existing_screenshots() {
+  local existing=()
+  local display screen
+
+  for display in outer inner; do
+    for screen in "${SCREENS[@]}"; do
+      if [[ -f "${OUTPUT_DIR}/iphone-duo-${display}-${screen}" ]]; then
+        existing+=("iphone-duo-${display}-${screen}")
+      fi
+    done
+  done
+
+  if (( ${#existing[@]} == 0 )); then
+    echo "No existing iPhone Duo App Store screenshots to archive."
+    return
+  fi
+
+  local archive_dir archive_name
+  archive_dir="${OUTPUT_DIR}/archive"
+  archive_name="iphone-duo-app-store-screenshots-$(date -u +%Y%m%dT%H%M%SZ).zip"
+  mkdir -p "${archive_dir}"
+
+  (
+    cd "${OUTPUT_DIR}"
+    zip -q "${archive_dir}/${archive_name}" "${existing[@]}"
+  )
+
+  echo "Archived ${#existing[@]} existing iPhone Duo App Store screenshots to ${archive_dir}/${archive_name}"
+}
+
+pixel_size() {
+  sips -g pixelWidth -g pixelHeight "$1" | awk '
+    /pixelWidth/ { width = $2 }
+    /pixelHeight/ { height = $2 }
+    END { print width "x" height }
+  '
+}
+
+UDID="$(simulator_udid)"
+if [[ -z "${UDID}" ]]; then
+  simulator_spec="$(create_simulator)"
+  read -r device_type runtime <<<"${simulator_spec}"
+  UDID="$(xcrun simctl create "${DEVICE_NAME}" "${device_type}" "${runtime}")"
+  echo "Created ${DEVICE_NAME} simulator ${UDID}"
+fi
+xcrun simctl boot "${UDID}" 2>/dev/null || true
+xcrun simctl bootstatus "${UDID}" -b >/dev/null
+xcrun simctl ui "${UDID}" appearance light
+open -a Simulator --args -CurrentDeviceUDID "${UDID}"
+
+rm -rf "${WORK_DIR}"
+mkdir -p "${WORK_DIR}" "${OUTPUT_DIR}"
+archive_existing_screenshots
+
+xcodebuild build-for-testing \
+  -project "${ROOT_DIR}/PumpSync.xcodeproj" \
+  -scheme PumpSync \
+  -destination "id=${UDID}" \
+  -derivedDataPath "${DERIVED_DATA}"
+
+for entry in "${DISPLAYS[@]}"; do
+  IFS='|' read -r display fold_state expected_size <<<"${entry}"
+  expected_width="${expected_size%x*}"
+  expected_height="${expected_size#*x}"
+  result_bundle="${WORK_DIR}/${display}.xcresult"
+  attachments_dir="${WORK_DIR}/${display}-attachments"
+
+  echo
+  echo "Set the ${DEVICE_NAME} simulator to ${fold_state} in Device Hub (${display} display), wait for it to settle, then press Return."
+  read -r
+
+  xcodebuild test-without-building \
+    -project "${ROOT_DIR}/PumpSync.xcodeproj" \
+    -scheme PumpSync \
+    -destination "id=${UDID}" \
+    -derivedDataPath "${DERIVED_DATA}" \
+    -only-testing:"${TEST_ID}" \
+    -resultBundlePath "${result_bundle}"
+
+  mkdir -p "${attachments_dir}"
+  xcrun xcresulttool export attachments \
+    --path "${result_bundle}" \
+    --output-path "${attachments_dir}"
+
+  for screen in "${SCREENS[@]}"; do
+    source_name="${SOURCE_PREFIX}-${screen}"
+    target_name="iphone-duo-${display}-${screen}"
+    source_path="$(
+      ruby -rjson -e '
+        manifest = JSON.parse(File.read(ARGV[0]))
+        expected = ARGV[1]
+        stem = expected.sub(/\.png\z/, "")
+        attachment = manifest.flat_map { |test| test.fetch("attachments", []) }.find do |entry|
+          suggested = entry.fetch("suggestedHumanReadableName", "")
+          suggested == expected || suggested.start_with?("#{stem}_")
+        end
+        puts attachment.fetch("exportedFileName", "") if attachment
+      ' "${attachments_dir}/manifest.json" "${source_name}"
+    )"
+
+    if [[ -z "${source_path}" ]]; then
+      echo "Missing exported attachment for ${source_name}" >&2
+      exit 1
+    fi
+
+    actual_size="$(pixel_size "${attachments_dir}/${source_path}")"
+    if [[ "${actual_size}" != "${expected_width}x${expected_height}" && "${actual_size}" != "${expected_height}x${expected_width}" ]]; then
+      echo "${target_name} is ${actual_size}; the ${display} display needs ${expected_size} (or landscape). Check that the simulator is ${fold_state}." >&2
+      exit 1
+    fi
+
+    # Preserve the simulator's native geometry; never crop or stretch app UI.
+    cp "${attachments_dir}/${source_path}" "${OUTPUT_DIR}/${target_name}"
+    echo "${target_name}: ${actual_size}"
+  done
+done
+
+echo "iPhone Duo App Store screenshots exported to ${OUTPUT_DIR}"
