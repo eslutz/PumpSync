@@ -112,7 +112,6 @@ const ICON = "../../../../PumpSync/Resources/AppIcon.icon/Assets/";
 const P = new URLSearchParams(location.search);
 const LAYOUTS = {
   // Canvas size and Apple's art safe area (x, y, w, h) from the App Store Connect creative asset specifications.
-  universal: { w: 5244, h: 2950, safe: [1921, 660, 1402, 962] },
   header:    { w: 3840, h: 1646, safe: [1097, 493, 1646, 661] },
   search:    { w: 3840, h: 2560, safe: [836, 765, 2168, 1030] },
 };
@@ -173,19 +172,7 @@ const PHRASE = 'Your pump records,<br><span class="soft">in Apple Health.</span>
 
 const fitWidth = (el, maxW) => { let f = parseFloat(el.style.fontSize); while (el.offsetWidth > maxW) { f -= 2; el.style.fontSize = f + "px"; } };
 
-if (P.get("layout") === "universal") {
-  const cx = sx + sw / 2;
-  rings(cx, sy + sh / 2, [900, 1300, 1750, 2250]);
-  const isz = 440;
-  icon(cx - isz / 2, sy + 10, isz);
-  const t = phrase(PHRASE, 0, 0, 150, "center");
-  fitWidth(t, sw * 0.92);
-  t.style.left = (cx - t.offsetWidth / 2) + "px";
-  t.style.top = (sy + sh - t.offsetHeight - 10) + "px";
-  // Auxiliary art: real app UI either side, free to crop.
-  card("t-status", 330, 1050, 3.4);
-  card("t-history", 3700, 1030, 3.4);
-} else if (P.get("layout") === "header") {
+if (P.get("layout") === "header") {
   rings(L.w / 2, L.h / 2, [760, 1100, 1500, 1950]);
   const isz = 560;
   const t = phrase(PHRASE, 0, 0, 132);
