@@ -17,7 +17,7 @@ for target in full.values():
     assert target.get('skipped') == 'NO'
     assert target.find('SelectedTests') is None
     assert target.find('SkippedTests') is None
-lean = targets('PumpSync Cloud Smoke')
+lean = targets('PumpSync Smoke')
 assert set(lean) == set(full)
 assert all(t.get('skipped') == 'NO' for t in lean.values())
 assert lean['PumpSyncTests'].find('SelectedTests') is None

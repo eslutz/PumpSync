@@ -1,6 +1,6 @@
 # App Store Creative Assets
 
-Images for the product page header and search results in App Store Connect (**App Information → Creative Assets**). They follow Apple's [creative asset specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/creative-assets-specifications) and [asset best practices](https://developer.apple.com/app-store/asset-best-practices/) as of December 5, 2026.
+Images for the product page header and search results in App Store Connect (**App Information → Creative Assets**). See Apple's [creative asset specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/creative-assets-specifications) and [asset best practices](https://developer.apple.com/app-store/asset-best-practices/).
 
 | File | Upload as | Size | Apple's art safe area (x, y, w × h) |
 | --- | --- | --- | --- |

@@ -23,7 +23,7 @@ for size in extra-small small medium large extra-large extra-extra-large extra-e
   echo "Checking actual simulator content size: $size"
   xcrun simctl ui "$device_id" content_size "$size"
   xcrun simctl ui "$device_id" content_size > "$results_dir/$size-setting.txt"
-  PUMPSYNC_TEST_LOG="$results_dir/$size.log" bash Scripts/ios/validate-tests.sh \
+  PUMPSYNC_TEST_LOG="$results_dir/$size.log" bash Scripts/ios/run-tests.sh \
     -jobs 1 -parallel-testing-enabled NO -derivedDataPath "$derived_data_path" \
     -only-testing:PumpSyncUITests/PumpSyncUITests/testDesignReviewAdaptiveReachability \
     -resultBundlePath "$results_dir/$size.xcresult" > "$results_dir/$size-console.log" 2>&1

@@ -7,12 +7,12 @@ import shutil
 import subprocess
 import tempfile
 
-source = Path(__file__).resolve().parents[2] / 'Scripts/ios/validate-tests.sh'
+source = Path(__file__).resolve().parents[2] / 'Scripts/ios/run-tests.sh'
 with tempfile.TemporaryDirectory(prefix='pumpsync-test-runner-') as temporary:
     root = Path(temporary)
     scripts = root / 'Scripts/ios'
     scripts.mkdir(parents=True)
-    shutil.copyfile(source, scripts / 'validate-tests.sh')
+    shutil.copyfile(source, scripts / 'run-tests.sh')
     shutil.copyfile(source.parents[1] / 'validate-swift.sh', scripts.parent / 'validate-swift.sh')
     tools = root / 'bin'
     tools.mkdir()
@@ -32,6 +32,7 @@ printf 'Apple Swift version %s (fixture)\\n' "${FAKE_SWIFT_VERSION:-6.4.2}"
     base = os.environ.copy()
     for key in ['PUMPSYNC_DERIVED_DATA_PATH', 'FAKE_OUTPUT', 'FAKE_STATUS']:
         base.pop(key, None)
+    base['PUMPSYNC_REPORT_STATUS'] = '0'
     base.update(PATH=f'{tools}:{base["PATH"]}', CAPTURE=str(root / 'args.json'),
                 PUMPSYNC_TEST_LOG=str(root / 'test.log'),
                 PUMPSYNC_TEST_DESTINATION='platform=iOS Simulator,id=fixture')
@@ -49,21 +50,23 @@ printf 'Apple Swift version %s (fixture)\\n' "${FAKE_SWIFT_VERSION:-6.4.2}"
         ('warnings rejected', {'FAKE_OUTPUT': 'warning: fixture'}, [], [], 1),
     ]
     for name, extra, arguments, expected, status in cases:
-        result = subprocess.run(['/bin/bash', str(scripts / 'validate-tests.sh'), *arguments],
+        result = subprocess.run(['/bin/bash', str(scripts / 'run-tests.sh'), *arguments],
                                 env={**base, **extra}, text=True, capture_output=True)
         assert result.returncode == status, (name, result.returncode, result.stdout, result.stderr)
         actual = json.loads((root / 'args.json').read_text())
         assert actual == prefix + expected, (name, actual)
         print(f'PASS: {name}')
     for version in ('6.3.3', '6.5.0'):
-        result = subprocess.run(['/bin/bash', str(scripts / 'validate-tests.sh')],
+        result = subprocess.run(['/bin/bash', str(scripts / 'run-tests.sh')],
                                 env={**base, 'FAKE_SWIFT_VERSION': version}, text=True, capture_output=True)
         assert result.returncode == 1 and 'Swift 6.4 compiler' in result.stderr, (version, result)
         print(f'PASS: reject Swift {version}')
     # Run the actual selector with synthetic simctl JSON. The boot boundary
     # intentionally exits so this test can never boot or modify a simulator.
-    preflight = scripts / 'validate-cloud-tests.sh'
+    preflight = scripts / 'run-full-tests.sh'
     shutil.copyfile(source.with_name(preflight.name), preflight)
+    shutil.copyfile(source.with_name('select-compact-simulator.sh'), scripts / 'select-compact-simulator.sh')
+    shutil.copyfile(source.with_name('report-test-status.sh'), scripts / 'report-test-status.sh')
     (tools / 'xcrun').write_text('''#!/usr/bin/env python3
 import json, os, sys
 args = sys.argv[1:]
@@ -103,7 +106,7 @@ else:
         calls_file.write_text('')
         inventory_by_runtime = {'devices': {runtime: inventory, 'other-runtime': [booted]}}
         env = {**base, 'FAKE_OUTPUT': 'Xcode 27.2', 'RUNTIME': runtime, 'SIM_CALLS': str(calls_file),
-               'DEVICE_LIST': json.dumps(inventory_by_runtime), 'PUMPSYNC_CLOUD_RESULTS_DIR': str(root / 'results')}
+               'DEVICE_LIST': json.dumps(inventory_by_runtime), 'PUMPSYNC_FULL_RESULTS_DIR': str(root / 'results')}
         result = subprocess.run(['/bin/bash', str(preflight)], env=env, text=True, capture_output=True)
         assert result.returncode == 42, (name, result.stdout, result.stderr)
         calls = [json.loads(line) for line in calls_file.read_text().splitlines()]
@@ -111,4 +114,56 @@ else:
         assert creations == ([['simctl', 'create', stock_name, model, runtime]] if create else []), (name, calls)
         assert calls[-1] == ['simctl', 'bootstatus', selected, '-b'], (name, calls)
         print(f'PASS: {name}')
+    # Focused reruns accept only test filters and one supported text size, use
+    # the same compact simulator, and restore the original text size.
+    focused = scripts / 'run-focused-tests.sh'
+    shutil.copyfile(source.with_name(focused.name), focused)
+    (tools / 'xcrun').write_text('''#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+if args == ['swiftc', '--version']:
+    print('Apple Swift version 6.4.2 (fixture)')
+    sys.exit(0)
+with open(os.environ['SIM_CALLS'], 'a') as calls:
+    print(json.dumps(args), file=calls)
+if args == ['simctl', 'list', 'devices', 'available', '--json']:
+    print(os.environ['DEVICE_LIST'])
+elif args == ['simctl', 'ui', 'stock', 'content_size']:
+    print('medium')
+''')
+    (tools / 'xcrun').chmod(0o755)
+    calls_file = root / 'sim-calls.jsonl'
+    env = {**base, 'SIM_CALLS': str(calls_file), 'PUMPSYNC_FOCUSED_RESULTS_DIR': str(root / 'focused'),
+           'DEVICE_LIST': json.dumps({'devices': {runtime: [stock]}})}
+    for name, arguments in [('no tests', []), ('unsupported text size', ['--text-size', 'huge', '-only-testing:A']),
+                            ('unfiltered extra argument', ['-only-testing:A', '-jobs', '4'])]:
+        calls_file.write_text('')
+        result = subprocess.run(['/bin/bash', str(focused), *arguments], env=env, text=True, capture_output=True)
+        assert result.returncode == 2 and calls_file.read_text() == '', (name, result)
+        print(f'PASS: focused rerun rejects {name}')
+    calls_file.write_text('')
+    tests = ['-only-testing:PumpSyncTests/SyncTests/testA', '-only-testing:PumpSyncUITests/PumpSyncUITests/testAppLaunches']
+    result = subprocess.run(['/bin/bash', str(focused), '--text-size', 'accessibility-extra-extra-extra-large', *tests],
+                            env=env, text=True, capture_output=True)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    actual = json.loads((root / 'args.json').read_text())
+    bundle = str((root / 'focused').resolve() / 'focused.xcresult')
+    assert actual == ['test', '-project', 'PumpSync.xcodeproj', '-scheme', 'PumpSync', '-destination',
+                      'platform=iOS Simulator,id=stock', '-jobs', '1', '-parallel-testing-enabled', 'NO',
+                      *tests, '-resultBundlePath', bundle], actual
+    sizes = [args[-1] for args in map(json.loads, calls_file.read_text().splitlines())
+             if args[:2] == ['simctl', 'ui'] and len(args) == 5]
+    assert sizes == ['accessibility-extra-extra-extra-large', 'medium'], sizes
+    print('PASS: focused rerun uses the compact simulator and restores text size')
+    native = '-only-testing:PumpSyncUITests/NativeRefactorUITests/testNativeTypographyAndFinalContentFollowSystemTextSize'
+    for name, output, status in [
+        ('missing typography evidence', 'Tests passed', 1),
+        ('wrong observed category', 'NATIVE_TYPOGRAPHY category=UICTContentSizeCategoryL bodyLineHeight=1', 1),
+        ('matching observed category',
+         'NATIVE_TYPOGRAPHY category=UICTContentSizeCategoryAccessibilityXXXL bodyLineHeight=1', 0),
+    ]:
+        result = subprocess.run(['/bin/bash', str(focused), '--text-size', 'accessibility-extra-extra-extra-large',
+                                 native], env={**env, 'FAKE_OUTPUT': output}, text=True, capture_output=True)
+        assert result.returncode == status, (name, result.stdout, result.stderr)
+        print(f'PASS: focused rerun typography check, {name}')
 print('Test runner regression checks passed.')

@@ -1,27 +1,34 @@
 # App Store Listing Screenshots
 
-The direct Tandem app produces seven screenshots per platform. The November 5 listing assets document the earlier hosted release.
+The direct Tandem app produces ten screenshots per captured display and orientation using isolated fixture data.
 
-Each capture script archives the existing screenshots for its platform before replacing them. Archives are written to `archive/` in this directory with timestamped names.
+Set `SCREENSHOT_SET=additional` on any capture command to export just the three supplementary screenshots, keeping the rest of the selected set in place:
 
-The iPhone screenshots are captured in light mode from the iPhone 18 Pro Max simulator using the screenshot UI-test fixture at its native `1320 x 2868` resolution. Set the selected simulator's appearance to light before capture and verify the output; the script does not change the simulator's appearance. Captures are not cropped or stretched. The historical `iphone-6-7` filename prefix is retained for upload continuity. Run:
+- `00-connect-tandem.png` shows the Connect Tandem step of first-launch setup.
+- `02a-sync-result-details.png` shows records received and saved from a successful sync.
+- `10-source-data.png` shows the source-data inspector populated with fixture records.
+
+All three scripts find their simulator the same way, through `Scripts/ios/select-listing-simulator.sh`. Set `SIMULATOR_UDID` to use a specific simulator. Otherwise the helper picks the newest installed iOS runtime that supports the device, reuses a simulator of that device and runtime (the stock name first, then a renamed one), and creates one with the stock name only when none exists. It boots the simulator, and the script switches it to light appearance. You don't need to boot anything beforehand.
+
+The iPhone screenshots for the medium Dynamic Island listing slot are captured from the 6.3-inch iPhone 18 Pro simulator at its native `1206 × 2622` resolution.
 
 ```sh
 Scripts/ios/capture-iphone-app-store-screenshots.sh
 ```
 
-- `iphone-6-7-app-store-listing-01-status-overview.png`: App Store listing screenshot for the initial Sync screen.
-- `iphone-6-7-app-store-listing-02-sync-workflow.png`: App Store listing screenshot for the Sync tab workflow.
-- `iphone-6-7-app-store-listing-03-settings-pumpsync.png`: App Store listing screenshot for account, Apple Health and import settings.
-- `iphone-6-7-app-store-listing-06-tandem-account.png`: App Store listing screenshot for Tandem account setup.
-- `iphone-6-7-app-store-listing-07-apple-health.png`: App Store listing screenshot for Apple Health access.
-- `iphone-6-7-app-store-listing-08-data-handling.png`: App Store listing screenshot for data handling.
-- `iphone-6-7-app-store-listing-09-developer.png`: App Store listing screenshot for diagnostics and support export.
+- `iphone-6-3-app-store-listing-01-status-overview.png`: App Store listing screenshot for the initial Sync screen.
+- `iphone-6-3-app-store-listing-02-sync-workflow.png`: App Store listing screenshot for the Sync tab workflow.
+- `iphone-6-3-app-store-listing-03-settings-pumpsync.png`: App Store listing screenshot for account, Apple Health and import settings.
+- `iphone-6-3-app-store-listing-06-tandem-account.png`: App Store listing screenshot for Tandem account setup.
+- `iphone-6-3-app-store-listing-07-apple-health.png`: App Store listing screenshot for Apple Health access.
+- `iphone-6-3-app-store-listing-08-data-handling.png`: App Store listing screenshot for data handling.
+- `iphone-6-3-app-store-listing-09-developer.png`: App Store listing screenshot for diagnostics and support export.
 
-The iPad screenshots are captured from the iPad Pro 13-inch simulator using the screenshot UI-test fixture. Run:
+The iPad screenshots are captured from the iPad Pro 13-inch simulator using the screenshot UI-test fixture. Choose **Full Screen Apps** in Settings under **Multitasking & Gestures**. The default captures portrait at `2064 × 2752`. The landscape run captures `2752 × 2064` and adds `-landscape` to the filename prefix.
 
 ```sh
 Scripts/ios/capture-ipad-app-store-screenshots.sh
+SCREENSHOT_ORIENTATION=landscape Scripts/ios/capture-ipad-app-store-screenshots.sh
 ```
 
 - `ipad-pro-13-app-store-listing-01-status-overview.png`: App Store listing screenshot for the initial Sync screen on iPad.
@@ -32,8 +39,18 @@ Scripts/ios/capture-ipad-app-store-screenshots.sh
 - `ipad-pro-13-app-store-listing-08-data-handling.png`: App Store listing screenshot for data handling.
 - `ipad-pro-13-app-store-listing-09-developer.png`: App Store listing screenshot for diagnostics and support export.
 
-## November 5, 2026 refresh
+The iPhone Duo screenshots are captured from an iPhone Duo simulator (Xcode 27.1 or later) using the same iPhone screenshot test, once per display. App Store Connect has one set of ten slots shared by the outer and inner displays. The portrait sizes are `1398 × 2034` for the outer display and `2007 × 2853` for the inner display. XCUITest and `simctl` cannot fold the simulator, so the script pauses before each pass: set the simulator to **Closed** in Device Hub for the outer display, then **Open** for the inner display, and press Return. It builds once, and fails if an image does not match the expected size for that display. Run it from an interactive terminal:
 
-iPhone source: frontend `3bf79a6` plus a DEBUG-only policy-test seam, iPhone 18 Pro Max / iOS 27.0 in light mode, using the current Debug screenshot fixture. `testIPhoneAppStoreScreenshots` passed on November 5; result `/tmp/PumpSyncLightIPhone-20261105.xcresult`. Screenshots use isolated fixture data; they do not demonstrate real HealthKit writes, App Attest, or subscription purchase acceptance. Capture acceptance is separate from the pinned release preflight.
+```sh
+Scripts/ios/capture-iphone-duo-app-store-screenshots.sh
+```
 
-iPad source: frontend commit `e5398db`, iPad Pro 13-inch (M5) / iOS 27.0 in light mode, native `2064 x 2752` capture. `testIPadAppStoreScreenshots` passed with no reported build warnings. The nine light-mode iPhone images replaced the dark listing set on November 5; the required medium-display assets inherit the large Dynamic Island set. The nine iPad images remain in their existing order. The old preview video was permanently deleted from Apple's Asset Library with explicit confirmation.
+For a non-interactive run, such as from an agent, set the fold state first and capture one display per run with `DUO_DISPLAY=outer` (Closed) or `DUO_DISPLAY=inner` (Open).
+
+The default writes portrait sets as `iphone-duo-outer-app-store-listing-*.png` and `iphone-duo-inner-app-store-listing-*.png`. For the inner display in landscape, set the simulator to **Open** and run:
+
+```sh
+DUO_DISPLAY=inner SCREENSHOT_ORIENTATION=landscape Scripts/ios/capture-iphone-duo-app-store-screenshots.sh
+```
+
+This writes the `iphone-duo-inner-landscape-app-store-listing-*.png` set at `2853 × 2007` alongside the portrait sets. The Duo outer display capture uses portrait.
