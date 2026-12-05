@@ -413,6 +413,7 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(result, .failed)
     XCTAssertEqual(failing.commitCount, 1)
     XCTAssertNil(metadata.metadata.lastSuccessfulSyncAt)
+    XCTAssertTrue(metadata.metadata.hasSavedRecords, "Apple Health kept the records, so the screen must not say none were saved")
     XCTAssertEqual(coordinator.attemptStore.history.first?.importCheckpoint, .ledgerCommitStarted)
   }
 }

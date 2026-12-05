@@ -125,10 +125,12 @@ final class AppServices {
       metadata.lastSampleCount = 48
       metadata.lastImportedCount = AppLaunchEnvironment.isScreenshotSyncSuccess ? 4 : 48
       metadata.lastPermissionSkippedCount = limitedHealth ? 2 : 0
+      metadata.hasSavedRecords = true
       if arguments.contains("--pumpsync-screenshot-ready") {
         // Setup finished from now: the first sync found nothing to copy.
         metadata.lastSampleCount = 0
         metadata.lastImportedCount = 0
+        metadata.hasSavedRecords = false
       }
     }
     if arguments.contains("--pumpsync-screenshot-recent-syncs"), metadata.lastSuccessfulSyncAt != nil {
