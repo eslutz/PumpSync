@@ -140,7 +140,7 @@ elif args == ['simctl', 'ui', 'stock', 'content_size']:
         assert result.returncode == 2 and calls_file.read_text() == '', (name, result)
         print(f'PASS: focused rerun rejects {name}')
     calls_file.write_text('')
-    tests = ['-only-testing:PumpSyncTests/SyncTests/testA', '-only-testing:PumpSyncUITests/PumpSyncUITests']
+    tests = ['-only-testing:PumpSyncTests/SyncTests/testA', '-only-testing:PumpSyncUITests/PumpSyncUITests/testAppLaunches']
     result = subprocess.run(['/bin/bash', str(focused), '--text-size', 'accessibility-extra-extra-extra-large', *tests],
                             env=env, text=True, capture_output=True)
     assert result.returncode == 0, (result.stdout, result.stderr)
@@ -153,4 +153,15 @@ elif args == ['simctl', 'ui', 'stock', 'content_size']:
              if args[:2] == ['simctl', 'ui'] and len(args) == 5]
     assert sizes == ['accessibility-extra-extra-extra-large', 'medium'], sizes
     print('PASS: focused rerun uses the compact simulator and restores text size')
+    native = '-only-testing:PumpSyncUITests/NativeRefactorUITests/testNativeTypographyAndFinalContentFollowSystemTextSize'
+    for name, output, status in [
+        ('missing typography evidence', 'Tests passed', 1),
+        ('wrong observed category', 'NATIVE_TYPOGRAPHY category=UICTContentSizeCategoryL bodyLineHeight=1', 1),
+        ('matching observed category',
+         'NATIVE_TYPOGRAPHY category=UICTContentSizeCategoryAccessibilityXXXL bodyLineHeight=1', 0),
+    ]:
+        result = subprocess.run(['/bin/bash', str(focused), '--text-size', 'accessibility-extra-extra-extra-large',
+                                 native], env={**env, 'FAKE_OUTPUT': output}, text=True, capture_output=True)
+        assert result.returncode == status, (name, result.stdout, result.stderr)
+        print(f'PASS: focused rerun typography check, {name}')
 print('Test runner regression checks passed.')
