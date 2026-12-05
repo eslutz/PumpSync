@@ -1,5 +1,7 @@
-import XCTest
+import ImageIO
 import UIKit
+import UniformTypeIdentifiers
+import XCTest
 
 @MainActor
 final class PumpSyncUITests: XCTestCase {
@@ -1811,10 +1813,34 @@ final class PumpSyncUITests: XCTestCase {
     let (png, response) = try await URLSession.shared.data(for: request)
     let status = try XCTUnwrap(response as? HTTPURLResponse).statusCode
     XCTAssertEqual(status, 200, "Could not capture the native simulator display")
-    let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+    let attachment = XCTAttachment(data: try opaquePNG(png), uniformTypeIdentifier: UTType.png.identifier)
     attachment.name = name
     attachment.lifetime = .keepAlways
     add(attachment)
+  }
+
+  /// simctl framebuffer captures carry an alpha channel even though every pixel is opaque.
+  /// App Store Connect rejects screenshots with alpha, so redraw into an RGB bitmap and
+  /// re-encode. Opaque pixels are copied unchanged.
+  private func opaquePNG(_ data: Data) throws -> Data {
+    let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+    let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    let colorSpace = try XCTUnwrap(image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB))
+    let context = try XCTUnwrap(
+      CGContext(
+        data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+        space: colorSpace, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+      )
+    )
+    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    let opaque = try XCTUnwrap(context.makeImage())
+    let output = NSMutableData()
+    let destination = try XCTUnwrap(
+      CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)
+    )
+    CGImageDestinationAddImage(destination, opaque, nil)
+    XCTAssertTrue(CGImageDestinationFinalize(destination), "Could not encode the opaque screenshot")
+    return output as Data
   }
 
   private func attachScreenshot(named name: String, from app: XCUIApplication) {

@@ -200,6 +200,10 @@ for entry in "${DISPLAYS[@]}"; do
       exit 1
     fi
 
+    if [[ "$(sips -g hasAlpha "${attachments_dir}/${source_path}" | awk '/hasAlpha/ { print $2 }')" != no ]]; then
+      echo "${target_name} has an alpha channel, which App Store Connect rejects." >&2
+      exit 1
+    fi
     # Preserve the simulator's native geometry; never crop or stretch app UI.
     cp "${attachments_dir}/${source_path}" "${export_dir}/${target_name}"
     echo "${target_name}: ${actual_size}"

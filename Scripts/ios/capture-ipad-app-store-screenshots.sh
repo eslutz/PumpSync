@@ -123,6 +123,10 @@ for screenshot in "${SCREENSHOTS[@]}"; do
     portrait:2064x2752|portrait:2048x2732|landscape:2752x2064|landscape:2732x2048) ;;
     *) echo "${target_name} is ${pixel_size}; expected a full-screen 13-inch iPad in ${SCREENSHOT_ORIENTATION}." >&2; exit 1 ;;
   esac
+  if [[ "$(sips -g hasAlpha "${ATTACHMENTS_DIR}/${source_path}" | awk '/hasAlpha/ { print $2 }')" != no ]]; then
+    echo "${target_name} has an alpha channel, which App Store Connect rejects." >&2
+    exit 1
+  fi
   cp "${ATTACHMENTS_DIR}/${source_path}" "${export_dir}/${target_name}"
   echo "${target_name}: ${pixel_size}"
 done
