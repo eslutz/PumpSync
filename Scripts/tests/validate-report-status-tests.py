@@ -28,28 +28,40 @@ with tempfile.TemporaryDirectory(prefix='pumpsync-report-status-') as temporary:
     git('remote', 'add', 'origin', str(remote))
     script = ['/bin/bash', str(work / 'Scripts/ios/report-test-status.sh')]
 
-    def report(extra=None):
+    def run(*args, extra=None):
         (root / 'calls.jsonl').write_text('')
-        result = subprocess.run([*script, 'success', 'Fixture passed'], cwd=work, env={**env, **(extra or {})},
-                                text=True, capture_output=True)
+        result = subprocess.run([*script, *args], cwd=work, env={**env, **(extra or {})}, text=True, capture_output=True)
         assert result.returncode == 0, result
-        return [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()], result.stderr
+        calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()]
+        return result.stdout.strip(), calls, result.stderr
 
-    calls, stderr = report()
-    assert calls == [] and 'push' in stderr, (calls, stderr)
-    print('PASS: unpushed commit is not reported')
+    sha, _, stderr = run('--eligible')
+    assert sha == '' and 'push' in stderr, (sha, stderr)
+    print('PASS: unpushed commit is not eligible')
     git('push', '-q', 'origin', 'HEAD:refs/heads/main'); git('fetch', '-q', 'origin')
     (work / 'dirty.txt').write_text('change')
-    calls, stderr = report()
-    assert calls == [] and 'uncommitted' in stderr, (calls, stderr)
-    print('PASS: uncommitted changes are not reported')
+    sha, _, stderr = run('--eligible')
+    assert sha == '' and 'uncommitted' in stderr, (sha, stderr)
+    print('PASS: uncommitted changes are not eligible')
     (work / 'dirty.txt').unlink()
-    calls, _ = report({'PUMPSYNC_REPORT_STATUS': '0'})
-    assert calls == []
+    sha, _, _ = run('--eligible', extra={'PUMPSYNC_REPORT_STATUS': '0'})
+    assert sha == ''
     print('PASS: reporting can be turned off')
-    calls, _ = report()
-    sha = git('rev-parse', 'HEAD').stdout.strip()
-    assert calls == [['api', '--method', 'POST', f'repos/{{owner}}/{{repo}}/statuses/{sha}', '-f', 'state=success',
-                      '-f', 'context=UI Tests (local)', '-f', 'description=Fixture passed']], calls
+    head = git('rev-parse', 'HEAD').stdout.strip()
+    sha, _, _ = run('--eligible')
+    assert sha == head, (sha, head)
+
+    def expected(state, description):
+        return [['api', '--method', 'POST', f'repos/{{owner}}/{{repo}}/statuses/{head}', '-f', f'state={state}',
+                 '-f', 'context=UI Tests (local)', '-f', f'description={description}']]
+    _, calls, _ = run(head, 'success', 'Fixture passed')
+    assert calls == expected('success', 'Fixture passed'), calls
     print('PASS: clean pushed commit is reported')
+    (work / 'later.txt').write_text('later')
+    git('add', '-A'); git('commit', '-qm', 'later')
+    _, calls, _ = run(head, 'success', 'Fixture passed')
+    assert calls == expected('error', 'Sources changed during the run; rerun on a clean checkout of this commit'), calls
+    _, calls, _ = run(head, 'failure', 'Fixture failed')
+    assert calls == expected('failure', 'Fixture failed'), calls
+    print('PASS: results stay on the tested commit; success is withheld after HEAD moves')
 print('Report status checks passed.')

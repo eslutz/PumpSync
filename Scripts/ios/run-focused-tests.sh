@@ -41,19 +41,26 @@ results_dir="$(cd "$results_dir" && pwd)"
 
 device_id=""
 original_content_size=""
+# Capture the reportable commit before testing, so results never land on a later HEAD.
+report_sha="$(bash Scripts/ios/report-test-status.sh --eligible)"
+report() {
+  if [[ -n "$report_sha" ]]; then
+    bash Scripts/ios/report-test-status.sh "$report_sha" "$@"
+  fi
+}
 finish() {
   local status=$?
   if [[ -n "$device_id" && -n "$original_content_size" ]]; then
     xcrun simctl ui "$device_id" content_size "$original_content_size" >/dev/null 2>&1 || true
   fi
   if (( status == 0 )); then
-    bash Scripts/ios/report-test-status.sh success "Focused rerun passed: ${#tests[@]} filter(s) at $text_size"
+    report success "Focused rerun passed: ${#tests[@]} filter(s) at $text_size"
   else
-    bash Scripts/ios/report-test-status.sh failure "Focused rerun failed (exit $status) at $text_size"
+    report failure "Focused rerun failed (exit $status) at $text_size"
   fi
 }
 trap finish EXIT
-bash Scripts/ios/report-test-status.sh pending "Focused rerun running locally at $text_size"
+report pending "Focused rerun running locally at $text_size"
 
 device_id="$(bash Scripts/ios/select-compact-simulator.sh)"
 original_content_size="$(xcrun simctl ui "$device_id" content_size)"

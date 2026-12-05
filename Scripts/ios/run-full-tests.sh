@@ -11,19 +11,26 @@ fi
 
 device_id=""
 original_content_size=""
+# Capture the reportable commit before testing, so results never land on a later HEAD.
+report_sha="$(bash Scripts/ios/report-test-status.sh --eligible)"
+report() {
+  if [[ -n "$report_sha" ]]; then
+    bash Scripts/ios/report-test-status.sh "$report_sha" "$@"
+  fi
+}
 finish() {
   local status=$?
   if [[ -n "$device_id" && -n "$original_content_size" ]]; then
     xcrun simctl ui "$device_id" content_size "$original_content_size" >/dev/null 2>&1 || true
   fi
   if (( status == 0 )); then
-    bash Scripts/ios/report-test-status.sh success "Full suite and Dynamic Type checks passed (iPhone SE 3rd gen, iOS 27.0)"
+    report success "Full suite and Dynamic Type checks passed (iPhone SE 3rd gen, iOS 27.0)"
   else
-    bash Scripts/ios/report-test-status.sh failure "Full suite or Dynamic Type checks failed (exit $status)"
+    report failure "Full suite or Dynamic Type checks failed (exit $status)"
   fi
 }
 trap finish EXIT
-bash Scripts/ios/report-test-status.sh pending "Full suite running locally (iPhone SE 3rd gen, iOS 27.0)"
+report pending "Full suite running locally (iPhone SE 3rd gen, iOS 27.0)"
 
 minimum_xcode_version="27.2"
 runtime="com.apple.CoreSimulator.SimRuntime.iOS-27-0"
