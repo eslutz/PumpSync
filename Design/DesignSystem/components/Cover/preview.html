@@ -1,0 +1,46 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="../../tokens.css"><link rel="stylesheet" href="../bundle.css">
+<style>
+  body { margin: 0; background: var(--background-grouped); }
+  .cover { position: relative; width: 960px; height: 288px; overflow: hidden; background: var(--background-grouped); }
+  .art { position: absolute; left: 480px; top: 0; }
+  .prominent { fill: var(--prominent-action); }
+  .positive { fill: var(--status-positive); }
+  .accent { fill: var(--accent); }
+  .ink { fill: var(--label); }
+  .wash { fill: var(--accent-wash); }
+  .status { rx: var(--radius-status); }
+  .section { rx: var(--radius-section); }
+  .line-done { fill: var(--status-positive); }
+  .line-next { fill: var(--secondary-text); opacity: var(--opacity-upcoming-connector); }
+  .ring { fill: none; stroke: var(--secondary-text); stroke-width: var(--size-connector); }
+  .text { position: absolute; left: 40px; bottom: 36px; max-width: 440px; }
+  .name { margin: 0; font: 700 88px/0.95 var(--font-display); letter-spacing: -1px; color: var(--label); }
+  .tagline { margin: 16px 0 0; font: 400 14px/20px var(--font-sans); color: var(--secondary-text); }
+</style></head>
+<body>
+<div class="cover">
+  <svg class="art" width="480" height="288" viewBox="0 0 480 288" aria-hidden="true">
+    <!--
+      blocks: prominent-action 440x120 (status card, radius-status, bleeds top/right); status-positive 260x88 and label 164x88 (sections, radius-section); accent-wash 440x110 relief strip (radius-section, bleeds bottom/right)
+      arrangement: a staggered stack of inset grouped sections, 16 (space-16) apart, as the Sync screen composes them
+      pattern: the setup step indicator, three size-step-marker discs on a size-connector line (done, current, upcoming): the one custom motif the app draws for itself
+      scales: space-16 gaps and inset, radius-status 26, radius-section 22, size-step-marker 28, size-connector 2
+    -->
+    <rect class="prominent status" x="40" y="-26" width="456" height="120" />
+    <rect class="positive section" x="40" y="110" width="260" height="72" />
+    <rect class="ink section" x="316" y="110" width="180" height="72" />
+    <rect class="wash section" x="40" y="198" width="456" height="110" />
+    <rect class="line-done" x="96" y="248" width="144" height="2" />
+    <rect class="line-next" x="240" y="248" width="144" height="2" />
+    <circle class="positive" cx="96" cy="249" r="14" />
+    <circle class="prominent" cx="240" cy="249" r="14" />
+    <circle class="ring" cx="384" cy="249" r="13" style="fill: var(--background-grouped)" />
+  </svg>
+  <div class="text">
+    <h1 class="name">PumpSync</h1>
+    <p class="tagline">Tandem pump records, copied into Apple Health.</p>
+  </div>
+</div>
+</body></html>
