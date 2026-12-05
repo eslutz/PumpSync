@@ -4,14 +4,12 @@ Images for the product page header and search results in App Store Connect (**Ap
 
 | File | Upload as | Size | Apple's art safe area (x, y, w × h) |
 | --- | --- | --- | --- |
-| `pumpsync-universal-5244x2950.png` | Universal asset (header and search results, 5244 × 2950) | 5244 × 2950, 16:9 | 1921, 660, 1402 × 962 |
 | `pumpsync-header-3840x1646.png` | Product page header | 3840 × 1646, 21:9 | 1097, 493, 1646 × 661 |
-| `pumpsync-search-3840x2560.png` | Search results (maximum size) | 3840 × 2560, 3:2 | 836, 765, 2168 × 1030 |
-| `pumpsync-search-1920x1280.png` | Search results (minimum size) | 1920 × 1280, 3:2 | Same layout, scaled by half |
+| `pumpsync-search-3840x2560.png` | Search results | 3840 × 2560, 3:2 | 836, 765, 2168 × 1030 |
 
-Use the universal asset when one image should serve both placements. Use the header and search files to give each placement its own art.
+Each placement gets its own art. Apple also accepts a single 5244 × 2950 universal asset for both placements, and search results down to 1920 × 1280; PumpSync doesn't use either.
 
-All files are opaque 8-bit sRGB PNGs with no alpha channel, because Apple rejects transparency and requires PNG for the header and universal assets.
+All files are opaque 8-bit sRGB PNGs with no alpha channel, because Apple rejects transparency and requires PNG for the header.
 
 ## Content
 

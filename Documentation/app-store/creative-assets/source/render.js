@@ -16,10 +16,8 @@ const out = path.resolve(here, "..");
 const template = "file://" + path.join(here, "template.html");
 
 const ASSETS = [
-  { file: "pumpsync-universal-5244x2950.png", layout: "universal", w: 5244, h: 2950 },
   { file: "pumpsync-header-3840x1646.png", layout: "header", w: 3840, h: 1646 },
   { file: "pumpsync-search-3840x2560.png", layout: "search", w: 3840, h: 2560 },
-  { file: "pumpsync-search-1920x1280.png", layout: "search", w: 3840, h: 2560, resize: "1920x1280" },
 ];
 
 function imagemagick() {
@@ -42,7 +40,6 @@ function imagemagick() {
     await page.screenshot({ path: raw, omitBackground: false });
     await page.close();
     const args = [raw, "-colorspace", "sRGB", "-background", "#005fa8", "-alpha", "remove", "-alpha", "off"];
-    if (a.resize) args.push("-filter", "Lanczos", "-resize", `${a.resize}!`);
     args.push("-depth", "8", "-strip", "-define", "png:color-type=2", path.join(out, a.file));
     execFileSync(im, args);
     fs.unlinkSync(raw);
