@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PumpSync creative asset</title>
+<style>
+  /* SF Pro is Apple's system font and can't be bundled; Inter is the fallback. */
+  :root {
+    --brand-deep: #003a6b;
+    --brand: #005fa8;
+    --prominent-dark: #0a72c2;
+    --accent-dark: #7eb8ff;
+    --icon-blue: #0099c7;
+    --label: #000;
+    --secondary-text: #4e4e53;
+    --positive: #1b7f3b;
+    --surface: #fff;
+    --separator: #c4c4c7;
+    --font-display: "SF Pro Display", "Inter Display", Inter, system-ui, sans-serif;
+    --font-text: "SF Pro Text", Inter, system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: var(--w); height: var(--h); overflow: hidden; background: var(--brand); }
+  body { position: relative; font-family: var(--font-text); -webkit-font-smoothing: antialiased; }
+
+  .bg { position: absolute; inset: 0;
+    background:
+      radial-gradient(ellipse 60% 70% at 50% 42%, rgba(126,184,255,.40), rgba(126,184,255,0) 70%),
+      linear-gradient(160deg, var(--prominent-dark) 0%, var(--brand) 45%, var(--brand-deep) 100%); }
+  .rings { position: absolute; inset: 0; }
+  .rings svg { position: absolute; overflow: visible; }
+
+  .layer { position: absolute; }
+  .icon { position: absolute; border-radius: 22.37%; overflow: hidden;
+    background: linear-gradient(180deg, #3fb4e0 0%, var(--icon-blue) 55%, #0086b5 100%);
+    box-shadow: 0 0.06em 0.18em rgba(0,25,60,.35), inset 0 0 0 0.006em rgba(255,255,255,.25); }
+  .icon img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .icon img.arrow { opacity: .85; }
+
+  .phrase { position: absolute; color: #fff; font-family: var(--font-display); font-weight: 700;
+    letter-spacing: -0.02em; line-height: 1.05; white-space: nowrap; }
+  .phrase .soft { color: var(--accent-dark); }
+
+  /* UI cards, drawn at 1pt = 1px then scaled. */
+  .card { position: absolute; transform-origin: 0 0; background: var(--surface); width: 358px;
+    box-shadow: 0 6px 24px rgba(0,20,50,.28); }
+  .status { border-radius: 26px; padding: 16px; }
+  .status .top { display: flex; gap: 12px; align-items: flex-start; }
+  .badge { width: 44px; height: 44px; border-radius: 22px; background: var(--positive); flex: none;
+    display: flex; align-items: center; justify-content: center; }
+  .status h3 { font-family: var(--font-display); font-weight: 600; font-size: 20px; line-height: 25px; color: var(--label); }
+  .status p { font-size: 15px; line-height: 20px; color: var(--secondary-text); margin-top: 2px; }
+  .status p + p { margin-top: 3px; }
+  .chips { display: flex; gap: 14px; margin-top: 14px; font-size: 15px; color: var(--label); }
+  .chips span { display: inline-flex; align-items: center; gap: 4px; }
+  .history { border-radius: 22px; padding: 0 0 0 16px; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 11px 16px 11px 0; min-height: 60px; }
+  .row + .row { border-top: 0.5px solid var(--separator); }
+  .row .txt { flex: 1; }
+  .row b { display: block; font-weight: 600; font-size: 17px; line-height: 22px; color: var(--label); }
+  .row small { display: block; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+  .row time { font-size: 15px; color: var(--label); }
+  .row .chev { margin-left: -4px; }
+  .dim { opacity: .92; }
+</style>
+</head>
+<body>
+<div class="bg"></div>
+<div class="rings" id="rings"></div>
+<div id="stage"></div>
+
+<template id="t-status">
+  <div class="card status">
+    <div class="top">
+      <div class="badge"><svg width="28" height="28" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#fff" stroke-width="2"/><path d="M8 12.3l2.7 2.7L16.2 9.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <div>
+        <h3>Up to date</h3>
+        <p>Last synced today at 10:42 AM</p>
+        <p>12 records saved to Apple Health</p>
+      </div>
+    </div>
+    <div class="chips">
+      <span><svg width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#1b7f3b" stroke-width="2.2"/><path d="M8 12.3l2.7 2.7L16.2 9.5" fill="none" stroke="#1b7f3b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Tandem</span>
+      <span><svg width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#1b7f3b" stroke-width="2.2"/><path d="M8 12.3l2.7 2.7L16.2 9.5" fill="none" stroke="#1b7f3b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Apple Health</span>
+      <span><svg width="16" height="16" viewBox="0 0 24 24"><path d="M12 3.5s6 6.5 6 10.5a6 6 0 0 1-12 0c0-4 6-10.5 6-10.5z" fill="none" stroke="#1b7f3b" stroke-width="2.2" stroke-linejoin="round"/></svg>U-100</span>
+    </div>
+  </div>
+</template>
+
+<template id="t-history">
+  <div class="card history">
+    <div class="row">
+      <svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#1b7f3b" stroke-width="2"/><path d="M8 12.3l2.7 2.7L16.2 9.5" fill="none" stroke="#1b7f3b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div class="txt"><b>12 records saved</b><small>14 received · 2 already in Apple Health</small></div>
+      <time>10:42 AM</time><svg class="chev" width="14" height="14" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6" fill="none" stroke="#c4c4c7" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="row">
+      <svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#6c6c70" stroke-width="2"/><path d="M8 12h8" fill="none" stroke="#6c6c70" stroke-width="2" stroke-linecap="round"/></svg>
+      <div class="txt"><b>No new records</b><small>3 checks</small></div>
+      <time>7:10 – 9:40 AM</time><svg class="chev" width="14" height="14" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6" fill="none" stroke="#c4c4c7" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="row">
+      <svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#1b7f3b" stroke-width="2"/><path d="M8 12.3l2.7 2.7L16.2 9.5" fill="none" stroke="#1b7f3b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div class="txt"><b>9 records saved</b><small>9 received</small></div>
+      <time>6:05 AM</time><svg class="chev" width="14" height="14" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6" fill="none" stroke="#c4c4c7" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+  </div>
+</template>
+
+<script>
+const ICON = "../../../../PumpSync/Resources/AppIcon.icon/Assets/";
+const P = new URLSearchParams(location.search);
+const LAYOUTS = {
+  // Canvas size and Apple's art safe area (x, y, w, h) from the App Store Connect creative asset specifications.
+  universal: { w: 5244, h: 2950, safe: [1921, 660, 1402, 962] },
+  header:    { w: 3840, h: 1646, safe: [1097, 493, 1646, 661] },
+  search:    { w: 3840, h: 2560, safe: [836, 765, 2168, 1030] },
+};
+const L = LAYOUTS[P.get("layout")];
+document.documentElement.style.setProperty("--w", L.w + "px");
+document.documentElement.style.setProperty("--h", L.h + "px");
+const stage = document.getElementById("stage");
+const [sx, sy, sw, sh] = L.safe;
+
+function icon(x, y, size) {
+  const d = document.createElement("div");
+  d.className = "icon";
+  Object.assign(d.style, { left: x + "px", top: y + "px", width: size + "px", height: size + "px", fontSize: size + "px" });
+  d.innerHTML = `<img src="${ICON}pump.svg"><img class="arrow" src="${ICON}arrow-a.svg"><img class="arrow" src="${ICON}arrow-b.svg">`;
+  stage.appendChild(d);
+  return d;
+}
+function phrase(html, x, y, size, align = "left") {
+  const d = document.createElement("div");
+  d.className = "phrase";
+  d.innerHTML = html;
+  Object.assign(d.style, { left: x + "px", top: y + "px", fontSize: size + "px", textAlign: align });
+  stage.appendChild(d);
+  return d;
+}
+function card(id, x, y, scale, extra = "") {
+  const d = document.getElementById(id).content.firstElementChild.cloneNode(true);
+  Object.assign(d.style, { left: x + "px", top: y + "px", transform: `scale(${scale})` });
+  if (extra) d.classList.add(extra);
+  stage.appendChild(d);
+  return d;
+}
+// Concentric sync arcs: atmospheric art for the auxiliary area.
+function rings(cx, cy, radii) {
+  const ns = "http://www.w3.org/2000/svg";
+  const s = document.createElementNS(ns, "svg");
+  s.setAttribute("width", L.w); s.setAttribute("height", L.h);
+  s.style.left = 0; s.style.top = 0;
+  radii.forEach((r, i) => {
+    const sw = Math.max(6, r * 0.018);
+    for (const [a0, a1] of [[200, 335], [20, 155]]) {
+      const p = document.createElementNS(ns, "path");
+      const rad = a => a * Math.PI / 180;
+      const x0 = cx + r * Math.cos(rad(a0)), y0 = cy + r * Math.sin(rad(a0));
+      const x1 = cx + r * Math.cos(rad(a1)), y1 = cy + r * Math.sin(rad(a1));
+      p.setAttribute("d", `M${x0} ${y0} A${r} ${r} 0 0 1 ${x1} ${y1}`);
+      p.setAttribute("fill", "none");
+      p.setAttribute("stroke", "#fff");
+      p.setAttribute("stroke-opacity", (0.10 - i * 0.018).toFixed(3));
+      p.setAttribute("stroke-width", sw);
+      p.setAttribute("stroke-linecap", "round");
+      s.appendChild(p);
+    }
+  });
+  document.getElementById("rings").appendChild(s);
+}
+const PHRASE = 'Your pump records,<br><span class="soft">in Apple Health.</span>';
+
+const fitWidth = (el, maxW) => { let f = parseFloat(el.style.fontSize); while (el.offsetWidth > maxW) { f -= 2; el.style.fontSize = f + "px"; } };
+
+if (P.get("layout") === "universal") {
+  const cx = sx + sw / 2;
+  rings(cx, sy + sh / 2, [900, 1300, 1750, 2250]);
+  const isz = 440;
+  icon(cx - isz / 2, sy + 10, isz);
+  const t = phrase(PHRASE, 0, 0, 150, "center");
+  fitWidth(t, sw * 0.92);
+  t.style.left = (cx - t.offsetWidth / 2) + "px";
+  t.style.top = (sy + sh - t.offsetHeight - 10) + "px";
+  // Auxiliary art: real app UI either side, free to crop.
+  card("t-status", 330, 1050, 3.4);
+  card("t-history", 3700, 1030, 3.4);
+} else if (P.get("layout") === "header") {
+  rings(L.w / 2, L.h / 2, [760, 1100, 1500, 1950]);
+  const isz = 560;
+  const t = phrase(PHRASE, 0, 0, 132);
+  const gap = 90;
+  fitWidth(t, (sw - isz - gap) * 0.95);
+  const total = isz + gap + t.offsetWidth;
+  const x0 = sx + (sw - total) / 2;
+  icon(x0, sy + (sh - isz) / 2, isz);
+  t.style.left = (x0 + isz + gap) + "px";
+  t.style.top = (sy + (sh - t.offsetHeight) / 2) + "px";
+  card("t-status", 110, 560, 2.4, "dim");
+  card("t-history", 2870, 500, 2.4, "dim");
+} else if (P.get("layout") === "search") {
+  rings(L.w / 2, L.h / 2, [1100, 1500, 1950, 2450]);
+  // Left: mark and phrase. Right: the Sync screen's status card and history.
+  const isz = 300;
+  const leftW = 920;
+  const t = phrase(PHRASE, sx, 0, 118);
+  fitWidth(t, leftW);
+  const groupH = isz + 70 + t.offsetHeight;
+  const gy = sy + (sh - groupH) / 2;
+  icon(sx, gy, isz);
+  t.style.top = (gy + isz + 70) + "px";
+  const scale = 2.95;
+  const cw = 358 * scale;
+  const cxp = sx + sw - cw;
+  const st = card("t-status", cxp, sy, scale);
+  const stH = st.offsetHeight * scale;
+  const hi = card("t-history", cxp, sy + stH + 40, scale);
+  // Keep the cards inside the safe area.
+  const used = stH + 40 + hi.offsetHeight * scale;
+  if (used > sh) { const k = sh / used; [st, hi].forEach(c => c.style.transform = `scale(${scale * k})`); hi.style.top = (sy + stH * k + 40 * k) + "px"; }
+}
+window.__layoutDone = true;
+</script>
+</body>
+</html>
