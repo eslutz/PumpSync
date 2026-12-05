@@ -2,7 +2,7 @@
 
 The app connects directly to Tandem. For tester acceptance, use the [direct-client beta acceptance guide](direct-beta.md).
 
-Use the [Xcode Cloud pipeline guide](xcode-cloud/README.md#current-pipeline) to choose the distribution workflow. Start **PumpSync Internal TestFlight** for a build that goes to Internal Testers. Start **PumpSync Release Candidate** for a production archive that you can manually promote to external TestFlight or submit for App Review.
+Use the [CI and release pipeline guide](../ci-and-release.md#current-pipeline) to choose the distribution workflow. Start **PumpSync Internal TestFlight** for a build that goes to Internal Testers. Start **PumpSync Release Candidate** for a production archive that you can manually promote to external TestFlight or submit for App Review.
 
 - `creative-assets/`: product page header and search results images for App Store Connect, with the script that renders them.
 - `accessibility.md`: App Store accessibility label answers, common task matrix, and manual validation checklist for iPhone and iPad.
