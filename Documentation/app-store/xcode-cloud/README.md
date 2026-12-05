@@ -17,7 +17,7 @@ The GitHub iOS Unit Tests job selects the newest stable Xcode on the runner (27.
 
 Before starting either distribution workflow, run the [full local preflight](../../../AGENTS.md#build-test-and-development-commands) on the exact release revision, including the iOS 27.0 compact-device accessibility checks. Verify the GitHub PR Checks and, for code changes, iOS Tests results. After a distribution run, verify the archive and processed build in App Store Connect. For an internal candidate, verify linkage to **Internal Testers**. For a release candidate, select the processed build in App Store Connect when you are ready to add it to external TestFlight or submit it for App Review. The workflow has no distribution post-action.
 
-## API-key CLI fallback
+## Local command-line release (alternative to Xcode Cloud)
 
 ### What it is
 
