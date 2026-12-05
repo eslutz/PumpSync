@@ -2,7 +2,7 @@
 
 The direct Tandem app produces seven screenshots per platform. The November 5 listing assets document the earlier hosted release.
 
-Each capture script archives the existing screenshots for its platform before replacing them. Archives are written to `archive/` in this directory with timestamped names.
+Before capturing, each script moves all of its platform's existing listing images, including screens no longer captured, into a timestamped zip in the git-ignored `archive/` directory, so only the new set remains.
 
 The iPhone screenshots are captured in light mode from the iPhone 18 Pro Max simulator using the screenshot UI-test fixture at its native `1320 x 2868` resolution. Set the selected simulator's appearance to light before capture and verify the output; the script does not change the simulator's appearance. Captures are not cropped or stretched. The historical `iphone-6-7` filename prefix is retained for upload continuity. Run:
 

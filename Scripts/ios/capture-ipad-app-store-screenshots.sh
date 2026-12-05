@@ -17,15 +17,17 @@ SCREENSHOTS=(
   "ipad-pro-13-app-store-listing-09-developer.png"
 )
 
+# Moves every existing iPad listing image, including screens that are no
+# longer captured, into a timestamped zip so the directory only holds the new set.
 archive_existing_screenshots() {
   local existing=()
-  local screenshot
+  local path
 
-  for screenshot in "${SCREENSHOTS[@]}"; do
-    if [[ -f "${OUTPUT_DIR}/${screenshot}" ]]; then
-      existing+=("${screenshot}")
-    fi
+  shopt -s nullglob
+  for path in "${OUTPUT_DIR}"/ipad-pro-13-app-store-listing-*.png; do
+    existing+=("$(basename "${path}")")
   done
+  shopt -u nullglob
 
   if (( ${#existing[@]} == 0 )); then
     echo "No existing iPad App Store screenshots to archive."
@@ -40,9 +42,10 @@ archive_existing_screenshots() {
   (
     cd "${OUTPUT_DIR}"
     zip -q "${archive_dir}/${archive_name}" "${existing[@]}"
+    rm -f "${existing[@]}"
   )
 
-  echo "Archived ${#existing[@]} existing iPad App Store screenshots to ${archive_dir}/${archive_name}"
+  echo "Archived and removed ${#existing[@]} existing iPad App Store screenshots to ${archive_dir}/${archive_name}"
 }
 
 rm -rf "${RESULT_BUNDLE}" "${ATTACHMENTS_DIR}"

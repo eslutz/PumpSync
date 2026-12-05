@@ -76,17 +76,17 @@ select_simulator() {
   fi
 }
 
+# Moves every existing iPhone Duo listing image, including screens that are no
+# longer captured, into a timestamped zip so the directory only holds the new set.
 archive_existing_screenshots() {
   local existing=()
-  local display screen
+  local path
 
-  for display in outer inner; do
-    for screen in "${SCREENS[@]}"; do
-      if [[ -f "${OUTPUT_DIR}/iphone-duo-${display}-${screen}" ]]; then
-        existing+=("iphone-duo-${display}-${screen}")
-      fi
-    done
+  shopt -s nullglob
+  for path in "${OUTPUT_DIR}"/iphone-duo-*-app-store-listing-*.png; do
+    existing+=("$(basename "${path}")")
   done
+  shopt -u nullglob
 
   if (( ${#existing[@]} == 0 )); then
     echo "No existing iPhone Duo App Store screenshots to archive."
@@ -101,9 +101,10 @@ archive_existing_screenshots() {
   (
     cd "${OUTPUT_DIR}"
     zip -q "${archive_dir}/${archive_name}" "${existing[@]}"
+    rm -f "${existing[@]}"
   )
 
-  echo "Archived ${#existing[@]} existing iPhone Duo App Store screenshots to ${archive_dir}/${archive_name}"
+  echo "Archived and removed ${#existing[@]} existing iPhone Duo App Store screenshots to ${archive_dir}/${archive_name}"
 }
 
 pixel_size() {
