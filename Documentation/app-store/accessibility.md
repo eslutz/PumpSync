@@ -1,6 +1,6 @@
 # App Store Accessibility Support
 
-PumpSync should claim the following App Store accessibility labels once the manual validation checklist below passes on both iPhone and iPad:
+PumpSync should claim the following App Store accessibility labels once the manual validation checklist below passes on iPhone and iPad:
 
 - VoiceOver
 - Voice Control
@@ -10,50 +10,41 @@ PumpSync should claim the following App Store accessibility labels once the manu
 - Sufficient Contrast
 - Reduced Motion
 
-PumpSync should not claim Captions or Audio Descriptions because the app does not use audio or video media as part of its common tasks.
+Do not claim Captions or Audio Descriptions: no common task uses audio or video.
 
-## Common Task Matrix
+## Common task matrix
 
-Validate each claimed feature against these common tasks on iPhone compact tab layout and iPad regular split-view layout:
+Validate each claimed feature against these tasks in the iPhone tab bar layout and the iPad sidebar layout:
 
-- First launch and status: launch the app, understand connection state, pump credential state, last sync state, and switch between Status, Sync, and Settings.
-- Hosted connection: choose PumpSync mode, read hosted service copy, open the subscription sheet, review benefits, subscribe or cancel, and restore a subscription.
-- Self-hosted connection: switch to Self-hosted, enter a server URL, connect, and disconnect.
-- Pump account: enter username and password, toggle password visibility, validate connection (the region is detected), save credentials, and remove credentials.
-- Health access: review write permission status and understand instructions for changing Health permissions.
-- Sync: choose the initial history range, understand readiness blockers, start initial or manual sync, and review last sync status.
-- Settings and support: open Data Handling and Developer, review diagnostics, copy summaries, share a support bundle, and clear diagnostics.
+- **Launch and status:** open the app, understand whether a Tandem account is connected, whether Apple Health access is granted, and the last sync result. Switch between **Sync** and **Settings**.
+- **Tandem account:** enter the Tandem username and password, toggle password visibility, connect (the region is detected), change sign-in, and remove the account.
+- **Apple Health access:** review which data types PumpSync may write, follow the instructions to change them, and use **Open Health app**.
+- **Insulin concentration:** choose the pump's concentration and read how conversion works.
+- **Sync:** choose the initial import range, understand what blocks syncing, start **Sync now**, follow progress, and read the result, including recovery actions such as **Try again** or reconnecting.
+- **Sync history:** review recent syncs, open **Sync details**, and change **Show history for** between 7, 14 and 30 days.
+- **Source data:** open **Inspect source data**, load and refresh records, cancel a refresh, and read record details.
+- **Support and diagnostics:** open the diagnostics log and an event, share an entry or the support bundle, copy the installation ID, and read **Data and privacy** and **How PumpSync works**.
 
-## Manual Validation
+## Manual validation
 
-Use current iOS and iPadOS simulators or devices, and repeat on a physical iPhone before release. For simulator checks, follow the [local simulator selection policy](../../AGENTS.md#local-simulator-selection).
+Use current iOS and iPadOS simulators, and repeat on a physical iPhone before release. For simulator checks, follow the [local simulator selection policy](../../AGENTS.md#local-simulator-selection).
 
-- VoiceOver: complete the full common task matrix and confirm reading order, labels, values, hints, selected states, and actions are understandable.
-- Voice Control: complete the full common task matrix using voice only. Use visible control names where possible and "Show numbers" for dense forms.
-- Larger Text: test normal, large, and the largest accessibility Dynamic Type sizes. Confirm meaningful text wraps, rows grow vertically, and key controls remain tappable.
-- Dark Interface: test light and dark appearances. Confirm all controls and text remain legible.
-- Differentiate Without Color Alone: test with grayscale or color filters. Confirm all status meanings are conveyed with text and icon shape, not color alone.
-- Sufficient Contrast: test with Increase Contrast, Bold Text, and Reduce Transparency. Confirm secondary text, disabled states, cards, and buttons remain readable.
-- Reduced Motion: enable Reduce Motion and confirm no required task depends on animation. Progress states should remain understandable without indefinite motion.
+- **VoiceOver:** complete the task matrix with spoken VoiceOver on a physical iPhone. Confirm reading order, labels, values, hints, selected states and actions make sense, and that sync progress and results are announced.
+- **Voice Control:** complete the task matrix by voice only. Use visible control names where possible and "Show numbers" for forms.
+- **Larger Text:** test standard, large and the largest accessibility text sizes. Text wraps, rows grow, and every control, including the last row on each screen, stays reachable.
+- **Dark Interface:** test light and dark appearance. All text and controls stay legible.
+- **Differentiate Without Color Alone:** use grayscale or a color filter. Sync states and errors read through text and icon shape, not color.
+- **Sufficient Contrast:** turn on Increase Contrast, Bold Text and Reduce Transparency. Secondary text, disabled states and the status card stay readable.
+- **Reduced Motion:** turn on Reduce Motion. No task depends on animation, and progress stays clear without continuous motion.
 
-## Automated Coverage
+## Automated coverage
 
-The UI test suite includes screenshot-fixture navigation checks for:
+The UI tests (run locally with `Scripts/ios/run-full-tests.sh`) cover:
 
-- Unique Developer diagnostics action names.
-- Largest accessibility Dynamic Type on iPhone.
-- Dark-mode rendering on iPhone.
-- iPad-specific screenshot/navigation coverage.
+- VoiceOver labels, focus and navigation for sync states, settings destinations, concentration selection, diagnostics and source data.
+- Xcode accessibility audits of the core screens and the Tandem account screen.
+- Layout, typography and reachability at the standard and largest accessibility text sizes on iPhone SE.
+- Dark appearance on core screens, and iPad screen coverage.
+- Unique accessible names for diagnostics actions, and concentration choices with native selection and adequate targets.
 
-These tests are a guardrail only. App Store accessibility labels still require manual validation that users can complete the common tasks with each claimed feature.
-
-
-## Safe preview candidate acceptance
-
-Preview-capable rollout remains pending. Verify authenticated **Settings → Sample Preview** connection, public credential validation, Past 2 days/U100 defaults, converted row details, invalid-input/network recovery, retry, dismissal, and background cancellation. No Health permission is needed. Confirm zero synthetic Health writes and byte-for-byte preservation of live configuration, credential records, concentration, ledger, and metadata with test-target instrumentation; screenshot inspection alone cannot prove this boundary.
-
-Verify optional real **Preview Import** with denied Health permission; it reports downloaded records (including already imported records), effective window and concentration, never imported/new counts. It closes back to normal Sync and cannot commit cached rows. Test missing/unknown/inconsistent/stale provenance and all manual/app-open/granted-background/retry entry points.
-
-Actual iPhone Secure Enclave/App Attest authentication, legitimate Health writes and repeat-sync deduplication, spoken VoiceOver, hosted purchase/restore, and distribution-specific acceptance remain separate release gates. Preserve personal data and use an agreed device arrangement for reinstall/reset tests. Apple's confirmation of the sample-preview plus legitimate-import-video arrangement is still pending; do not send or submit this draft without authorization.
-
-Preview accessibility acceptance must include standard and AX5 text, light/dark and Increase Contrast, Reduce Motion, small iPhone/iPad layout, keyboard reachability, and stable row order. On a physical iPhone, use spoken VoiceOver to read sample type, localized value/unit, source, date/time/time zone, basal intervals, concentration, effective range, loading/error/empty feedback, and dismissal transitions. Read the explicit preview-only warning before row content. Simulator accessibility metadata is supporting evidence and does not complete this check.
+These tests are a guardrail. Claiming a label in App Store Connect still requires the manual validation above.
