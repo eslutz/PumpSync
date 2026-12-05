@@ -155,6 +155,40 @@ final class SyncViewTests: XCTestCase {
     XCTAssertNil(quietA.retrievalSummary)
   }
 
+  func testHistoryRowsUseShortPartialAndFailureSummaries() {
+    let scope = UUID()
+    func run(_ outcome: SyncAttemptOutcome, returned: Int?, saved: Int?, skipped: Int?,
+             failureKind: SyncFailureKind? = nil) -> RecentSync {
+      RecentSync(id: .attempt(scope: scope, operation: UUID()), date: now, completedAt: now, trigger: .manual,
+                 outcome: outcome, returned: returned, saved: saved, permissionSkipped: skipped, failureKind: failureKind)
+    }
+    XCTAssertEqual(run(.completed, returned: 14, saved: 8, skipped: 4).summary, "8 saved, 4 skipped")
+    let offline = run(.failed, returned: nil, saved: nil, skipped: nil, failureKind: .network)
+    XCTAssertEqual(offline.summary, "Sync failed")
+    XCTAssertEqual(offline.failureSummary, "Couldn’t reach Tandem")
+    XCTAssertNil(run(.failed, returned: nil, saved: nil, skipped: nil, failureKind: .other).failureSummary)
+    XCTAssertNil(run(.completed, returned: 3, saved: 3, skipped: 0, failureKind: .network).failureSummary)
+  }
+
+  func testFirstSyncThatSavedNothingSaysSetupIsDone() throws {
+    let fromNow = try XCTUnwrap(SyncHomeStatus.make(state: .idle, lastSuccess: now, health: .allowed, now: now,
+                                                    calendar: utc, nothingSavedYet: .startFromNow))
+    XCTAssertEqual(fromNow.title, "Ready for new records")
+    XCTAssertEqual(fromNow.lines, [
+      "Setup is done. You chose to start from now, so there was nothing to copy yet.",
+      "PumpSync checks in the background and each time you open it."
+    ])
+    XCTAssertEqual(fromNow.tone, .success)
+    XCTAssertFalse(fromNow.showsDependencies)
+    let week = try XCTUnwrap(SyncHomeStatus.make(state: .idle, lastSuccess: now, health: .allowed, now: now,
+                                                 calendar: utc, nothingSavedYet: .pastWeek))
+    XCTAssertEqual(week.lines.first, "Setup is done. Tandem had no records to copy yet.")
+    let stale = try XCTUnwrap(SyncHomeStatus.make(state: .idle, lastSuccess: now.addingTimeInterval(-5 * 60 * 60),
+                                                  health: .allowed, now: now, calendar: utc, nothingSavedYet: .startFromNow))
+    XCTAssertTrue(stale.title.hasPrefix("Last synced"), "An old sync still says how long ago it ran")
+    XCTAssertTrue(try XCTUnwrap(status(.idle, lastSuccess: now)).showsDependencies)
+  }
+
   func testFailureKindPersistsInMetadata() throws {
     let suite = "SyncViewTests.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

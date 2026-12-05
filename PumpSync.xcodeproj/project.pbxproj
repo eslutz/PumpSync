@@ -50,6 +50,7 @@
 		731C09A68852762F6BDA9214 /* NativePerformance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EEA7A853AFC807A6F7153FF /* NativePerformance.swift */; };
 		733AE6ECD6F1441AF7175875 /* PumpSyncUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1058E698BFD805B107CB7B99 /* PumpSyncUITests.swift */; };
 		76E2553C94E3222BE53E42C3 /* DiagnosticsLogStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39EC34B2CD83FB273C8C111B /* DiagnosticsLogStore.swift */; };
+		7783FF4439EFCF8A6183848B /* SetupComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DB515C0F71E1BD00A31DCC4 /* SetupComponents.swift */; };
 		77968C5AE7D5D9A2FC5760E1 /* SyncIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3B052CF690B6BC2B59FA357 /* SyncIntent.swift */; };
 		7836D5E68371E7D46609A310 /* SyncHistoryOwnershipTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9032138D0ACC3C04F76D0203 /* SyncHistoryOwnershipTests.swift */; };
 		7B6C506D9EB097389FE6FD3E /* SyncMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = E62612AD533F95A2AD3B3027 /* SyncMessage.swift */; };
@@ -129,6 +130,7 @@
 		0981ABD17009F7A4A08958B4 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		0CD834CE6F3D4F34F002E2A4 /* SyncStatusPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncStatusPresentation.swift; sourceTree = "<group>"; };
 		0DABE095E552CE9C33AA0A1A /* ForegroundRecoveryControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForegroundRecoveryControllerTests.swift; sourceTree = "<group>"; };
+		0DB515C0F71E1BD00A31DCC4 /* SetupComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupComponents.swift; sourceTree = "<group>"; };
 		1058E698BFD805B107CB7B99 /* PumpSyncUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PumpSyncUITests.swift; sourceTree = "<group>"; };
 		10F7390B50D9D2234643FE21 /* AppIntents.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppIntents.framework; path = System/Library/Frameworks/AppIntents.framework; sourceTree = SDKROOT; };
 		11202C1156E9340275B6872B /* HealthWritePermission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthWritePermission.swift; sourceTree = "<group>"; };
@@ -372,6 +374,7 @@
 				E9BE8DF10D82A15535948164 /* PrivacyView.swift */,
 				CADBCE8622C4B86F19FB7883 /* RecentSync.swift */,
 				0981ABD17009F7A4A08958B4 /* SettingsView.swift */,
+				0DB515C0F71E1BD00A31DCC4 /* SetupComponents.swift */,
 				E62612AD533F95A2AD3B3027 /* SyncMessage.swift */,
 				A28D2991D6979633A3BAFE2F /* SyncStatusCard.swift */,
 				0CD834CE6F3D4F34F002E2A4 /* SyncStatusPresentation.swift */,
@@ -636,6 +639,7 @@
 				5644511984C43B0262EC7610 /* RecentSync.swift in Sources */,
 				1803E330015DA083BB1F1454 /* SecureKeychainStore.swift in Sources */,
 				0A860106CE1BB55F05ADBF24 /* SettingsView.swift in Sources */,
+				7783FF4439EFCF8A6183848B /* SetupComponents.swift in Sources */,
 				CED29C776F51918B0EE77A47 /* SupportBundleBuilder.swift in Sources */,
 				2145F793BBE19A1CD44EA655 /* SyncAttemptStore.swift in Sources */,
 				64F8658EBAE60271076F2524 /* SyncCoordinator.swift in Sources */,

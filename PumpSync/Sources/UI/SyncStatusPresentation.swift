@@ -89,6 +89,8 @@ struct SyncHomeStatus: Equatable {
   var stage: SyncPhase?
   var action: Action?
   var tandemNeedsAttention = false
+  /// Whether the card lists Tandem, Apple Health and the insulin concentration.
+  var showsDependencies = true
 
   var systemImage: String {
     switch tone {
@@ -119,7 +121,7 @@ struct SyncHomeStatus: Equatable {
   /// Builds the card. `lastSuccess` is nil before the first sync finishes.
   static func make(state: SyncOperationState, lastSuccess: Date?, health: HealthAccessSummary,
                    now: Date, staleInterval: TimeInterval = AppConstants.staleNoticeInterval,
-                   calendar: Calendar = .current) -> Self? {
+                   calendar: Calendar = .current, nothingSavedYet: InitialImportRange? = nil) -> Self? {
     switch state {
     case .running(let progress):
       guard let lastSuccess else {
@@ -148,6 +150,14 @@ struct SyncHomeStatus: Equatable {
       guard let lastSuccess else { return nil }
       if now.timeIntervalSince(lastSuccess) >= staleInterval {
         return stale(lastSuccess: lastSuccess, now: now, calendar: calendar)
+      }
+      if let range = nothingSavedYet {
+        let done = range == .startFromNow
+          ? String(localized: "Setup is done. You chose to start from now, so there was nothing to copy yet.")
+          : String(localized: "Setup is done. Tandem had no records to copy yet.")
+        return Self(title: String(localized: "Ready for new records"),
+                    lines: [done, String(localized: "PumpSync checks in the background and each time you open it.")],
+                    tone: .success, showsDependencies: false)
       }
       var lines = [lastSynced(lastSuccess)]
       var notice: String?

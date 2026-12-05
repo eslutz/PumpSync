@@ -130,7 +130,7 @@ final class PumpSyncUITests: XCTestCase {
     let initialSpeech = try recordVoiceOverScreen("initial-import", maximum: 24)
     let historySpeech = try XCTUnwrap(initialSpeech.first { $0.contains("Past 14 days") })
     XCTAssertEqual(historySpeech.components(separatedBy: "Past 14 days").count - 1, 1)
-    let actionIndex = try XCTUnwrap(initialSpeech.firstIndex { $0.contains("Start syncing") })
+    let actionIndex = try XCTUnwrap(initialSpeech.firstIndex { $0.contains("Start first import") })
     let rangeIndex = try XCTUnwrap(initialSpeech.firstIndex(of: historySpeech))
     XCTAssertLessThan(rangeIndex, actionIndex)
     try focusVoiceOver("Past 7 days", backwards: true)
@@ -735,12 +735,12 @@ final class PumpSyncUITests: XCTestCase {
     let action = ready.buttons["SyncNowButton"]
     XCTAssertTrue(fromNow.waitForExistence(timeout: 5))
     XCTAssertTrue(fromNow.isSelected, "Start from now is the default")
-    XCTAssertEqual(action.label, "Start syncing")
+    XCTAssertEqual(action.label, "Start first import")
     revealFormControl(week, in: ready, above: action)
     week.tap()
     XCTAssertTrue(week.wait(for: \.isSelected, toEqual: true, timeout: 5))
     XCTAssertFalse(fromNow.isSelected)
-    XCTAssertEqual(action.label, "Start syncing")
+    XCTAssertEqual(action.label, "Start first import")
     ready.terminate()
     let running = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync", "--pumpsync-screenshot-syncing"])
     let title = running.staticTexts["SyncProgressTitle"]
@@ -910,8 +910,10 @@ final class PumpSyncUITests: XCTestCase {
 
   func testFreshInstallConnectsDirectlyFromSync() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-new-account"])
-    let account = app.buttons["Connect to Tandem"]
+    let account = app.buttons["GetStartedButton"]
     XCTAssertTrue(account.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertEqual(account.label, "Get started")
+    XCTAssertTrue(app.staticTexts["Welcome to PumpSync"].exists)
     XCTAssertFalse(app.buttons["Sync now"].exists)
     XCTAssertGreaterThan(account.frame.midY, app.frame.midY)
     XCTAssertFalse(app.navigationBars.buttons["SyncNowButton"].exists)
@@ -924,21 +926,64 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertFalse(app.staticTexts["Earlier PumpSync Versions"].exists)
     navigate(to: "Sync", in: app)
     account.tap()
+    let progress = app.descendants(matching: .any)["SetupProgress"].firstMatch
+    XCTAssertTrue(progress.waitForExistence(timeout: 5))
+    XCTAssertEqual(progress.label, "Step 1 of 3, Connect Tandem")
     let username = app.textFields["Tandem username"]
     username.tap()
     username.typeText("fixture@example.invalid\n")
     let password = app.secureTextFields["Tandem password"]
     password.tap()
+    password.typeText("fixture-rejected\n")
+    let save = app.buttons["ConnectTandemButton"]
+    XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    XCTAssertEqual(save.label, "Connect")
+    attachScreenshot(named: "setup-connect", from: app)
+    save.tap()
+    let notice = app.descendants(matching: .any)["SetupNotice"].firstMatch
+    XCTAssertTrue(notice.waitForExistence(timeout: 10), "A rejected sign-in is explained in place")
+    XCTAssertTrue(notice.label.contains("Tandem didn’t accept this sign-in"))
+    XCTAssertFalse(app.alerts.firstMatch.exists)
+    XCTAssertEqual(save.label, "Try again")
+    XCTAssertTrue(app.links["Reset it in Tandem Source"].exists)
+    attachScreenshot(named: "setup-connect-rejected", from: app)
+    // A secure field clears when editing begins again.
+    password.tap()
     password.typeText("fixture-only\n")
-    let save = app.buttons["Connect"]
     XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 5))
     save.tap()
-    XCTAssertTrue(app.navigationBars["Tandem account"].waitForNonExistence(timeout: 10),
+    XCTAssertTrue(app.buttons["ConnectTandemButton"].waitForNonExistence(timeout: 10),
                   "A first connection returns to setup")
-    let tandemStep = app.descendants(matching: .any)["SetupStep1"].firstMatch
-    XCTAssertTrue(tandemStep.waitForExistence(timeout: 5))
-    XCTAssertEqual(tandemStep.value as? String, "Done")
+    XCTAssertTrue(progress.waitForExistence(timeout: 5))
+    XCTAssertEqual(progress.label, "Step 3 of 3, Choose history")
     attachScreenshot(named: "direct-tandem-account-connected", from: app)
+  }
+
+  func testSetupExplainsHealthAccessThatIsOff() {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-health-off", "--pumpsync-screenshot-initial-sync"])
+    let notice = app.descendants(matching: .any)["SetupNotice"].firstMatch
+    XCTAssertTrue(notice.waitForExistence(timeout: 5))
+    XCTAssertTrue(notice.label.contains("Apple Health access is off"))
+    XCTAssertEqual(app.descendants(matching: .any)["SetupProgress"].firstMatch.label, "Step 2 of 3, Allow Apple Health")
+    let openHealth = app.buttons["OpenHealthApp"]
+    XCTAssertTrue(openHealth.exists)
+    // On compact screens the Health app steps push Check again below the fold.
+    let checkAgain = app.buttons["CheckHealthAccessAgain"]
+    revealFormControl(checkAgain, in: app, above: openHealth)
+    XCTAssertTrue(checkAgain.isHittable)
+    XCTAssertFalse(app.buttons["AllowHealthAccessButton"].exists, "iOS asks only once")
+    attachScreenshot(named: "setup-health-off", from: app)
+  }
+
+  func testFirstSyncWithNothingNewShowsReadyState() {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-ready"])
+    let title = app.staticTexts["SyncProgressTitle"]
+    XCTAssertTrue(title.waitForExistence(timeout: 5))
+    XCTAssertEqual(title.label, "Ready for new records")
+    XCTAssertTrue(app.descendants(matching: .any)["EmptyHistory"].firstMatch.exists)
+    XCTAssertFalse(app.descendants(matching: .any)["SyncDependencyChips"].firstMatch.exists)
+    XCTAssertFalse(app.buttons["HistoryRangeMenu"].exists)
+    attachScreenshot(named: "ready-for-new-records", from: app)
   }
 
   func testUpgradedAccountRequiresExplicitReconnect() {
@@ -955,8 +1000,8 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(reconnectSaved.waitForNonExistence(timeout: 5))
     XCTAssertTrue(app.staticTexts["Username"].exists)
     tapBack(in: app)
-    XCTAssertTrue(app.buttons["Start syncing"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.buttons["Start syncing"].isEnabled)
+    XCTAssertTrue(app.buttons["Start first import"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Start first import"].isEnabled)
   }
 
   func testSyncShowsHealthSetupBeforeAnUnavailableImport() {
@@ -968,10 +1013,10 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertFalse(app.navigationBars.buttons["SyncNowButton"].exists)
     attachScreenshot(named: "setup-health", from: app)
     health.tap()
-    XCTAssertTrue(app.buttons["Start syncing"].waitForExistence(timeout: 5),
+    XCTAssertTrue(app.buttons["Start first import"].waitForExistence(timeout: 5),
                   "Allowing access moves setup to the history step")
-    let healthStep = app.descendants(matching: .any)["SetupStep2"].firstMatch
-    XCTAssertEqual(healthStep.value as? String, "Done")
+    let progress = app.descendants(matching: .any)["SetupProgress"].firstMatch
+    XCTAssertEqual(progress.label, "Step 3 of 3, Choose history")
   }
 
   func testTandemDraftClearsAllUnsavedFieldsOnBackAndTabExit() {
@@ -1281,7 +1326,7 @@ final class PumpSyncUITests: XCTestCase {
 
   func testIPadAppStoreScreenshots() {
     let initialApp = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
-    XCTAssertTrue(initialApp.buttons["Start syncing"].waitForExistence(timeout: 5))
+    XCTAssertTrue(initialApp.buttons["Start first import"].waitForExistence(timeout: 5))
     let list = initialApp.collectionViews.containing(.button, identifier: "SyncNowButton").firstMatch
     if list.exists, list.frame.width >= 900, UIApplication.shared.preferredContentSizeCategory == .large {
       let action = initialApp.buttons["SyncNowButton"].frame
@@ -1321,7 +1366,7 @@ final class PumpSyncUITests: XCTestCase {
 
   func testIPhoneAppStoreScreenshots() {
     let initialApp = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
-    XCTAssertTrue(initialApp.buttons["Start syncing"].waitForExistence(timeout: 5))
+    XCTAssertTrue(initialApp.buttons["Start first import"].waitForExistence(timeout: 5))
     attachScreenshot(named: "iphone-6-7-app-store-listing-01-status-overview.png", from: initialApp)
     initialApp.terminate()
 

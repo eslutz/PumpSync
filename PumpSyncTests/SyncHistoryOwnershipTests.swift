@@ -76,6 +76,34 @@ final class SyncHistoryOwnershipTests: XCTestCase {
     XCTAssertEqual(days.map(\.runs), [[runs[0]], [runs[1], runs[2]]])
   }
 
+  func testSavedRecordsOutliveAttemptRetentionAndResetWithTheAccount() {
+    let suite = "SavedRecords.\(UUID())"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let owner = TandemSyncOwner(accountId: UUID())
+    let store = SyncMetadataStore(defaults: defaults)
+    store.reconcileOwner(owner)
+    store.recordSuccess(sampleCount: 0, importedCount: 0, completedAt: Date(), watermark: Date(), owner: owner)
+    XCTAssertFalse(store.metadata.hasSavedRecords)
+    store.recordSuccess(sampleCount: 5, importedCount: 4, completedAt: Date(), watermark: Date(), owner: owner)
+    // Later syncs that save nothing, and the attempts expiring, don't undo it.
+    store.recordSuccess(sampleCount: 0, importedCount: 0, completedAt: Date(), watermark: Date(), owner: owner)
+    XCTAssertTrue(SyncMetadataStore(defaults: defaults).metadata.hasSavedRecords)
+    store.reconcileOwner(TandemSyncOwner(accountId: UUID()))
+    XCTAssertFalse(store.metadata.hasSavedRecords)
+  }
+
+  func testInstallsFromBeforeSavedRecordsWasStoredKeepShowingHistory() {
+    let suite = "SavedRecordsMigration.\(UUID())"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let owner = #""owner":{"accountId":"\#(UUID().uuidString)"}"#
+    defaults.set(Data(#"{"lastSampleCount":0,"lastImportedCount":0,"lastSuccessfulSyncAt":100,\#(owner)}"#.utf8), forKey: "sync-metadata")
+    XCTAssertTrue(SyncMetadataStore(defaults: defaults).metadata.hasSavedRecords)
+    defaults.set(Data(#"{"lastSampleCount":0,"lastImportedCount":0,\#(owner)}"#.utf8), forKey: "sync-metadata")
+    XCTAssertFalse(SyncMetadataStore(defaults: defaults).metadata.hasSavedRecords)
+  }
+
   func testLegacyFailureWithoutOwnershipIsNeverAssignedToANewAccount() {
     let suite = "UnboundError.\(UUID())"
     let defaults = UserDefaults(suiteName: suite)!
