@@ -1,6 +1,6 @@
 # App Store Submission Evidence
 
-The app connects directly to Tandem. For tester acceptance, use the [direct-client beta acceptance guide](direct-beta.md).
+The app connects directly to Tandem. For tester acceptance, use the [beta acceptance checklist](beta-acceptance.md).
 
 Use the [CI and release pipeline guide](../ci-and-release.md#current-pipeline) to choose the distribution workflow. Start **PumpSync Internal TestFlight** for a build that goes to Internal Testers. Start **PumpSync Release Candidate** for a production archive that you can manually promote to external TestFlight or submit for App Review.
 

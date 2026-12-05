@@ -23,7 +23,7 @@ Sync lists recent outcomes and shows how many records were retrieved, skipped as
 
 The app keeps credentials in device-only Keychain. Only Tandem’s regional services receive them: during account setup both may, and afterwards only the region the account was found in. Tandem sessions and downloaded records are processed in memory. HealthKit stores the permitted samples. A device-local ledger of keyed identifiers prevents repeats.
 
-See the [internal beta acceptance instructions](Documentation/app-store/direct-beta.md) for validation and release evidence.
+See the [internal beta acceptance instructions](Documentation/app-store/beta-acceptance.md) for validation and release evidence.
 
 ## Generate Project
 
