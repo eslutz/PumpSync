@@ -39,7 +39,7 @@ schemes:
       config: Debug
     archive:
       config: Release
-  PumpSync Cloud Smoke:
+  PumpSync Smoke:
     build:
       targets:
         PumpSync: all
