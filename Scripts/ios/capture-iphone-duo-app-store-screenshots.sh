@@ -40,25 +40,13 @@ if [[ ! -t 0 ]]; then
   exit 1
 fi
 
-simulator_udid() {
-  xcrun simctl list devices available -j | ruby -rjson -e '
-    name = ARGV[0]
-    devices = JSON.parse(STDIN.read).fetch("devices")
-    runtime, device = devices
-      .select { |key, _| key.include?("SimRuntime.iOS-") }
-      .flat_map { |key, list| list.map { |entry| [key, entry] } }
-      .select { |_, entry| entry["name"] == name }
-      .max_by { |key, _| key[/iOS-([\d-]+)\z/, 1].to_s.split("-").map(&:to_i) }
-    exit unless device
-    STDERR.puts "Using #{name} on #{runtime.sub(/.*SimRuntime\./, "")}"
-    puts device.fetch("udid")
-  ' "${DEVICE_NAME}"
-}
-
-# Reuse an existing simulator; create one with the stock name only when the
-# device type and runtime combination is missing (see AGENTS.md).
-create_simulator() {
-  xcrun simctl list -j devicetypes runtimes | ruby -rjson -e '
+# Picks the newest installed iOS runtime that supports the iPhone Duo, then
+# reuses a simulator of that device type and runtime: the stock name first,
+# a renamed one second. It creates one with the stock name only when none
+# exists (see "Local simulator selection" in AGENTS.md). Prints the UDID.
+select_simulator() {
+  local selection
+  selection="$(xcrun simctl list -j devices devicetypes runtimes | ruby -rjson -e '
     name = ARGV[0]
     data = JSON.parse(STDIN.read)
     type = data.fetch("devicetypes").find { |entry| entry["name"] == name }
@@ -68,8 +56,24 @@ create_simulator() {
       .select { |entry| entry.fetch("supportedDeviceTypes", []).any? { |supported| supported["identifier"] == type["identifier"] } }
       .max_by { |entry| entry["version"].split(".").map(&:to_i) }
     abort "No installed iOS runtime supports #{name}. Install the iOS 27.1 or later simulator runtime." unless runtime
-    puts "#{type["identifier"]} #{runtime["identifier"]}"
-  ' "${DEVICE_NAME}"
+    STDERR.puts "Using #{name} on iOS #{runtime["version"]}"
+    matches = data.fetch("devices").fetch(runtime["identifier"], [])
+      .select { |device| device["isAvailable"] && device["deviceTypeIdentifier"] == type["identifier"] }
+    device = matches.find { |entry| entry["name"] == name } || matches.first
+    if device
+      puts "reuse #{device["udid"]}"
+    else
+      puts "create #{type["identifier"]} #{runtime["identifier"]}"
+    end
+  ' "${DEVICE_NAME}")" || return 1
+
+  local action first second
+  read -r action first second <<<"${selection}"
+  if [[ "${action}" == "reuse" ]]; then
+    echo "${first}"
+  else
+    xcrun simctl create "${DEVICE_NAME}" "${first}" "${second}"
+  fi
 }
 
 archive_existing_screenshots() {
@@ -110,13 +114,7 @@ pixel_size() {
   '
 }
 
-UDID="$(simulator_udid)"
-if [[ -z "${UDID}" ]]; then
-  simulator_spec="$(create_simulator)"
-  read -r device_type runtime <<<"${simulator_spec}"
-  UDID="$(xcrun simctl create "${DEVICE_NAME}" "${device_type}" "${runtime}")"
-  echo "Created ${DEVICE_NAME} simulator ${UDID}"
-fi
+UDID="$(select_simulator)"
 xcrun simctl boot "${UDID}" 2>/dev/null || true
 xcrun simctl bootstatus "${UDID}" -b >/dev/null
 xcrun simctl ui "${UDID}" appearance light
