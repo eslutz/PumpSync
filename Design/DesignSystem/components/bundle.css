@@ -1,0 +1,73 @@
+/* PumpSync static web renditions of the SwiftUI components. Values come from tokens.css. */
+html, body { margin: 0; background: var(--background-grouped); color: var(--label); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+.ps-pad { padding: var(--space-16); }
+.ps-stack { display: flex; flex-direction: column; gap: var(--space-12); }
+.ps-section { background: var(--surface-grouped); border-radius: var(--radius-section); padding: 11px var(--space-16); }
+.ps-section.status { border-radius: var(--radius-status); padding: 14px var(--space-16); }
+.ps-section > .ps-row + .ps-row { border-top: 0.5px solid var(--separator); }
+.ps-glyph { width: 1em; height: 1em; display: inline-block; flex: none; fill: currentColor; }
+.ps-pos { color: var(--status-positive); } .ps-warn { color: var(--status-warning); } .ps-neg { color: var(--status-negative); }
+.ps-accent { color: var(--accent); } .ps-quiet { color: var(--label-quiet); } .ps-muted { color: var(--secondary-text); }
+/* Section header */
+.ps-section-header { font: 400 13px/18px var(--font-sans); color: var(--secondary-text); padding: 0 var(--space-16) 6px; }
+/* Step indicator */
+.ps-steps { display: flex; align-items: flex-start; }
+.ps-step { flex: 1; display: flex; flex-direction: column; align-items: center; gap: var(--space-6); }
+.ps-step-track { display: flex; align-items: center; width: 100%; }
+.ps-conn { flex: 1; height: var(--size-connector); background: var(--secondary-text); opacity: var(--opacity-upcoming-connector); }
+.ps-conn.done { background: var(--status-positive); opacity: 1; }
+.ps-conn.overview { background: var(--accent); opacity: var(--opacity-overview-connector); }
+.ps-conn.hide { visibility: hidden; }
+.ps-marker { width: var(--size-step-marker); height: var(--size-step-marker); border-radius: var(--radius-capsule); display: grid; place-items: center; font: 700 15px/1 var(--font-sans); box-sizing: border-box; flex: none; }
+.ps-marker.done { background: var(--status-positive); color: var(--on-positive); font-size: 12px; }
+.ps-marker.current { background: var(--prominent-action); color: var(--on-accent); }
+.ps-marker.upcoming { border: var(--size-connector) solid var(--secondary-text); color: var(--secondary-text); }
+.ps-marker.overview { background: var(--accent-wash); color: var(--accent); position: relative; }
+.ps-step-title { font: 400 13px/18px var(--font-sans); color: var(--secondary-text); text-align: center; padding: 0 2px; }
+.ps-step-title.current { font-weight: 600; color: var(--label); } .ps-step-title.overview { color: var(--label); }
+/* Setup header */
+.ps-header { display: flex; flex-direction: column; gap: var(--space-14); }
+.ps-header-tile { width: var(--size-header-tile); height: var(--size-header-tile); border-radius: var(--radius-tile); background: var(--accent-wash); color: var(--accent); display: grid; place-items: center; font-size: 28px; }
+.ps-app-icon { width: var(--size-app-icon); height: var(--size-app-icon); border-radius: var(--radius-app-icon); background: var(--prominent-action); color: var(--on-accent); display: grid; place-items: center; font-size: 34px; }
+.ps-header h1 { margin: 0 0 var(--space-8); font: 700 34px/41px var(--font-display); }
+.ps-header p { margin: 0; font: 400 17px/22px var(--font-sans); color: var(--secondary-text); }
+/* Notice */
+.ps-notice { display: flex; gap: var(--space-12); align-items: flex-start; padding: var(--space-4) 0; }
+.ps-notice .ps-glyph { font-size: 20px; margin-top: 1px; }
+.ps-notice b { display: block; font: 600 17px/22px var(--font-sans); margin-bottom: var(--space-3); }
+.ps-notice span { font: 400 15px/20px var(--font-sans); color: var(--secondary-text); }
+/* Primary button */
+.ps-button { display: flex; align-items: center; justify-content: center; gap: var(--space-8); width: 100%; min-height: var(--size-button); border: 0; border-radius: var(--radius-capsule); background: var(--prominent-action); color: var(--on-accent); font: 600 17px/22px var(--font-sans); padding: 0 var(--space-16); }
+.ps-spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; box-sizing: border-box; }
+.ps-footnote { display: flex; gap: var(--space-6); font: 400 13px/18px var(--font-sans); color: var(--secondary-text); }
+/* Status card */
+.ps-status { display: flex; flex-direction: column; gap: var(--space-14); }
+.ps-status-head { display: flex; gap: var(--space-12); align-items: flex-start; }
+.ps-status-head .ps-glyph { font-size: 24px; width: var(--size-step-marker); height: var(--size-step-marker); }
+.ps-status-title { font: 600 20px/25px var(--font-display); margin-bottom: var(--space-3); }
+.ps-status-line { font: 400 15px/20px var(--font-sans); color: var(--secondary-text); }
+/* Stage bar */
+.ps-stages { display: flex; gap: var(--space-6); }
+.ps-stage { flex: 1; display: flex; flex-direction: column; gap: 5px; font: 400 12px/16px var(--font-sans); color: var(--secondary-text); }
+.ps-stage i { display: block; height: var(--size-stage-bar); border-radius: var(--radius-capsule); background: var(--label-quiet); opacity: var(--opacity-stage-pending); }
+.ps-stage.done, .ps-stage.current { color: var(--label); }
+.ps-stage.done i { background: var(--accent); opacity: 1; }
+.ps-stage.current i { background: var(--accent); opacity: var(--opacity-stage-current); }
+/* Chips */
+.ps-chips { display: flex; flex-wrap: wrap; gap: var(--space-6); }
+.ps-chip { display: inline-flex; align-items: center; gap: var(--space-4); min-height: var(--size-chip); padding: 0 9px; border-radius: var(--radius-capsule); background: var(--fill-tertiary); font: 400 13px/18px var(--font-sans); color: var(--label); }
+/* Rows */
+.ps-row { display: flex; align-items: center; gap: var(--space-12); min-height: var(--size-tap); padding: var(--space-4) 0; }
+.ps-row > .ps-glyph { font-size: 20px; width: 28px; }
+.ps-row-main { flex: 1; min-width: 0; }
+.ps-row-title { font: 600 17px/22px var(--font-sans); }
+.ps-row-title.regular { font-weight: 400; }
+.ps-row-sub { font: 400 13px/18px var(--font-sans); color: var(--secondary-text); margin-top: var(--space-2); }
+.ps-row-sub.sh { font-size: 15px; line-height: 20px; }
+.ps-row-time { font: 400 15px/20px var(--font-sans); color: var(--secondary-text); }
+.ps-check { color: var(--accent); font-size: 17px; }
+/* Empty history */
+.ps-empty { border: 1px dashed color-mix(in srgb, var(--secondary-text) 50%, transparent); border-radius: var(--radius-empty); padding: var(--space-28) var(--space-16); text-align: center; }
+.ps-empty b { display: block; font: 600 17px/22px var(--font-sans); margin-bottom: var(--space-4); }
+.ps-empty span { font: 400 15px/20px var(--font-sans); color: var(--secondary-text); }
+.ps-destructive { color: var(--destructive-action); font: 400 17px/22px var(--font-sans); }

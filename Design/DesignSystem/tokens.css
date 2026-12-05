@@ -1,0 +1,159 @@
+/* PumpSync — generated from tokens.json by Scripts/sync-design-system.py */
+:root, [data-theme="light"] {
+  --accent: #005fa8;
+  --prominent-action: #005fa8;
+  --destructive-action: #b42318;
+  --secondary-text: #4e4e53;
+  --status-positive: #1b7f3b;
+  --status-warning: #9a5b00;
+  --status-negative: #c4281c;
+  --background-grouped: #f2f2f7;
+  --surface-grouped: #ffffff;
+  --label: #000000;
+  --label-quiet: rgba(60, 60, 67, 0.6);
+  --separator: #c4c4c7;
+  --fill-tertiary: rgba(118, 118, 128, 0.14);
+  --accent-wash: rgba(0, 95, 168, 0.12);
+  --on-accent: #ffffff;
+  --on-positive: #ffffff;
+}
+[data-theme="dark"] {
+  --accent: #7eb8ff;
+  --prominent-action: #0a72c2;
+  --destructive-action: #ff6961;
+  --secondary-text: #aeaeb2;
+  --status-positive: #30d158;
+  --status-warning: #ff9f0a;
+  --status-negative: #ff453a;
+  --background-grouped: #000000;
+  --surface-grouped: #1c1c1e;
+  --label: #ffffff;
+  --label-quiet: rgba(235, 235, 245, 0.6);
+  --separator: #38383a;
+  --fill-tertiary: rgba(118, 118, 128, 0.3);
+  --accent-wash: rgba(126, 184, 255, 0.12);
+  --on-accent: #ffffff;
+  --on-positive: #000000;
+}
+:root {
+  --space-2: 2px;
+  --space-3: 3px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-8: 8px;
+  --space-10: 10px;
+  --space-12: 12px;
+  --space-14: 14px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-28: 28px;
+  --radius-tile: 14px;
+  --radius-app-icon: 16px;
+  --radius-empty: 20px;
+  --radius-section: 22px;
+  --radius-status: 26px;
+  --radius-capsule: 9999px;
+  --size-tap: 44px;
+  --size-button: 50px;
+  --size-step-marker: 28px;
+  --size-chip: 30px;
+  --size-header-tile: 56px;
+  --size-app-icon: 72px;
+  --size-stage-bar: 5px;
+  --size-connector: 2px;
+  --opacity-overview-marker: 0.14;
+  --opacity-overview-connector: 0.35;
+  --opacity-stage-current: 0.45;
+  --opacity-stage-pending: 0.25;
+  --opacity-empty-outline: 0.5;
+  --opacity-upcoming-connector: 0.6;
+  --font-display: "SF Pro Display", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-sans: "SF Pro Text", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+.large-title {
+  font-family: var(--font-display);
+  font-size: 34px;
+  line-height: 41px;
+  font-weight: 700;
+}
+.title-1 {
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 400;
+}
+.title-2 {
+  font-family: var(--font-display);
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 400;
+}
+.title-3 {
+  font-family: var(--font-display);
+  font-size: 20px;
+  line-height: 25px;
+  font-weight: 600;
+}
+.headline {
+  font-family: var(--font-sans);
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.body {
+  font-family: var(--font-sans);
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 400;
+}
+.subheadline {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 400;
+}
+.footnote {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+}
+.caption {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+}
+.caption-2 {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 13px;
+  font-weight: 400;
+}
+.body-mono {
+  font-family: var(--font-mono);
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 400;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --accent: #7eb8ff;
+    --prominent-action: #0a72c2;
+    --destructive-action: #ff6961;
+    --secondary-text: #aeaeb2;
+    --status-positive: #30d158;
+    --status-warning: #ff9f0a;
+    --status-negative: #ff453a;
+    --background-grouped: #000000;
+    --surface-grouped: #1c1c1e;
+    --label: #ffffff;
+    --label-quiet: rgba(235, 235, 245, 0.6);
+    --separator: #38383a;
+    --fill-tertiary: rgba(118, 118, 128, 0.3);
+    --accent-wash: rgba(126, 184, 255, 0.12);
+    --on-accent: #ffffff;
+    --on-positive: #000000;
+  }
+}
