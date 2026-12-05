@@ -7,12 +7,12 @@ import shutil
 import subprocess
 import tempfile
 
-source = Path(__file__).resolve().parents[2] / 'Scripts/ios/validate-tests.sh'
+source = Path(__file__).resolve().parents[2] / 'Scripts/ios/run-tests.sh'
 with tempfile.TemporaryDirectory(prefix='pumpsync-test-runner-') as temporary:
     root = Path(temporary)
     scripts = root / 'Scripts/ios'
     scripts.mkdir(parents=True)
-    shutil.copyfile(source, scripts / 'validate-tests.sh')
+    shutil.copyfile(source, scripts / 'run-tests.sh')
     shutil.copyfile(source.parents[1] / 'validate-swift.sh', scripts.parent / 'validate-swift.sh')
     tools = root / 'bin'
     tools.mkdir()
@@ -49,20 +49,20 @@ printf 'Apple Swift version %s (fixture)\\n' "${FAKE_SWIFT_VERSION:-6.4.2}"
         ('warnings rejected', {'FAKE_OUTPUT': 'warning: fixture'}, [], [], 1),
     ]
     for name, extra, arguments, expected, status in cases:
-        result = subprocess.run(['/bin/bash', str(scripts / 'validate-tests.sh'), *arguments],
+        result = subprocess.run(['/bin/bash', str(scripts / 'run-tests.sh'), *arguments],
                                 env={**base, **extra}, text=True, capture_output=True)
         assert result.returncode == status, (name, result.returncode, result.stdout, result.stderr)
         actual = json.loads((root / 'args.json').read_text())
         assert actual == prefix + expected, (name, actual)
         print(f'PASS: {name}')
     for version in ('6.3.3', '6.5.0'):
-        result = subprocess.run(['/bin/bash', str(scripts / 'validate-tests.sh')],
+        result = subprocess.run(['/bin/bash', str(scripts / 'run-tests.sh')],
                                 env={**base, 'FAKE_SWIFT_VERSION': version}, text=True, capture_output=True)
         assert result.returncode == 1 and 'Swift 6.4 compiler' in result.stderr, (version, result)
         print(f'PASS: reject Swift {version}')
     # Run the actual selector with synthetic simctl JSON. The boot boundary
     # intentionally exits so this test can never boot or modify a simulator.
-    preflight = scripts / 'validate-cloud-tests.sh'
+    preflight = scripts / 'run-full-tests.sh'
     shutil.copyfile(source.with_name(preflight.name), preflight)
     shutil.copyfile(source.with_name('select-compact-simulator.sh'), scripts / 'select-compact-simulator.sh')
     (tools / 'xcrun').write_text('''#!/usr/bin/env python3
@@ -104,7 +104,7 @@ else:
         calls_file.write_text('')
         inventory_by_runtime = {'devices': {runtime: inventory, 'other-runtime': [booted]}}
         env = {**base, 'FAKE_OUTPUT': 'Xcode 27.2', 'RUNTIME': runtime, 'SIM_CALLS': str(calls_file),
-               'DEVICE_LIST': json.dumps(inventory_by_runtime), 'PUMPSYNC_CLOUD_RESULTS_DIR': str(root / 'results')}
+               'DEVICE_LIST': json.dumps(inventory_by_runtime), 'PUMPSYNC_FULL_RESULTS_DIR': str(root / 'results')}
         result = subprocess.run(['/bin/bash', str(preflight)], env=env, text=True, capture_output=True)
         assert result.returncode == 42, (name, result.stdout, result.stderr)
         calls = [json.loads(line) for line in calls_file.read_text().splitlines()]
@@ -114,7 +114,7 @@ else:
         print(f'PASS: {name}')
     # Focused reruns accept only test filters and one supported text size, use
     # the same compact simulator, and restore the original text size.
-    focused = scripts / 'validate-focused-tests.sh'
+    focused = scripts / 'run-focused-tests.sh'
     shutil.copyfile(source.with_name(focused.name), focused)
     (tools / 'xcrun').write_text('''#!/usr/bin/env python3
 import json, os, sys

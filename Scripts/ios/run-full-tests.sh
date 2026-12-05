@@ -1,17 +1,17 @@
 #!/bin/bash
-# Latest stable Xcode preflight (minimum 27.2). Hosted Cloud acceptance is verified separately.
-# Record the selected toolchain and preserve compact-device runtime coverage.
+# Run the full suite, then the Dynamic Type checks, on the compact simulator with the latest
+# stable Xcode (minimum 27.2). Records the toolchain, source hashes and results as evidence.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 if (( $# != 0 )); then
-  echo "Usage: bash Scripts/ios/validate-cloud-tests.sh (no test filters allowed)" >&2
+  echo "Usage: bash Scripts/ios/run-full-tests.sh (no test filters allowed)" >&2
   exit 2
 fi
 
 minimum_xcode_version="27.2"
 runtime="com.apple.CoreSimulator.SimRuntime.iOS-27-0"
-results_dir="${PUMPSYNC_CLOUD_RESULTS_DIR:-TestResults/cloud-$(date -u +%Y%m%dT%H%M%SZ)}"
+results_dir="${PUMPSYNC_FULL_RESULTS_DIR:-TestResults/full-$(date -u +%Y%m%dT%H%M%SZ)}"
 mkdir -p "$results_dir"
 results_dir="$(cd "$results_dir" && pwd)"
 
@@ -30,7 +30,7 @@ xcrun simctl list runtimes available --json | python3 -c '
 import json, sys
 runtime = next((r for r in json.load(sys.stdin)["runtimes"] if r["identifier"] == sys.argv[1] and r.get("isAvailable")), None)
 if runtime is None:
-    raise SystemExit("Cloud preflight requires the iOS 27.0 runtime. Install it in Xcode Settings > Components.")
+    raise SystemExit("The full test run requires the iOS 27.0 runtime. Install it in Xcode Settings > Components.")
 print("Runtime:", runtime["name"], "build", runtime["buildversion"])
 ' "$runtime" | tee -a "$results_dir/environment.txt"
 
@@ -48,12 +48,12 @@ xcrun simctl ui "$device_id" content_size large
   echo "Commit: $(git rev-parse HEAD)"
   git status --short
 } | tee -a "$results_dir/environment.txt"
-git ls-files -z --cached --others --exclude-standard -- PumpSync PumpSyncTests PumpSyncUITests project.yml PumpSync.xcodeproj Scripts/ios/validate-cloud-tests.sh Scripts/ios/select-compact-simulator.sh Scripts/ios/validate-tests.sh Scripts/validate-swift.sh \
+git ls-files -z --cached --others --exclude-standard -- PumpSync PumpSyncTests PumpSyncUITests project.yml PumpSync.xcodeproj Scripts/ios/run-full-tests.sh Scripts/ios/select-compact-simulator.sh Scripts/ios/run-tests.sh Scripts/validate-swift.sh \
   | xargs -0 shasum -a 256 > "$results_dir/source-hashes.txt"
 export PUMPSYNC_TEST_DESTINATION="platform=iOS Simulator,id=$device_id"
 
 # One complete run; never turn failures into success with retry-until-pass.
-PUMPSYNC_TEST_LOG="$results_dir/full.log" bash Scripts/ios/validate-tests.sh \
+PUMPSYNC_TEST_LOG="$results_dir/full.log" bash Scripts/ios/run-tests.sh \
   -jobs 1 -parallel-testing-enabled NO -resultBundlePath "$results_dir/full.xcresult"
 xcrun xcresulttool get test-results summary --path "$results_dir/full.xcresult" > "$results_dir/full-summary.json"
 
@@ -67,7 +67,7 @@ for text_size in large accessibility-extra-extra-extra-large; do
     large) expected_category="UICTContentSizeCategoryL" ;;
     accessibility-extra-extra-extra-large) expected_category="UICTContentSizeCategoryAccessibilityXXXL" ;;
   esac
-  PUMPSYNC_TEST_LOG="$results_dir/recovery-$text_size.log" bash Scripts/ios/validate-tests.sh \
+  PUMPSYNC_TEST_LOG="$results_dir/recovery-$text_size.log" bash Scripts/ios/run-tests.sh \
     -jobs 1 -parallel-testing-enabled NO \
     -only-testing:PumpSyncUITests/PumpSyncUITests/testConnectionRecoveryOpensTandemAccount \
     -only-testing:PumpSyncUITests/PumpSyncUITests/testFeedbackTransitionsKeepOnePrimaryAction \
@@ -90,4 +90,4 @@ PYCODE
   xcrun xcresulttool get test-results summary --path "$results_dir/recovery-$text_size.xcresult" > "$results_dir/recovery-$text_size-summary.json"
 done
 shasum -a 256 -c "$results_dir/source-hashes.txt" > "$results_dir/source-verification.txt"
-echo "Cloud device preflight passed. Evidence: $results_dir"
+echo "Full test run passed. Evidence: $results_dir"

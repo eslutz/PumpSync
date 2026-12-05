@@ -22,8 +22,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          persist-credentials: false
 
       - name: Validate CI scripts, simulator allocation and SwiftUI boundary
         run: |
@@ -35,7 +33,7 @@ jobs:
       - name: Lint Swift and check formatting
         run: |
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace \
-            ghcr.io/realm/swiftlint:0.65.1@sha256:f47e083201e47a136cda5ae847595bfe00226c444ca226fa74fa5dc648a9b057 \
+            ghcr.io/realm/swiftlint:latest \
             lint --strict --no-cache
 
       - name: Scan Swift for security issues
@@ -52,8 +50,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          persist-credentials: false
 
       - name: Select latest stable Xcode
         run: |
@@ -94,10 +90,10 @@ jobs:
           xcodegen generate
           git diff --exit-code -- PumpSync.xcodeproj
 
-      - name: Run full suite and Dynamic Type checks
+      - name: Run full test suite and Dynamic Type checks
         env:
-          PUMPSYNC_CLOUD_RESULTS_DIR: TestResults/ci
-        run: bash Scripts/ios/validate-cloud-tests.sh
+          PUMPSYNC_FULL_RESULTS_DIR: TestResults/ci
+        run: bash Scripts/ios/run-full-tests.sh
 
       - name: Upload test logs and summaries
         if: always()

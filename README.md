@@ -47,7 +47,7 @@ xcodebuild test -project PumpSync.xcodeproj -scheme PumpSync -destination 'platf
 Before pushing a candidate or starting Xcode Cloud, run:
 
 ```sh
-bash Scripts/ios/validate-cloud-tests.sh
+bash Scripts/ios/run-full-tests.sh
 ```
 
 Use Xcode 27.2 or later with a Swift 6.4.x compiler. The app and both test targets use Swift 6 language mode. Local test runners, GitHub Actions and Xcode Cloud verify the compiler before building. The local preflight runs the full suite on iPhone SE (3rd generation) with iOS 27.0, then checks navigation and layout at standard and maximum accessibility text sizes. It rejects build warnings and saves the exact Xcode version, runtime, source hashes and test results under ignored `TestResults/`. Record physical-device, Xcode Cloud and distribution results separately. Follow the [local simulator selection policy](AGENTS.md#local-simulator-selection) for all iPhone and iPad test destinations.

@@ -1,12 +1,12 @@
 #!/bin/bash
 # Rerun only named tests after a failed full preflight, on the same compact
 # simulator (iPhone SE (3rd generation), iOS 27.0) and at one text size.
-# This never replaces the first unfiltered run of validate-cloud-tests.sh.
+# This never replaces the first unfiltered run of run-full-tests.sh.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 usage() {
-  echo "Usage: bash Scripts/ios/validate-focused-tests.sh [--text-size large|accessibility-extra-extra-extra-large] -only-testing:<Target/Class[/test]>..." >&2
+  echo "Usage: bash Scripts/ios/run-focused-tests.sh [--text-size large|accessibility-extra-extra-extra-large] -only-testing:<Target/Class[/test]>..." >&2
   exit 2
 }
 
@@ -56,11 +56,11 @@ xcrun simctl ui "$device_id" content_size "$text_size"
 
 PUMPSYNC_TEST_DESTINATION="platform=iOS Simulator,id=$device_id" \
 PUMPSYNC_TEST_LOG="$results_dir/focused.log" \
-  bash Scripts/ios/validate-tests.sh -jobs 1 -parallel-testing-enabled NO \
+  bash Scripts/ios/run-tests.sh -jobs 1 -parallel-testing-enabled NO \
   "${tests[@]}" -resultBundlePath "$results_dir/focused.xcresult"
 xcrun xcresulttool get test-results summary --path "$results_dir/focused.xcresult" > "$results_dir/focused-summary.json"
 
-# As in validate-cloud-tests.sh, a typography test only counts when UIKit
+# As in run-full-tests.sh, a typography test only counts when UIKit
 # observed the requested text category; a pass at the wrong size proves nothing.
 case "$text_size" in
   large) expected_category="UICTContentSizeCategoryL" ;;
