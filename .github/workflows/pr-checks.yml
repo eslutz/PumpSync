@@ -5,6 +5,22 @@ on:
     branches: [main]
   push:
     tags: ["v*"]
+  # Focused rerun of named tests after a failed full iOS run. Start it on the
+  # PR branch instead of re-running the whole suite.
+  workflow_dispatch:
+    inputs:
+      only_testing:
+        description: "Space-separated test identifiers, e.g. PumpSyncTests/SyncEngineTests/testRetry PumpSyncUITests/PumpSyncUITests"
+        required: true
+        type: string
+      text_size:
+        description: "Simulator text size for the rerun"
+        required: true
+        default: large
+        type: choice
+        options:
+          - large
+          - accessibility-extra-extra-extra-large
 
 permissions:
   contents: read
@@ -17,6 +33,8 @@ jobs:
   checks:
     name: PR Checks
     runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -68,3 +86,105 @@ jobs:
         run: |
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace \
             semgrep/semgrep:1.179.0 semgrep scan --config p/swift --disable-version-check --metrics off --error PumpSync/Sources
+
+  ios-tests:
+    name: iOS Tests
+    # Runs after the cheap Linux checks pass, so lint failures cost no macOS time.
+    # Markdown/Design-only PRs skip it.
+    needs: checks
+    if: >-
+      (github.event_name == 'pull_request' && needs.checks.outputs.docs_only != 'true') ||
+      github.event_name == 'workflow_dispatch'
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Select latest stable Xcode
+        run: |
+          set -euo pipefail
+          developer_dir="$(python3 - <<'PYCODE'
+          import glob, plistlib, re
+          candidates = []
+          for app in glob.glob("/Applications/Xcode*.app"):
+              if re.search(r"beta|RC", app, re.I):
+                  continue
+              with open(app + "/Contents/Info.plist", "rb") as stream:
+                  version = plistlib.load(stream)["CFBundleShortVersionString"]
+              candidates.append((tuple(map(int, version.split("."))), app + "/Contents/Developer"))
+          if not candidates or max(candidates)[0] < (27, 2):
+              raise SystemExit("Latest stable Xcode 27.2 or newer is required on this runner")
+          print(max(candidates)[1])
+          PYCODE
+          )"
+          sudo xcode-select --switch "$developer_dir"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          set -euo pipefail
+          # Match the generator used for the committed project and schemes.
+          version=2.48.0
+          archive="$RUNNER_TEMP/xcodegen.zip"
+          curl --fail --silent --show-error --location \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$version/xcodegen.zip" \
+            --output "$archive"
+          echo "620c9f0dc10849f94728ab5df52d225ebab8187439dd6fee1925e59e80dff892  $archive" | shasum -a 256 -c
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Verify generated Xcode project is current
+        run: |
+          xcodegen generate
+          git diff --exit-code -- PumpSync.xcodeproj
+
+      - name: Run full suite and Dynamic Type checks
+        if: github.event_name == 'pull_request'
+        env:
+          PUMPSYNC_CLOUD_RESULTS_DIR: TestResults/ci
+        run: bash Scripts/ios/validate-cloud-tests.sh
+
+      - name: Rerun named tests
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          ONLY_TESTING: ${{ inputs.only_testing }}
+          TEXT_SIZE: ${{ inputs.text_size }}
+          PUMPSYNC_FOCUSED_RESULTS_DIR: TestResults/ci
+        run: |
+          # No nounset: empty arrays fail under it in macOS Bash 3.2.
+          set -eo pipefail
+          read -r -a identifiers <<< "$ONLY_TESTING"
+          if (( ${#identifiers[@]} == 0 )); then
+            echo "Name at least one test to rerun." >&2
+            exit 2
+          fi
+          filters=()
+          for identifier in "${identifiers[@]}"; do
+            filters+=("-only-testing:${identifier#-only-testing:}")
+          done
+          bash Scripts/ios/validate-focused-tests.sh --text-size "$TEXT_SIZE" "${filters[@]}"
+
+      - name: Upload test logs and summaries
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-test-logs-${{ github.run_attempt }}
+          path: |
+            TestResults/ci/*.log
+            TestResults/ci/*.json
+            TestResults/ci/*.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload result bundles for failed runs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-test-results-${{ github.run_attempt }}
+          path: TestResults/ci/*.xcresult
+          if-no-files-found: ignore
+          retention-days: 7

@@ -11,8 +11,6 @@ fi
 
 minimum_xcode_version="27.2"
 runtime="com.apple.CoreSimulator.SimRuntime.iOS-27-0"
-device_type="com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation"
-device_name="iPhone SE (3rd generation)"
 results_dir="${PUMPSYNC_CLOUD_RESULTS_DIR:-TestResults/cloud-$(date -u +%Y%m%dT%H%M%SZ)}"
 mkdir -p "$results_dir"
 results_dir="$(cd "$results_dir" && pwd)"
@@ -36,20 +34,7 @@ if runtime is None:
 print("Runtime:", runtime["name"], "build", runtime["buildversion"])
 ' "$runtime" | tee -a "$results_dir/environment.txt"
 
-device_id="$(xcrun simctl list devices available --json | python3 -c '
-import json, sys
-runtime, stock_name, device_type = sys.argv[1:]
-matches = [d for d in json.load(sys.stdin)["devices"].get(runtime, [])
-           if d.get("isAvailable") and d.get("deviceTypeIdentifier") == device_type]
-# Prefer the reusable stock device. A renamed simulator is equally capable
-# of exercising the required model and runtime when it is the only match.
-matches.sort(key=lambda d: (d["name"] != stock_name, d["state"] != "Booted", d["udid"]))
-print(matches[0]["udid"] if matches else "")
-' "$runtime" "$device_name" "$device_type")"
-if [[ -z "$device_id" ]]; then
-  device_id="$(xcrun simctl create "$device_name" "$device_type" "$runtime")"
-fi
-xcrun simctl bootstatus "$device_id" -b
+device_id="$(bash Scripts/ios/select-compact-simulator.sh)"
 xcodegen generate
 cleanup() {
   xcrun simctl ui "$device_id" content_size "$original_content_size" >/dev/null 2>&1 || true
@@ -63,7 +48,7 @@ xcrun simctl ui "$device_id" content_size large
   echo "Commit: $(git rev-parse HEAD)"
   git status --short
 } | tee -a "$results_dir/environment.txt"
-git ls-files -z --cached --others --exclude-standard -- PumpSync PumpSyncTests PumpSyncUITests project.yml PumpSync.xcodeproj Scripts/ios/validate-cloud-tests.sh Scripts/ios/validate-tests.sh Scripts/validate-swift.sh \
+git ls-files -z --cached --others --exclude-standard -- PumpSync PumpSyncTests PumpSyncUITests project.yml PumpSync.xcodeproj Scripts/ios/validate-cloud-tests.sh Scripts/ios/select-compact-simulator.sh Scripts/ios/validate-tests.sh Scripts/validate-swift.sh \
   | xargs -0 shasum -a 256 > "$results_dir/source-hashes.txt"
 export PUMPSYNC_TEST_DESTINATION="platform=iOS Simulator,id=$device_id"
 

@@ -64,6 +64,7 @@ printf 'Apple Swift version %s (fixture)\\n' "${FAKE_SWIFT_VERSION:-6.4.2}"
     # intentionally exits so this test can never boot or modify a simulator.
     preflight = scripts / 'validate-cloud-tests.sh'
     shutil.copyfile(source.with_name(preflight.name), preflight)
+    shutil.copyfile(source.with_name('select-compact-simulator.sh'), scripts / 'select-compact-simulator.sh')
     (tools / 'xcrun').write_text('''#!/usr/bin/env python3
 import json, os, sys
 args = sys.argv[1:]
@@ -111,4 +112,45 @@ else:
         assert creations == ([['simctl', 'create', stock_name, model, runtime]] if create else []), (name, calls)
         assert calls[-1] == ['simctl', 'bootstatus', selected, '-b'], (name, calls)
         print(f'PASS: {name}')
+    # Focused reruns accept only test filters and one supported text size, use
+    # the same compact simulator, and restore the original text size.
+    focused = scripts / 'validate-focused-tests.sh'
+    shutil.copyfile(source.with_name(focused.name), focused)
+    (tools / 'xcrun').write_text('''#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+if args == ['swiftc', '--version']:
+    print('Apple Swift version 6.4.2 (fixture)')
+    sys.exit(0)
+with open(os.environ['SIM_CALLS'], 'a') as calls:
+    print(json.dumps(args), file=calls)
+if args == ['simctl', 'list', 'devices', 'available', '--json']:
+    print(os.environ['DEVICE_LIST'])
+elif args == ['simctl', 'ui', 'stock', 'content_size']:
+    print('medium')
+''')
+    (tools / 'xcrun').chmod(0o755)
+    calls_file = root / 'sim-calls.jsonl'
+    env = {**base, 'SIM_CALLS': str(calls_file), 'PUMPSYNC_FOCUSED_RESULTS_DIR': str(root / 'focused'),
+           'DEVICE_LIST': json.dumps({'devices': {runtime: [stock]}})}
+    for name, arguments in [('no tests', []), ('unsupported text size', ['--text-size', 'huge', '-only-testing:A']),
+                            ('unfiltered extra argument', ['-only-testing:A', '-jobs', '4'])]:
+        calls_file.write_text('')
+        result = subprocess.run(['/bin/bash', str(focused), *arguments], env=env, text=True, capture_output=True)
+        assert result.returncode == 2 and calls_file.read_text() == '', (name, result)
+        print(f'PASS: focused rerun rejects {name}')
+    calls_file.write_text('')
+    tests = ['-only-testing:PumpSyncTests/SyncTests/testA', '-only-testing:PumpSyncUITests/PumpSyncUITests']
+    result = subprocess.run(['/bin/bash', str(focused), '--text-size', 'accessibility-extra-extra-extra-large', *tests],
+                            env=env, text=True, capture_output=True)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    actual = json.loads((root / 'args.json').read_text())
+    bundle = str((root / 'focused').resolve() / 'focused.xcresult')
+    assert actual == ['test', '-project', 'PumpSync.xcodeproj', '-scheme', 'PumpSync', '-destination',
+                      'platform=iOS Simulator,id=stock', '-jobs', '1', '-parallel-testing-enabled', 'NO',
+                      *tests, '-resultBundlePath', bundle], actual
+    sizes = [args[-1] for args in map(json.loads, calls_file.read_text().splitlines())
+             if args[:2] == ['simctl', 'ui'] and len(args) == 5]
+    assert sizes == ['accessibility-extra-extra-extra-large', 'medium'], sizes
+    print('PASS: focused rerun uses the compact simulator and restores text size')
 print('Test runner regression checks passed.')

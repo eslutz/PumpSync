@@ -37,7 +37,7 @@ Do not hand-edit generated Xcode project or scheme files unless XcodeGen cannot 
 
 ## Build And Test
 
-GitHub Actions provides one lightweight PR check for lint, formatting and static validation. Xcode Cloud builds and runs the simulator suite for code PRs and owns the manual internal TestFlight and release candidate workflows. See the [pipeline guide](Documentation/app-store/xcode-cloud/README.md#current-pipeline). Use raw `xcodebuild` output for local validation.
+GitHub Actions PR Checks runs lint, formatting and static validation, then the full simulator suite and Dynamic Type checks for code PRs. Xcode Cloud owns only the manual internal TestFlight and release candidate workflows. See the [pipeline guide](Documentation/app-store/xcode-cloud/README.md#current-pipeline). Use raw `xcodebuild` output for local validation.
 
 ```sh
 xcodebuild -list -project PumpSync.xcodeproj
@@ -50,7 +50,7 @@ Before pushing a candidate or starting Xcode Cloud, run:
 bash Scripts/ios/validate-cloud-tests.sh
 ```
 
-Use Xcode 27.2 or later with a Swift 6.4.x compiler. The app and both test targets use Swift 6 language mode. Local test runners and Xcode Cloud verify the compiler before building. The local preflight runs the full suite on iPhone SE (3rd generation) with iOS 27.0, then checks navigation and layout at standard and maximum accessibility text sizes. It rejects build warnings and saves the exact Xcode version, runtime, source hashes and test results under ignored `TestResults/`. Record physical-device, Xcode Cloud and distribution results separately. Follow the [local simulator selection policy](AGENTS.md#local-simulator-selection) for all iPhone and iPad test destinations.
+Use Xcode 27.2 or later with a Swift 6.4.x compiler. The app and both test targets use Swift 6 language mode. Local test runners, GitHub Actions and Xcode Cloud verify the compiler before building. The local preflight runs the full suite on iPhone SE (3rd generation) with iOS 27.0, then checks navigation and layout at standard and maximum accessibility text sizes. It rejects build warnings and saves the exact Xcode version, runtime, source hashes and test results under ignored `TestResults/`. Record physical-device, Xcode Cloud and distribution results separately. Follow the [local simulator selection policy](AGENTS.md#local-simulator-selection) for all iPhone and iPad test destinations.
 
 ## License
 
