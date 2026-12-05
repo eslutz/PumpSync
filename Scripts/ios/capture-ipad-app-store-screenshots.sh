@@ -14,22 +14,6 @@ case "${SCREENSHOT_ORIENTATION}" in
   *) echo "SCREENSHOT_ORIENTATION must be portrait or landscape." >&2; exit 1 ;;
 esac
 
-if [[ "${SCREENSHOT_ORIENTATION}" == landscape && -z "${SIMULATOR_UDID:-}" ]]; then
-  SIMULATOR_UDID="$(xcrun simctl list --json devices booted | ruby -rjson -e '
-    matches = JSON.parse(STDIN.read).fetch("devices").sort_by { |runtime, _|
-      runtime.scan(/\d+/).map(&:to_i)
-    }.reverse.flat_map(&:last)
-    device = matches.find { |entry| entry["name"] == ARGV[0] }
-    abort "Boot #{ARGV[0]} or set SIMULATOR_UDID to select an installed simulator." unless device
-    puts device.fetch("udid")
-  ' "${DEVICE_NAME}")"
-fi
-
-destination="platform=iOS Simulator,name=${DEVICE_NAME},OS=latest"
-if [[ -n "${SIMULATOR_UDID:-}" ]]; then
-  destination="id=${SIMULATOR_UDID}"
-fi
-
 SCREENSHOTS=(
   "ipad-pro-13-app-store-listing-01-status-overview.png"
   "ipad-pro-13-app-store-listing-02-sync-workflow.png"
@@ -83,19 +67,23 @@ archive_existing_screenshots() {
   echo "Archived and removed ${#existing[@]} existing iPad App Store screenshots to ${archive_dir}/${archive_name}"
 }
 
+# All listing capture scripts select, boot and style simulators the same way.
+UDID="$(bash "${ROOT_DIR}/Scripts/ios/select-listing-simulator.sh" "${DEVICE_NAME}")"
+xcrun simctl ui "${UDID}" appearance light
+
 rm -rf "${RESULT_BUNDLE}" "${ATTACHMENTS_DIR}"
 mkdir -p "${ATTACHMENTS_DIR}" "${OUTPUT_DIR}"
 test_command=(
   xcodebuild test
   -project "${ROOT_DIR}/PumpSync.xcodeproj"
   -scheme PumpSync
-  -destination "${destination}"
+  -destination "id=${UDID}"
   -only-testing:PumpSyncUITests/PumpSyncUITests/testIPadAppStoreScreenshots
   -resultBundlePath "${RESULT_BUNDLE}"
 )
 if [[ "${SCREENSHOT_ORIENTATION}" == landscape ]]; then
   TEST_RUNNER_PUMPSYNC_LISTING_ORIENTATION=landscape \
-    python3 "${ROOT_DIR}/Scripts/ios/capture-listing-framebuffer.py" "${SIMULATOR_UDID}" primary "${test_command[@]}"
+    python3 "${ROOT_DIR}/Scripts/ios/capture-listing-framebuffer.py" "${UDID}" primary "${test_command[@]}"
 else
   "${test_command[@]}"
 fi

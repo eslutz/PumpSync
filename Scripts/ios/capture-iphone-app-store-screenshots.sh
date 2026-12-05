@@ -3,10 +3,6 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DEVICE_NAME="${DEVICE_NAME:-iPhone 18 Pro}"
-destination="platform=iOS Simulator,name=${DEVICE_NAME},OS=latest"
-if [[ -n "${SIMULATOR_UDID:-}" ]]; then
-  destination="id=${SIMULATOR_UDID}"
-fi
 RESULT_BUNDLE="${RESULT_BUNDLE:-/tmp/PumpSync-iPhone-App-Store-Screenshots.xcresult}"
 ATTACHMENTS_DIR="${ATTACHMENTS_DIR:-/tmp/PumpSync-iPhone-App-Store-Screenshots-Attachments}"
 OUTPUT_DIR="${OUTPUT_DIR:-${ROOT_DIR}/Documentation/app-store/listing-screenshots}"
@@ -64,12 +60,16 @@ archive_existing_screenshots() {
   echo "Archived and removed ${#existing[@]} existing iPhone App Store screenshots to ${archive_dir}/${archive_name}"
 }
 
+# All listing capture scripts select, boot and style simulators the same way.
+UDID="$(bash "${ROOT_DIR}/Scripts/ios/select-listing-simulator.sh" "${DEVICE_NAME}")"
+xcrun simctl ui "${UDID}" appearance light
+
 rm -rf "${RESULT_BUNDLE}" "${ATTACHMENTS_DIR}"
 mkdir -p "${ATTACHMENTS_DIR}" "${OUTPUT_DIR}"
 xcodebuild test \
   -project "${ROOT_DIR}/PumpSync.xcodeproj" \
   -scheme PumpSync \
-  -destination "${destination}" \
+  -destination "id=${UDID}" \
   -only-testing:PumpSyncUITests/PumpSyncUITests/testIPhoneAppStoreScreenshots \
   -resultBundlePath "${RESULT_BUNDLE}"
 

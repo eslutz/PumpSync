@@ -84,42 +84,6 @@ case "${DUO_DISPLAY}" in
     ;;
 esac
 
-# Picks the newest installed iOS runtime that supports the iPhone Duo, then
-# reuses a simulator of that device type and runtime: the stock name first,
-# a renamed one second. It creates one with the stock name only when none
-# exists (see "Local simulator selection" in AGENTS.md). Prints the UDID.
-select_simulator() {
-  local selection
-  selection="$(xcrun simctl list -j devices devicetypes runtimes | ruby -rjson -e '
-    name = ARGV[0]
-    data = JSON.parse(STDIN.read)
-    type = data.fetch("devicetypes").find { |entry| entry["name"] == name }
-    abort "Xcode has no #{name} device type. Install Xcode 27.1 or later." unless type
-    runtime = data.fetch("runtimes")
-      .select { |entry| entry["platform"] == "iOS" && entry["isAvailable"] }
-      .select { |entry| entry.fetch("supportedDeviceTypes", []).any? { |supported| supported["identifier"] == type["identifier"] } }
-      .max_by { |entry| entry["version"].split(".").map(&:to_i) }
-    abort "No installed iOS runtime supports #{name}. Install the iOS 27.1 or later simulator runtime." unless runtime
-    STDERR.puts "Using #{name} on iOS #{runtime["version"]}"
-    matches = data.fetch("devices").fetch(runtime["identifier"], [])
-      .select { |device| device["isAvailable"] && device["deviceTypeIdentifier"] == type["identifier"] }
-    device = matches.find { |entry| entry["name"] == name } || matches.first
-    if device
-      puts "reuse #{device["udid"]}"
-    else
-      puts "create #{type["identifier"]} #{runtime["identifier"]}"
-    end
-  ' "${DEVICE_NAME}")" || return 1
-
-  local action first second
-  read -r action first second <<<"${selection}"
-  if [[ "${action}" == "reuse" ]]; then
-    echo "${first}"
-  else
-    xcrun simctl create "${DEVICE_NAME}" "${first}" "${second}"
-  fi
-}
-
 # Replaces only the listing images for the selected display and orientation.
 archive_existing_screenshots() {
   local output_prefix="$1"
@@ -159,12 +123,8 @@ pixel_size() {
   '
 }
 
-UDID="${SIMULATOR_UDID:-}"
-if [[ -z "${UDID}" ]]; then
-  UDID="$(select_simulator)"
-fi
-xcrun simctl boot "${UDID}" 2>/dev/null || true
-xcrun simctl bootstatus "${UDID}" -b >/dev/null
+# All listing capture scripts select, boot and style simulators the same way.
+UDID="$(bash "${ROOT_DIR}/Scripts/ios/select-listing-simulator.sh" "${DEVICE_NAME}")"
 xcrun simctl ui "${UDID}" appearance light
 xcode_developer_dir="$(xcode-select -p)"
 device_hub_app="${xcode_developer_dir}/../Applications/DeviceHub.app"

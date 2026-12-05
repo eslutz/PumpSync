@@ -8,7 +8,9 @@ Set `SCREENSHOT_SET=additional` on any capture command to export just the three 
 - `02a-sync-result-details.png` shows records received and saved from a successful sync.
 - `10-source-data.png` shows the source-data inspector populated with fixture records.
 
-The iPhone screenshots for the medium Dynamic Island listing slot are captured from the 6.3-inch iPhone 18 Pro simulator at its native `1206 × 2622` resolution. Set the simulator to light appearance before running the script. Set `SIMULATOR_UDID` to target a specific installed iPhone 18 Pro.
+All three scripts find their simulator the same way, through `Scripts/ios/select-listing-simulator.sh`. Set `SIMULATOR_UDID` to use a specific simulator. Otherwise the helper picks the newest installed iOS runtime that supports the device, reuses a simulator of that device and runtime (the stock name first, then a renamed one), and creates one with the stock name only when none exists. It boots the simulator, and the script switches it to light appearance. You don't need to boot anything beforehand.
+
+The iPhone screenshots for the medium Dynamic Island listing slot are captured from the 6.3-inch iPhone 18 Pro simulator at its native `1206 × 2622` resolution.
 
 ```sh
 Scripts/ios/capture-iphone-app-store-screenshots.sh
@@ -22,7 +24,7 @@ Scripts/ios/capture-iphone-app-store-screenshots.sh
 - `iphone-6-3-app-store-listing-08-data-handling.png`: App Store listing screenshot for data handling.
 - `iphone-6-3-app-store-listing-09-developer.png`: App Store listing screenshot for diagnostics and support export.
 
-The iPad screenshots are captured from the iPad Pro 13-inch simulator using the screenshot UI-test fixture. Set the simulator to light appearance and choose **Full Screen Apps** in Settings under **Multitasking & Gestures**. The default captures portrait at `2064 × 2752`. The landscape run captures `2752 × 2064` and adds `-landscape` to the filename prefix. Set `SIMULATOR_UDID` to target a specific installed simulator.
+The iPad screenshots are captured from the iPad Pro 13-inch simulator using the screenshot UI-test fixture. Choose **Full Screen Apps** in Settings under **Multitasking & Gestures**. The default captures portrait at `2064 × 2752`. The landscape run captures `2752 × 2064` and adds `-landscape` to the filename prefix.
 
 ```sh
 Scripts/ios/capture-ipad-app-store-screenshots.sh
@@ -37,7 +39,7 @@ SCREENSHOT_ORIENTATION=landscape Scripts/ios/capture-ipad-app-store-screenshots.
 - `ipad-pro-13-app-store-listing-08-data-handling.png`: App Store listing screenshot for data handling.
 - `ipad-pro-13-app-store-listing-09-developer.png`: App Store listing screenshot for diagnostics and support export.
 
-The iPhone Duo screenshots are captured from an iPhone Duo simulator on the newest installed iOS runtime (Xcode 27.1 or later; it reuses an existing one, even if renamed, before creating one) using the same iPhone screenshot test, once per display. App Store Connect has one set of ten slots shared by the outer and inner displays. The portrait sizes are `1398 × 2034` for the outer display and `2007 × 2853` for the inner display. XCUITest and `simctl` cannot fold the simulator, so the script pauses before each pass: set the simulator to **Closed** in Device Hub for the outer display, then **Open** for the inner display, and press Return. It sets the simulator to light mode, builds once, and fails if an image does not match the expected size for that display. Run it from an interactive terminal:
+The iPhone Duo screenshots are captured from an iPhone Duo simulator (Xcode 27.1 or later) using the same iPhone screenshot test, once per display. App Store Connect has one set of ten slots shared by the outer and inner displays. The portrait sizes are `1398 × 2034` for the outer display and `2007 × 2853` for the inner display. XCUITest and `simctl` cannot fold the simulator, so the script pauses before each pass: set the simulator to **Closed** in Device Hub for the outer display, then **Open** for the inner display, and press Return. It builds once, and fails if an image does not match the expected size for that display. Run it from an interactive terminal:
 
 ```sh
 Scripts/ios/capture-iphone-duo-app-store-screenshots.sh
