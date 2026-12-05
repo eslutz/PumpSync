@@ -2,6 +2,8 @@ import SwiftUI
 
 extension Color {
   static let statusPositive = Color("StatusPositiveColor")
+  /// Glyphs on a status-positive fill: white in light mode, black in dark mode, where white is only 2:1.
+  static let onStatusPositive = Color("OnStatusPositiveColor")
   static let statusWarning = Color("StatusWarningColor")
   static let statusNegative = Color("StatusNegativeColor")
   /// Secondary text that keeps 7:1 contrast on grouped backgrounds in both appearances.
