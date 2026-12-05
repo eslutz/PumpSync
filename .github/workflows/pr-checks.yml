@@ -86,6 +86,9 @@ jobs:
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
 
+      # Regenerate PumpSync.xcodeproj from project.yml and fail if it differs from the
+      # committed project. Catches a project.yml edit without the regenerated project,
+      # or a hand edit to the .xcodeproj, before Xcode Cloud builds the committed project.
       - name: Verify generated Xcode project is current
         run: |
           xcodegen generate
