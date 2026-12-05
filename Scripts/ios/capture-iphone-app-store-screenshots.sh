@@ -2,7 +2,11 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-DEVICE_NAME="${DEVICE_NAME:-iPhone 18 Pro Max}"
+DEVICE_NAME="${DEVICE_NAME:-iPhone 18 Pro}"
+destination="platform=iOS Simulator,name=${DEVICE_NAME},OS=latest"
+if [[ -n "${SIMULATOR_UDID:-}" ]]; then
+  destination="id=${SIMULATOR_UDID}"
+fi
 RESULT_BUNDLE="${RESULT_BUNDLE:-/tmp/PumpSync-iPhone-App-Store-Screenshots.xcresult}"
 ATTACHMENTS_DIR="${ATTACHMENTS_DIR:-/tmp/PumpSync-iPhone-App-Store-Screenshots-Attachments}"
 OUTPUT_DIR="${OUTPUT_DIR:-${ROOT_DIR}/Documentation/app-store/listing-screenshots}"
@@ -17,14 +21,26 @@ SCREENSHOTS=(
   "iphone-6-7-app-store-listing-09-developer.png"
 )
 
-# Moves every existing iPhone listing image, including screens that are no
-# longer captured, into a timestamped zip so the directory only holds the new set.
+ADDITIONAL_SCREENSHOTS=(
+  "iphone-6-7-app-store-listing-00-connect-tandem.png"
+  "iphone-6-7-app-store-listing-02a-sync-result-details.png"
+  "iphone-6-7-app-store-listing-10-source-data.png"
+)
+SCREENSHOT_SET="${SCREENSHOT_SET:-all}"
+case "${SCREENSHOT_SET}" in
+  all) SCREENSHOTS+=("${ADDITIONAL_SCREENSHOTS[@]}") ;;
+  additional) SCREENSHOTS=("${ADDITIONAL_SCREENSHOTS[@]}") ;;
+  *) echo "SCREENSHOT_SET must be all or additional." >&2; exit 1 ;;
+esac
+export TEST_RUNNER_PUMPSYNC_LISTING_SCREENSHOT_SET="${SCREENSHOT_SET}"
+
+# Replaces the previous native 6.3-inch set while preserving other sizes.
 archive_existing_screenshots() {
   local existing=()
   local path
 
   shopt -s nullglob
-  for path in "${OUTPUT_DIR}"/iphone-6-7-app-store-listing-*.png; do
+  for path in "${OUTPUT_DIR}"/iphone-6-3-app-store-listing-*.png; do
     existing+=("$(basename "${path}")")
   done
   shopt -u nullglob
@@ -36,7 +52,7 @@ archive_existing_screenshots() {
 
   local archive_dir archive_name
   archive_dir="${OUTPUT_DIR}/archive"
-  archive_name="iphone-app-store-screenshots-$(date -u +%Y%m%dT%H%M%SZ).zip"
+  archive_name="iphone-6-3-app-store-screenshots-$(date -u +%Y%m%dT%H%M%SZ).zip"
   mkdir -p "${archive_dir}"
 
   (
@@ -50,12 +66,10 @@ archive_existing_screenshots() {
 
 rm -rf "${RESULT_BUNDLE}" "${ATTACHMENTS_DIR}"
 mkdir -p "${ATTACHMENTS_DIR}" "${OUTPUT_DIR}"
-archive_existing_screenshots
-
 xcodebuild test \
   -project "${ROOT_DIR}/PumpSync.xcodeproj" \
   -scheme PumpSync \
-  -destination "platform=iOS Simulator,name=${DEVICE_NAME},OS=latest" \
+  -destination "${destination}" \
   -only-testing:PumpSyncUITests/PumpSyncUITests/testIPhoneAppStoreScreenshots \
   -resultBundlePath "${RESULT_BUNDLE}"
 
@@ -63,6 +77,9 @@ xcrun xcresulttool export attachments \
   --path "${RESULT_BUNDLE}" \
   --output-path "${ATTACHMENTS_DIR}"
 
+export_dir="${ATTACHMENTS_DIR}/verified"
+mkdir -p "${export_dir}"
+# The iPhone and Duo tests share the existing 6-7 attachment names.
 for screenshot in "${SCREENSHOTS[@]}"; do
   source_path="$(
     ruby -rjson -e '
@@ -82,9 +99,22 @@ for screenshot in "${SCREENSHOTS[@]}"; do
     exit 1
   fi
 
-  # Preserve the simulator's native geometry; never crop or stretch app UI.
-  cp "${ATTACHMENTS_DIR}/${source_path}" "${OUTPUT_DIR}/${screenshot}"
-  sips -g pixelWidth -g pixelHeight "${OUTPUT_DIR}/${screenshot}"
+  target_name="iphone-6-3${screenshot#iphone-6-7}"
+  pixel_size="$(sips -g pixelWidth -g pixelHeight "${ATTACHMENTS_DIR}/${source_path}" | awk '
+    /pixelWidth/ { width = $2 }
+    /pixelHeight/ { height = $2 }
+    END { print width "x" height }
+  ')"
+  if [[ "${pixel_size}" != 1206x2622 ]]; then
+    echo "${target_name} is ${pixel_size}; expected native 1206x2622 from a 6.3-inch iPhone." >&2
+    exit 1
+  fi
+  cp "${ATTACHMENTS_DIR}/${source_path}" "${export_dir}/${target_name}"
+  echo "${target_name}: ${pixel_size}"
 done
 
+if [[ "${SCREENSHOT_SET}" == all ]]; then
+  archive_existing_screenshots
+fi
+mv "${export_dir}"/*.png "${OUTPUT_DIR}/"
 echo "iPhone App Store screenshots exported to ${OUTPUT_DIR}"

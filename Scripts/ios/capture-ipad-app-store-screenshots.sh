@@ -6,6 +6,29 @@ DEVICE_NAME="${DEVICE_NAME:-iPad Pro 13-inch (M5)}"
 RESULT_BUNDLE="${RESULT_BUNDLE:-/tmp/PumpSync-iPad-App-Store-Screenshots.xcresult}"
 ATTACHMENTS_DIR="${ATTACHMENTS_DIR:-/tmp/PumpSync-iPad-App-Store-Screenshots-Attachments}"
 OUTPUT_DIR="${OUTPUT_DIR:-${ROOT_DIR}/Documentation/app-store/listing-screenshots}"
+SCREENSHOT_ORIENTATION="${SCREENSHOT_ORIENTATION:-portrait}"
+
+case "${SCREENSHOT_ORIENTATION}" in
+  portrait) output_prefix="ipad-pro-13" ;;
+  landscape) output_prefix="ipad-pro-13-landscape" ;;
+  *) echo "SCREENSHOT_ORIENTATION must be portrait or landscape." >&2; exit 1 ;;
+esac
+
+if [[ "${SCREENSHOT_ORIENTATION}" == landscape && -z "${SIMULATOR_UDID:-}" ]]; then
+  SIMULATOR_UDID="$(xcrun simctl list --json devices booted | ruby -rjson -e '
+    matches = JSON.parse(STDIN.read).fetch("devices").sort_by { |runtime, _|
+      runtime.scan(/\d+/).map(&:to_i)
+    }.reverse.flat_map(&:last)
+    device = matches.find { |entry| entry["name"] == ARGV[0] }
+    abort "Boot #{ARGV[0]} or set SIMULATOR_UDID to select an installed simulator." unless device
+    puts device.fetch("udid")
+  ' "${DEVICE_NAME}")"
+fi
+
+destination="platform=iOS Simulator,name=${DEVICE_NAME},OS=latest"
+if [[ -n "${SIMULATOR_UDID:-}" ]]; then
+  destination="id=${SIMULATOR_UDID}"
+fi
 
 SCREENSHOTS=(
   "ipad-pro-13-app-store-listing-01-status-overview.png"
@@ -17,14 +40,26 @@ SCREENSHOTS=(
   "ipad-pro-13-app-store-listing-09-developer.png"
 )
 
-# Moves every existing iPad listing image, including screens that are no
-# longer captured, into a timestamped zip so the directory only holds the new set.
+ADDITIONAL_SCREENSHOTS=(
+  "ipad-pro-13-app-store-listing-00-connect-tandem.png"
+  "ipad-pro-13-app-store-listing-02a-sync-result-details.png"
+  "ipad-pro-13-app-store-listing-10-source-data.png"
+)
+SCREENSHOT_SET="${SCREENSHOT_SET:-all}"
+case "${SCREENSHOT_SET}" in
+  all) SCREENSHOTS+=("${ADDITIONAL_SCREENSHOTS[@]}") ;;
+  additional) SCREENSHOTS=("${ADDITIONAL_SCREENSHOTS[@]}") ;;
+  *) echo "SCREENSHOT_SET must be all or additional." >&2; exit 1 ;;
+esac
+export TEST_RUNNER_PUMPSYNC_LISTING_SCREENSHOT_SET="${SCREENSHOT_SET}"
+
+# Replaces only the listing images for the selected orientation.
 archive_existing_screenshots() {
   local existing=()
   local path
 
   shopt -s nullglob
-  for path in "${OUTPUT_DIR}"/ipad-pro-13-app-store-listing-*.png; do
+  for path in "${OUTPUT_DIR}"/"${output_prefix}"-app-store-listing-*.png; do
     existing+=("$(basename "${path}")")
   done
   shopt -u nullglob
@@ -36,7 +71,7 @@ archive_existing_screenshots() {
 
   local archive_dir archive_name
   archive_dir="${OUTPUT_DIR}/archive"
-  archive_name="ipad-app-store-screenshots-$(date -u +%Y%m%dT%H%M%SZ).zip"
+  archive_name="ipad-${SCREENSHOT_ORIENTATION}-app-store-screenshots-$(date -u +%Y%m%dT%H%M%SZ).zip"
   mkdir -p "${archive_dir}"
 
   (
@@ -50,19 +85,27 @@ archive_existing_screenshots() {
 
 rm -rf "${RESULT_BUNDLE}" "${ATTACHMENTS_DIR}"
 mkdir -p "${ATTACHMENTS_DIR}" "${OUTPUT_DIR}"
-archive_existing_screenshots
-
-xcodebuild test \
-  -project "${ROOT_DIR}/PumpSync.xcodeproj" \
-  -scheme PumpSync \
-  -destination "platform=iOS Simulator,name=${DEVICE_NAME},OS=latest" \
-  -only-testing:PumpSyncUITests/PumpSyncUITests/testIPadAppStoreScreenshots \
+test_command=(
+  xcodebuild test
+  -project "${ROOT_DIR}/PumpSync.xcodeproj"
+  -scheme PumpSync
+  -destination "${destination}"
+  -only-testing:PumpSyncUITests/PumpSyncUITests/testIPadAppStoreScreenshots
   -resultBundlePath "${RESULT_BUNDLE}"
+)
+if [[ "${SCREENSHOT_ORIENTATION}" == landscape ]]; then
+  TEST_RUNNER_PUMPSYNC_LISTING_ORIENTATION=landscape \
+    python3 "${ROOT_DIR}/Scripts/ios/capture-listing-framebuffer.py" "${SIMULATOR_UDID}" primary "${test_command[@]}"
+else
+  "${test_command[@]}"
+fi
 
 xcrun xcresulttool export attachments \
   --path "${RESULT_BUNDLE}" \
   --output-path "${ATTACHMENTS_DIR}"
 
+export_dir="${ATTACHMENTS_DIR}/verified"
+mkdir -p "${export_dir}"
 for screenshot in "${SCREENSHOTS[@]}"; do
   source_path="$(
     ruby -rjson -e '
@@ -82,8 +125,22 @@ for screenshot in "${SCREENSHOTS[@]}"; do
     exit 1
   fi
 
-  cp "${ATTACHMENTS_DIR}/${source_path}" "${OUTPUT_DIR}/${screenshot}"
-  sips -g pixelWidth -g pixelHeight "${OUTPUT_DIR}/${screenshot}"
+  pixel_size="$(sips -g pixelWidth -g pixelHeight "${ATTACHMENTS_DIR}/${source_path}" | awk '
+    /pixelWidth/ { width = $2 }
+    /pixelHeight/ { height = $2 }
+    END { print width "x" height }
+  ')"
+  target_name="${output_prefix}${screenshot#ipad-pro-13}"
+  case "${SCREENSHOT_ORIENTATION}:${pixel_size}" in
+    portrait:2064x2752|portrait:2048x2732|landscape:2752x2064|landscape:2732x2048) ;;
+    *) echo "${target_name} is ${pixel_size}; expected a full-screen 13-inch iPad in ${SCREENSHOT_ORIENTATION}." >&2; exit 1 ;;
+  esac
+  cp "${ATTACHMENTS_DIR}/${source_path}" "${export_dir}/${target_name}"
+  echo "${target_name}: ${pixel_size}"
 done
 
+if [[ "${SCREENSHOT_SET}" == all ]]; then
+  archive_existing_screenshots
+fi
+mv "${export_dir}"/*.png "${OUTPUT_DIR}/"
 echo "iPad App Store screenshots exported to ${OUTPUT_DIR}"
