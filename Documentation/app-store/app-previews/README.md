@@ -1,7 +1,12 @@
-# App Store preview status
+# App Store previews
 
-The obsolete `pumpsync-iphone-app-preview.mp4` was removed from the tracked working tree on November 5, 2026. Git history preserves the old artifact. It must not be uploaded again: its UI no longer represents the current app.
+The previews use light-mode simulator screen recordings with fixture data. Use one video per selected display and orientation. The iPhone video shows the first import and sync details. The other three show first-launch setup, sync details, and the source-data inspector.
 
-The version listing has no preview. Replacement video production is deferred. Historical assembly scripts and source instructions are not evidence of a current approved preview.
+| Display | Orientation | File | Video size |
+| --- | --- | --- | --- |
+| iPhone | Portrait | [pumpsync-iphone-portrait.mp4](pumpsync-iphone-portrait.mp4) | 886 × 1920 |
+| iPhone Duo outer | Portrait | [pumpsync-iphone-duo-outer-portrait.mp4](pumpsync-iphone-duo-outer-portrait.mp4) | 886 × 1920 |
+| iPhone Duo inner | Landscape | [pumpsync-iphone-duo-inner-landscape.mp4](pumpsync-iphone-duo-inner-landscape.mp4) | 1920 × 886 |
+| 13-inch iPad | Landscape | [pumpsync-ipad-landscape.mp4](pumpsync-ipad-landscape.mp4) | 1600 × 1200 |
 
-Apple Asset Library asset `1d800019-43bb-84c2-8123-f3eac1db3a8e` reports no recent usage. Eric confirmed permanent deletion, and the asset was deleted from Apple’s Asset Library on November 5, 2026. Apple returned to the library with its asset count reduced from 35 to 34.
+The videos use H.264 High at 30 fps and stereo AAC-LC. Both Duo videos preserve the display’s proportions with padding to fit Apple’s accepted video frame. The separate first-launch walkthrough is for App Review.

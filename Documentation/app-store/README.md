@@ -6,6 +6,8 @@ Use the [CI and release pipeline guide](../ci-and-release.md#current-pipeline) t
 
 - `creative-assets/`: product page header and search results images for App Store Connect, with the script that renders them.
 - `accessibility-labels.md`: the accessibility labels claimed in App Store Connect, common task matrix, and manual validation checklist for iPhone and iPad.
+- [Product page screenshots](listing-screenshots/README.md)
+- [App Review walkthrough](app-review/README.md)
 
 ## Territories
 
