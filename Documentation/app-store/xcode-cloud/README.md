@@ -19,10 +19,89 @@ Before starting either distribution workflow, run the [full local preflight](../
 
 ## API-key CLI fallback
 
-When Cloud cannot start, an explicitly authorized local delivery can use the existing team API key and Xcode command-line tools without interactive App Store Connect sign-in. The established signing setup is documented in Gus's `Documentation/AppStore/cli-release.md`; credentials and its dedicated signing keychain remain outside Git under `~/.appstoreconnect/`. Never copy credential contents into logs or documentation.
+### What it is
 
-Use the required successful local gate and verify its source manifest against the exact archived revision. Choose an unused build number after checking uploaded app builds and Cloud runs. Archive the `PumpSync Beta` scheme/configuration for `generic/platform=iOS`, overriding `CURRENT_PROJECT_VERSION` only for the release invocation. Supply `-allowProvisioningUpdates` and Xcode's `-authenticationKeyPath`, `-authenticationKeyID`, and `-authenticationKeyIssuerID` from the existing protected configuration. Keep the normal warning gates, team, entitlements and Beta environment.
+This is the **PumpSync Internal TestFlight** workflow done by hand on your Mac: test, archive the `PumpSync Beta` build, sign it for App Store Connect, upload it, and let TestFlight hand it to **Internal Testers**. It is how apps shipped before Xcode Cloud, either through Xcode's Organizer (**Product > Archive**, then **Distribute App**) or with the same `xcodebuild` commands run from a script or a CI server. An App Store Connect API key replaces the interactive Apple ID sign-in, so the commands run without prompts.
 
-Export with `method=app-store-connect`, `signingStyle=automatic`, the existing distribution identity, `testFlightInternalTestingOnly=true`, `manageAppVersionAndBuildNumber=false`, and `uploadSymbols=true`. First use `destination=export` to inspect the signed IPA; then use `destination=upload`. Put system tools first in PATH to avoid the documented Homebrew/system rsync packaging mismatch. Verify archive/package signatures, version, bundle identifier, HealthKit entitlement, and background task configuration before upload.
+Use it only when Xcode Cloud cannot start and Eric has authorized a local delivery. Compared with the Cloud workflow:
 
-After upload, inspect Apple's build-upload errors/warnings, require the exact build to become `VALID` and `INTERNAL_ONLY`, then verify its Internal Testers group linkage and `IN_BETA_TESTING` state. Add only that verified new build to the existing internal group if necessary. A successful CLI release does not establish successful Cloud tests or execution of Cloud post-actions. Preserve the **PumpSync Internal TestFlight** workflow. Before its next run, verify the Cloud-assigned build number is greater than the CLI-uploaded number to avoid a duplicate version.
+- Tests run locally (`run-full-tests.sh`), not in Cloud. A CLI build is not evidence of a passing Cloud run.
+- You choose the build number. Xcode Cloud numbers its own builds, so the next Cloud build number must be higher than any CLI upload.
+- `testFlightInternalTestingOnly` keeps the build internal. The **Internal Testers** group normally picks it up automatically; the Cloud post-action does not run.
+
+### Prerequisites
+
+- A clean, pushed `main` checkout of the exact release revision, with a passing `bash Scripts/ios/run-full-tests.sh` on that revision.
+- The team API key (`.p8` file, key ID and issuer ID) and the dedicated signing keychain under `~/.appstoreconnect/`. Never commit them or copy their contents into logs or documentation.
+- An unused build number: higher than every build already uploaded in App Store Connect and every Xcode Cloud build number.
+
+### Commands
+
+Replace each `<...>` placeholder. Run from the repository root.
+
+```sh
+# Credentials and output location
+ASC_KEY_ID="<KEY_ID>"
+ASC_ISSUER_ID="<ISSUER_ID>"
+ASC_KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+SIGNING_KEYCHAIN="$HOME/.appstoreconnect/<SIGNING_KEYCHAIN>.keychain-db"
+BUILD_NUMBER="<NEXT_UNUSED_BUILD_NUMBER>"
+OUT="TestResults/cli-release-$BUILD_NUMBER"
+AUTH=(-allowProvisioningUpdates
+      -authenticationKeyPath "$ASC_KEY_PATH"
+      -authenticationKeyID "$ASC_KEY_ID"
+      -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+mkdir -p "$OUT"
+
+# System tools first: Homebrew's rsync breaks IPA packaging.
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+security unlock-keychain "$SIGNING_KEYCHAIN"
+
+# 1. Archive the Beta configuration
+xcodegen generate
+xcodebuild archive -project PumpSync.xcodeproj -scheme "PumpSync Beta" -configuration Beta \
+  -destination "generic/platform=iOS" -archivePath "$OUT/PumpSync.xcarchive" \
+  CURRENT_PROJECT_VERSION="$BUILD_NUMBER" "${AUTH[@]}" 2>&1 | tee "$OUT/archive.log"
+! grep -E '(^|[[:space:]])(warning|error):' "$OUT/archive.log"
+
+# 2. Export a signed IPA to inspect
+for destination in export upload; do
+  cat > "$OUT/$destination-options.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>method</key><string>app-store-connect</string>
+  <key>destination</key><string>$destination</string>
+  <key>teamID</key><string>QS3GC3CT43</string>
+  <key>signingStyle</key><string>automatic</string>
+  <key>testFlightInternalTestingOnly</key><true/>
+  <key>manageAppVersionAndBuildNumber</key><false/>
+  <key>uploadSymbols</key><true/>
+</dict></plist>
+PLIST
+done
+xcodebuild -exportArchive -archivePath "$OUT/PumpSync.xcarchive" \
+  -exportOptionsPlist "$OUT/export-options.plist" -exportPath "$OUT/export" \
+  "${AUTH[@]}" 2>&1 | tee "$OUT/export.log"
+
+# 3. Inspect the IPA: signature, version, bundle ID, entitlements, background tasks
+rm -rf "$OUT/ipa" && unzip -q "$OUT"/export/*.ipa -d "$OUT/ipa"
+APP="$(echo "$OUT"/ipa/Payload/*.app)"
+codesign --verify --deep --strict --verbose=2 "$APP"
+plutil -extract CFBundleIdentifier raw "$APP/Info.plist"
+plutil -extract CFBundleShortVersionString raw "$APP/Info.plist"
+plutil -extract CFBundleVersion raw "$APP/Info.plist"        # must equal $BUILD_NUMBER
+plutil -p "$APP/Info.plist" | grep -A3 BGTaskSchedulerPermittedIdentifiers
+codesign -d --entitlements - "$APP"                            # HealthKit entitlement present
+
+# 4. Upload the same archive to App Store Connect
+xcodebuild -exportArchive -archivePath "$OUT/PumpSync.xcarchive" \
+  -exportOptionsPlist "$OUT/upload-options.plist" -exportPath "$OUT/upload" \
+  "${AUTH[@]}" 2>&1 | tee "$OUT/upload.log"
+```
+
+`TestResults/` is ignored by Git, so the archive, logs and IPA stay local.
+
+### After upload
+
+Check `upload.log` and the App Store Connect build page for upload errors or warnings. Wait until the exact build shows as `VALID` and internal-only, then confirm it is in the **Internal Testers** group and in beta testing. Add only that build to the group if it did not appear automatically. Before the next **PumpSync Internal TestFlight** run, make sure the Cloud build number will be higher than `$BUILD_NUMBER`.
