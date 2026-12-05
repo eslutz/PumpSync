@@ -23,7 +23,7 @@ Sync lists recent outcomes and shows how many records were retrieved, skipped as
 
 The app keeps credentials in device-only Keychain. Only Tandem’s regional services receive them: during account setup both may, and afterwards only the region the account was found in. Tandem sessions and downloaded records are processed in memory. HealthKit stores the permitted samples. A device-local ledger of keyed identifiers prevents repeats.
 
-See the [internal beta acceptance instructions](Documentation/app-store/direct-beta.md) for validation and release evidence.
+See the [internal beta acceptance instructions](Documentation/app-store/beta-acceptance.md) for validation and release evidence.
 
 ## Generate Project
 
@@ -37,7 +37,7 @@ Do not hand-edit generated Xcode project or scheme files unless XcodeGen cannot 
 
 ## Build And Test
 
-GitHub Actions provides one lightweight PR check for lint, formatting and static validation. Xcode Cloud builds and runs the simulator suite for code PRs and owns the manual internal TestFlight and release candidate workflows. See the [pipeline guide](Documentation/app-store/xcode-cloud/README.md#current-pipeline). Use raw `xcodebuild` output for local validation.
+GitHub Actions PR Checks runs lint, static validation and the unit tests for PRs that change app code. UI tests run locally, where `Scripts/ios/run-full-tests.sh` reports the result to the PR as the **UI Tests (local)** check. Xcode Cloud owns only the manual internal TestFlight and release candidate workflows. See the [pipeline guide](Documentation/ci-and-release.md#current-pipeline). Use raw `xcodebuild` output for local validation.
 
 ```sh
 xcodebuild -list -project PumpSync.xcodeproj
@@ -47,10 +47,10 @@ xcodebuild test -project PumpSync.xcodeproj -scheme PumpSync -destination 'platf
 Before pushing a candidate or starting Xcode Cloud, run:
 
 ```sh
-bash Scripts/ios/validate-cloud-tests.sh
+bash Scripts/ios/run-full-tests.sh
 ```
 
-Use Xcode 27.2 or later with a Swift 6.4.x compiler. The app and both test targets use Swift 6 language mode. Local test runners and Xcode Cloud verify the compiler before building. The local preflight runs the full suite on iPhone SE (3rd generation) with iOS 27.0, then checks navigation and layout at standard and maximum accessibility text sizes. It rejects build warnings and saves the exact Xcode version, runtime, source hashes and test results under ignored `TestResults/`. Record physical-device, Xcode Cloud and distribution results separately. Follow the [local simulator selection policy](AGENTS.md#local-simulator-selection) for all iPhone and iPad test destinations.
+Use Xcode 27.2 or later with a Swift 6.4.x compiler. The app and both test targets use Swift 6 language mode. Local test runners, GitHub Actions and Xcode Cloud verify the compiler before building. The local preflight runs the full suite on iPhone SE (3rd generation) with iOS 27.0, then checks navigation and layout at standard and maximum accessibility text sizes. It rejects build warnings and saves the exact Xcode version, runtime, source hashes and test results under ignored `TestResults/`. Record physical-device, Xcode Cloud and distribution results separately. Follow the [local simulator selection policy](AGENTS.md#local-simulator-selection) for all iPhone and iPad test destinations.
 
 ## License
 

@@ -109,7 +109,7 @@ Use this wording in App Review notes and public support material:
 - [ ] The Privacy Policy and Account and Data Deletion pages are publicly reachable and match this file.
 - [ ] HealthKit purpose strings (`NSHealthUpdateUsageDescription`, `NSHealthShareUsageDescription`) match actual use. The share string says the app checks authorization status. Confirm that wording with App Review if they question a read string on a write-only app.
 - [ ] Tandem disclosure wording matches the latest review of Tandem's terms.
-- [ ] Physical-device acceptance in [`../app-store/direct-beta.md`](../app-store/direct-beta.md) is recorded for the candidate build.
+- [ ] Physical-device acceptance in [`../app-store/beta-acceptance.md`](../app-store/beta-acceptance.md) is recorded for the candidate build.
 
 ## History
 

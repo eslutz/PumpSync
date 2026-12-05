@@ -15,4 +15,4 @@ Manual, app-open and background sync share an in-flight operation. The first imp
 
 Open **Settings → Support & Diagnostics → Inspect source data** to view a read-only preview from the connected account. Inspection shows available records, the effective time range, and converted values. A preview can include records already imported to Apple Health. Inspecting or refreshing the list leaves Health samples and the sync watermark untouched.
 
-For local validation, use synthetic data when checking account changes, permission failures, preview cancellation, and recovery. Physical-device checks for direct-account imports and actual Apple Health writes are described in the [internal beta guide](app-store/direct-beta.md).
+For local validation, use synthetic data when checking account changes, permission failures, preview cancellation, and recovery. Physical-device checks for direct-account imports and actual Apple Health writes are described in the [beta acceptance checklist](app-store/beta-acceptance.md).
