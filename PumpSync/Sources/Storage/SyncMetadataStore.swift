@@ -57,6 +57,10 @@ struct SyncMetadata: Codable, Equatable {
   var cursorResetReason: SyncCursorResetReason?
   var historyScopeID: UUID = UUID()
   var lastPermissionSkippedCount: Int? = nil
+  /// Whether any sync in this history scope has saved a record to Apple Health.
+  /// Kept here because the attempt history behind the Sync screen expires after
+  /// `SyncAttemptStore.retentionDays`.
+  var hasSavedRecords = false
 
   private enum CodingKeys: String, CodingKey {
     case lastAttemptAt
@@ -68,7 +72,7 @@ struct SyncMetadata: Codable, Equatable {
     case initialImportRange
     case syncWatermark
     case owner
-    case cursorResetReason, historyScopeID, lastPermissionSkippedCount
+    case cursorResetReason, historyScopeID, lastPermissionSkippedCount, hasSavedRecords
   }
 
   init(
@@ -110,6 +114,9 @@ struct SyncMetadata: Codable, Equatable {
     cursorResetReason = try container.decodeIfPresent(SyncCursorResetReason.self, forKey: .cursorResetReason)
     historyScopeID = try container.decodeIfPresent(UUID.self, forKey: .historyScopeID) ?? UUID()
     lastPermissionSkippedCount = try container.decodeIfPresent(Int.self, forKey: .lastPermissionSkippedCount)
+    // Earlier versions didn't record this. An install that has finished a sync is
+    // treated as having saved records, so it keeps showing its history.
+    hasSavedRecords = try container.decodeIfPresent(Bool.self, forKey: .hasSavedRecords) ?? (lastSuccessfulSyncAt != nil)
   }
 }
 
@@ -149,6 +156,7 @@ final class SyncMetadataStore {
       resetHistory(reason: .legacyUnbound)
     } else {
       metadata.historyScopeID = UUID()
+      metadata.hasSavedRecords = false
     }
     metadata.owner = owner
     save()
@@ -172,6 +180,7 @@ final class SyncMetadataStore {
     metadata.lastImportedCount = 0
     metadata.lastAttemptAt = nil
     metadata.lastErrorMessage = nil
+    metadata.hasSavedRecords = false
     metadata.cursorResetReason = reason
   }
 
@@ -203,6 +212,14 @@ final class SyncMetadataStore {
     metadata.lastFailureKind = nil
     metadata.lastPermissionSkippedCount = permissionSkippedCount
     metadata.lastErrorMessage = nil
+    if importedCount > 0 { metadata.hasSavedRecords = true }
+    save()
+  }
+
+  /// Records that Apple Health accepted records, even if the sync then fails.
+  func recordSavedRecords() {
+    guard !metadata.hasSavedRecords else { return }
+    metadata.hasSavedRecords = true
     save()
   }
 

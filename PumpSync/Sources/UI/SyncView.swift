@@ -46,7 +46,7 @@ struct SyncView: View {
 
   private func homeScreen(state: SyncOperationState, lastSuccess: Date?, runs: [RecentSync], now: Date) -> some View {
     let health = HealthAccessSummary(services.healthKitService.writePermissions)
-    let nothingSavedYet = lastSuccess != nil && !coordinator.recentSyncs.contains { ($0.saved ?? 0) > 0 }
+    let nothingSavedYet = lastSuccess != nil && !services.syncMetadataStore.metadata.hasSavedRecords
     let status = SyncHomeStatus.make(state: state, lastSuccess: lastSuccess, health: health, now: now, calendar: localCalendar,
                                      nothingSavedYet: nothingSavedYet ? services.syncMetadataStore.metadata.initialImportRange : nil)
     return Form {

@@ -507,6 +507,7 @@ final class SyncCoordinator {
       attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .healthSaveStarted)
       let writtenSamples = try await healthKitService.save(batch: batch)
       attemptStore.recordCounts(operationID: intent.operationID, returned: response.samples.count, imported: writtenSamples.count, permissionSkipped: unseenSamples.count - writtenSamples.count)
+      if !writtenSamples.isEmpty { syncMetadataStore.recordSavedRecords() }
       attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .healthSaveCompleted)
       attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .ledgerCommitStarted)
       try importedSampleLedger.recordImported(writtenSamples, importedAt: Date())
