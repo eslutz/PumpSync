@@ -37,7 +37,7 @@ Do not hand-edit generated Xcode project or scheme files unless XcodeGen cannot 
 
 ## Build And Test
 
-GitHub Actions PR Checks runs lint, formatting and static validation, then the full simulator suite and Dynamic Type checks, for PRs that change `PumpSync/` or `PumpSync.xcodeproj/`. Xcode Cloud owns only the manual internal TestFlight and release candidate workflows. See the [pipeline guide](Documentation/app-store/xcode-cloud/README.md#current-pipeline). Use raw `xcodebuild` output for local validation.
+GitHub Actions PR Checks runs lint and static validation, then the full simulator suite and Dynamic Type checks, for PRs that change `PumpSync/` or `PumpSync.xcodeproj/`. Xcode Cloud owns only the manual internal TestFlight and release candidate workflows. See the [pipeline guide](Documentation/app-store/xcode-cloud/README.md#current-pipeline). Use raw `xcodebuild` output for local validation.
 
 ```sh
 xcodebuild -list -project PumpSync.xcodeproj

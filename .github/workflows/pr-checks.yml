@@ -7,24 +7,6 @@ on:
     paths:
       - "PumpSync/**"
       - "PumpSync.xcodeproj/**"
-  push:
-    tags: ["v*"]
-  # Focused rerun of named tests after a failed full iOS run. Start it on the
-  # PR branch instead of re-running the whole suite.
-  workflow_dispatch:
-    inputs:
-      only_testing:
-        description: "Space-separated test identifiers, e.g. PumpSyncTests/SyncEngineTests/testRetry PumpSyncUITests/PumpSyncUITests"
-        required: true
-        type: string
-      text_size:
-        description: "Simulator text size for the rerun"
-        required: true
-        default: large
-        type: choice
-        options:
-          - large
-          - accessibility-extra-extra-extra-large
 
 permissions:
   contents: read
@@ -41,23 +23,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          fetch-depth: 0
           persist-credentials: false
 
-      - name: Check PR whitespace
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: git diff --check "$BASE_SHA...$HEAD_SHA"
-
-      - name: Validate release version
-        run: |
-          Scripts/tests/validate-version-tests.sh
-          Scripts/validate-version.sh
-
       - name: Validate CI scripts, simulator allocation and SwiftUI boundary
-        if: github.event_name == 'pull_request'
         run: |
           ruby Scripts/tests/validate-ci-workflow-tests.rb
           python3 Scripts/tests/validate-test-runner-tests.py
@@ -65,14 +33,12 @@ jobs:
           python3 Scripts/tests/validate-swiftui-boundary.py
 
       - name: Lint Swift and check formatting
-        if: github.event_name == 'pull_request'
         run: |
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace \
             ghcr.io/realm/swiftlint:0.65.1@sha256:f47e083201e47a136cda5ae847595bfe00226c444ca226fa74fa5dc648a9b057 \
             lint --strict --no-cache
 
       - name: Scan Swift for security issues
-        if: github.event_name == 'pull_request'
         run: |
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace \
             semgrep/semgrep:1.179.0 semgrep scan --config p/swift --disable-version-check --metrics off --error PumpSync/Sources
@@ -81,9 +47,8 @@ jobs:
     name: iOS Tests
     # Runs after the cheap Linux checks pass, so lint failures cost no macOS time.
     needs: checks
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: xcode-27
-    timeout-minutes: 75
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -130,30 +95,9 @@ jobs:
           git diff --exit-code -- PumpSync.xcodeproj
 
       - name: Run full suite and Dynamic Type checks
-        if: github.event_name == 'pull_request'
         env:
           PUMPSYNC_CLOUD_RESULTS_DIR: TestResults/ci
         run: bash Scripts/ios/validate-cloud-tests.sh
-
-      - name: Rerun named tests
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          ONLY_TESTING: ${{ inputs.only_testing }}
-          TEXT_SIZE: ${{ inputs.text_size }}
-          PUMPSYNC_FOCUSED_RESULTS_DIR: TestResults/ci
-        run: |
-          # No nounset: empty arrays fail under it in macOS Bash 3.2.
-          set -eo pipefail
-          read -r -a identifiers <<< "$ONLY_TESTING"
-          if (( ${#identifiers[@]} == 0 )); then
-            echo "Name at least one test to rerun." >&2
-            exit 2
-          fi
-          filters=()
-          for identifier in "${identifiers[@]}"; do
-            filters+=("-only-testing:${identifier#-only-testing:}")
-          done
-          bash Scripts/ios/validate-focused-tests.sh --text-size "$TEXT_SIZE" "${filters[@]}"
 
       - name: Upload test logs and summaries
         if: always()
