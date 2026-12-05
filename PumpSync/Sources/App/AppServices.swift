@@ -108,8 +108,12 @@ final class AppServices {
                                keychain: keychain, credentialStore: store, defaults: defaults,
                                fixturePersistence: ScreenshotHealthPersistence())
     let limitedHealth = arguments.contains("--pumpsync-screenshot-sync-notice")
-    services.healthKitService.applyScreenshotAuthorization(granted: !arguments.contains("--pumpsync-screenshot-health-setup"),
-                                                           deniedType: limitedHealth ? .dietaryCarbohydrates : nil)
+    if arguments.contains("--pumpsync-screenshot-health-off") {
+      services.healthKitService.applyScreenshotAuthorization(deniedTypes: Set(HealthWriteSampleKind.allCases))
+    } else {
+      services.healthKitService.applyScreenshotAuthorization(granted: !arguments.contains("--pumpsync-screenshot-health-setup"),
+                                                             deniedTypes: limitedHealth ? [.dietaryCarbohydrates] : [])
+    }
     var metadata = SyncMetadata(lastAttemptAt: nil, lastSuccessfulSyncAt: nil, lastSampleCount: 0,
                                 lastImportedCount: 0, lastErrorMessage: nil, initialImportRange: .default)
     metadata.owner = store.accountId.map { TandemSyncOwner(accountId: $0) }
@@ -121,6 +125,13 @@ final class AppServices {
       metadata.lastSampleCount = 48
       metadata.lastImportedCount = AppLaunchEnvironment.isScreenshotSyncSuccess ? 4 : 48
       metadata.lastPermissionSkippedCount = limitedHealth ? 2 : 0
+      metadata.hasSavedRecords = true
+      if arguments.contains("--pumpsync-screenshot-ready") {
+        // Setup finished from now: the first sync found nothing to copy.
+        metadata.lastSampleCount = 0
+        metadata.lastImportedCount = 0
+        metadata.hasSavedRecords = false
+      }
     }
     if arguments.contains("--pumpsync-screenshot-recent-syncs"), metadata.lastSuccessfulSyncAt != nil {
       let calendar = Calendar.current
@@ -135,6 +146,7 @@ final class AppServices {
       let failed = UUID()
       let failedAt = calendar.date(byAdding: .day, value: -1, to: older) ?? older.addingTimeInterval(-86_400)
       attempts.begin(operationID: failed, trigger: .background, at: failedAt, historyScopeID: metadata.historyScopeID)
+      attempts.recordFailureKind(operationID: failed, kind: .network)
       attempts.finish(operationID: failed, outcome: .failed, reason: .requestFailed, at: failedAt)
       var completed: [(Date, SyncTriggerReason, Int, Int)] = [
         (older, .background, 8, 7), (yesterday, .background, 19, 18),
@@ -245,7 +257,11 @@ private struct InstallScopedCredentialStorage: TandemCredentialPersistence {
 private struct ScreenshotDataSource: TandemDataSource {
   let state: String?
 
+  /// Typing this password shows how setup handles a sign-in Tandem rejects.
+  static let rejectedPassword = "fixture-rejected"
+
   func load(_ request: TandemSyncRequest) async throws -> TandemSyncResponse {
+    if request.tandem.password == Self.rejectedPassword { throw DirectTandemError.credentialsRejected }
     if state == "loading" { try await Task.sleep(for: .seconds(120)) }
     let start = Date(timeIntervalSince1970: 1_791_158_400)
     let end = start.addingTimeInterval(30 * 60)

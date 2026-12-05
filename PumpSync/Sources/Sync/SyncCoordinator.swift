@@ -398,6 +398,9 @@ final class SyncCoordinator {
     let task = Task { @MainActor [weak self] in
       guard let self else { return SyncRunOutcome.canceled }
       let result = await self.performSync(intent: intent)
+      if case .failed = result, case .failed(let failure) = self.operationState {
+        self.attemptStore.recordFailureKind(operationID: operationID, kind: failure.displayKind)
+      }
       self.attemptStore.finish(operationID: operationID, result: result)
       if self.syncOperationID == operationID {
         self.syncTask = nil
@@ -504,6 +507,7 @@ final class SyncCoordinator {
       attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .healthSaveStarted)
       let writtenSamples = try await healthKitService.save(batch: batch)
       attemptStore.recordCounts(operationID: intent.operationID, returned: response.samples.count, imported: writtenSamples.count, permissionSkipped: unseenSamples.count - writtenSamples.count)
+      if !writtenSamples.isEmpty { syncMetadataStore.recordSavedRecords() }
       attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .healthSaveCompleted)
       attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .ledgerCommitStarted)
       try importedSampleLedger.recordImported(writtenSamples, importedAt: Date())

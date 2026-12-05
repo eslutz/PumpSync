@@ -254,6 +254,16 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertFalse(account.hasValidatedCredentials)
   }
 
+  func testFailedSyncRecordsWhyInItsHistoryRow() async throws {
+    try prepare()
+    await source.setResult(.failure(.unavailable))
+    let result = await coordinator.run(reason: .manual)
+    XCTAssertEqual(result, .failed)
+    let row = try XCTUnwrap(coordinator.recentSyncs.first { $0.outcome == .failed })
+    XCTAssertEqual(row.failureKind, .network)
+    XCTAssertEqual(row.failureSummary, "Couldn’t reach Tandem")
+  }
+
   func testKnownRetryDeadlineBlocksAllSyncEntrypointsAndRestoresAcrossLaunch() async throws {
     try prepare()
     let deadline = Date().addingTimeInterval(180)
@@ -403,6 +413,7 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(result, .failed)
     XCTAssertEqual(failing.commitCount, 1)
     XCTAssertNil(metadata.metadata.lastSuccessfulSyncAt)
+    XCTAssertTrue(metadata.metadata.hasSavedRecords, "Apple Health kept the records, so the screen must not say none were saved")
     XCTAssertEqual(coordinator.attemptStore.history.first?.importCheckpoint, .ledgerCommitStarted)
   }
 }
