@@ -9,6 +9,22 @@ if (( $# != 0 )); then
   exit 2
 fi
 
+device_id=""
+original_content_size=""
+finish() {
+  local status=$?
+  if [[ -n "$device_id" && -n "$original_content_size" ]]; then
+    xcrun simctl ui "$device_id" content_size "$original_content_size" >/dev/null 2>&1 || true
+  fi
+  if (( status == 0 )); then
+    bash Scripts/ios/report-test-status.sh success "Full suite and Dynamic Type checks passed (iPhone SE 3rd gen, iOS 27.0)"
+  else
+    bash Scripts/ios/report-test-status.sh failure "Full suite or Dynamic Type checks failed (exit $status)"
+  fi
+}
+trap finish EXIT
+bash Scripts/ios/report-test-status.sh pending "Full suite running locally (iPhone SE 3rd gen, iOS 27.0)"
+
 minimum_xcode_version="27.2"
 runtime="com.apple.CoreSimulator.SimRuntime.iOS-27-0"
 results_dir="${PUMPSYNC_FULL_RESULTS_DIR:-TestResults/full-$(date -u +%Y%m%dT%H%M%SZ)}"
@@ -36,11 +52,7 @@ print("Runtime:", runtime["name"], "build", runtime["buildversion"])
 
 device_id="$(bash Scripts/ios/select-compact-simulator.sh)"
 xcodegen generate
-cleanup() {
-  xcrun simctl ui "$device_id" content_size "$original_content_size" >/dev/null 2>&1 || true
-}
 original_content_size="$(xcrun simctl ui "$device_id" content_size)"
-trap cleanup EXIT
 xcrun simctl ui "$device_id" content_size large
 
 {
@@ -48,7 +60,7 @@ xcrun simctl ui "$device_id" content_size large
   echo "Commit: $(git rev-parse HEAD)"
   git status --short
 } | tee -a "$results_dir/environment.txt"
-git ls-files -z --cached --others --exclude-standard -- PumpSync PumpSyncTests PumpSyncUITests project.yml PumpSync.xcodeproj Scripts/ios/run-full-tests.sh Scripts/ios/select-compact-simulator.sh Scripts/ios/run-tests.sh Scripts/validate-swift.sh \
+git ls-files -z --cached --others --exclude-standard -- PumpSync PumpSyncTests PumpSyncUITests project.yml PumpSync.xcodeproj Scripts/ios/run-full-tests.sh Scripts/ios/report-test-status.sh Scripts/ios/select-compact-simulator.sh Scripts/ios/run-tests.sh Scripts/validate-swift.sh \
   | xargs -0 shasum -a 256 > "$results_dir/source-hashes.txt"
 export PUMPSYNC_TEST_DESTINATION="platform=iOS Simulator,id=$device_id"
 

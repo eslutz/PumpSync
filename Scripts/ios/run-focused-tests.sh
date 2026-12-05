@@ -39,12 +39,24 @@ results_dir="${PUMPSYNC_FOCUSED_RESULTS_DIR:-TestResults/focused-$(date -u +%Y%m
 mkdir -p "$results_dir"
 results_dir="$(cd "$results_dir" && pwd)"
 
+device_id=""
+original_content_size=""
+finish() {
+  local status=$?
+  if [[ -n "$device_id" && -n "$original_content_size" ]]; then
+    xcrun simctl ui "$device_id" content_size "$original_content_size" >/dev/null 2>&1 || true
+  fi
+  if (( status == 0 )); then
+    bash Scripts/ios/report-test-status.sh success "Focused rerun passed: ${#tests[@]} filter(s) at $text_size"
+  else
+    bash Scripts/ios/report-test-status.sh failure "Focused rerun failed (exit $status) at $text_size"
+  fi
+}
+trap finish EXIT
+bash Scripts/ios/report-test-status.sh pending "Focused rerun running locally at $text_size"
+
 device_id="$(bash Scripts/ios/select-compact-simulator.sh)"
 original_content_size="$(xcrun simctl ui "$device_id" content_size)"
-cleanup() {
-  xcrun simctl ui "$device_id" content_size "$original_content_size" >/dev/null 2>&1 || true
-}
-trap cleanup EXIT
 xcrun simctl ui "$device_id" content_size "$text_size"
 
 {

@@ -27,6 +27,7 @@ jobs:
         run: |
           ruby Scripts/tests/validate-ci-workflow-tests.rb
           python3 Scripts/tests/validate-test-runner-tests.py
+          python3 Scripts/tests/validate-report-status-tests.py
           python3 Scripts/tests/validate-test-allocation.py
           python3 Scripts/tests/validate-swiftui-boundary.py
 
@@ -42,7 +43,7 @@ jobs:
             semgrep/semgrep:1.179.0 semgrep scan --config p/swift --disable-version-check --metrics off --error PumpSync/Sources
 
   ios-tests:
-    name: iOS Tests
+    name: iOS Unit Tests
     # Runs after the cheap Linux checks pass, so lint failures cost no macOS time.
     needs: checks
     runs-on: xcode-27
@@ -90,10 +91,15 @@ jobs:
           xcodegen generate
           git diff --exit-code -- PumpSync.xcodeproj
 
-      - name: Run full test suite and Dynamic Type checks
+      # Unit tests only. UI tests and Dynamic Type checks run locally with
+      # Scripts/ios/run-full-tests.sh (reported as "UI Tests (local)") or in Xcode Cloud.
+      - name: Run unit tests
         env:
-          PUMPSYNC_FULL_RESULTS_DIR: TestResults/ci
-        run: bash Scripts/ios/run-full-tests.sh
+          PUMPSYNC_TEST_LOG: TestResults/ci/unit.log
+        run: |
+          mkdir -p TestResults/ci
+          bash Scripts/ios/run-tests.sh -only-testing:PumpSyncTests \
+            -resultBundlePath TestResults/ci/unit.xcresult
 
       - name: Upload test logs and summaries
         if: always()

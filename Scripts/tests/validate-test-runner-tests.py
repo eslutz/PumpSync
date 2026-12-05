@@ -32,6 +32,7 @@ printf 'Apple Swift version %s (fixture)\\n' "${FAKE_SWIFT_VERSION:-6.4.2}"
     base = os.environ.copy()
     for key in ['PUMPSYNC_DERIVED_DATA_PATH', 'FAKE_OUTPUT', 'FAKE_STATUS']:
         base.pop(key, None)
+    base['PUMPSYNC_REPORT_STATUS'] = '0'
     base.update(PATH=f'{tools}:{base["PATH"]}', CAPTURE=str(root / 'args.json'),
                 PUMPSYNC_TEST_LOG=str(root / 'test.log'),
                 PUMPSYNC_TEST_DESTINATION='platform=iOS Simulator,id=fixture')
@@ -65,6 +66,7 @@ printf 'Apple Swift version %s (fixture)\\n' "${FAKE_SWIFT_VERSION:-6.4.2}"
     preflight = scripts / 'run-full-tests.sh'
     shutil.copyfile(source.with_name(preflight.name), preflight)
     shutil.copyfile(source.with_name('select-compact-simulator.sh'), scripts / 'select-compact-simulator.sh')
+    shutil.copyfile(source.with_name('report-test-status.sh'), scripts / 'report-test-status.sh')
     (tools / 'xcrun').write_text('''#!/usr/bin/env python3
 import json, os, sys
 args = sys.argv[1:]
