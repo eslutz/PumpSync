@@ -79,7 +79,7 @@ struct SetupStepIndicator: View {
       switch state {
       case .done:
         Circle().fill(Color.statusPositive)
-        Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white)
+        Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(Color.onStatusPositive)
       case .current:
         Circle().fill(Color("ProminentActionColor"))
         Text(step.formatted()).font(.subheadline.weight(.bold)).foregroundStyle(.white)
