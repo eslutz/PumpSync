@@ -1625,11 +1625,19 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(diagnostics.waitForExistence(timeout: 5))
     XCTAssertTrue(support.isHittable, "The list stays beside the selected page")
     attachScreenshot(named: "ipad-settings-split-support", from: app)
+    let row = app.cells.containing(.button, identifier: "Inspect source data").firstMatch
+    XCTAssertTrue(row.exists)
+    // The detail column scrolls under the list, so the row frame shows the cap only when the margin counts the list.
+    XCTAssertLessThanOrEqual(row.frame.width, 521, "A Settings page is at most 520 pt wide in the detail column")
 
     XCUIDevice.shared.orientation = .portrait
     waitForWindowShape(landscape: false, in: app)
     XCTAssertTrue(diagnostics.waitForExistence(timeout: 5), "Support is still open after rotating")
     attachScreenshot(named: "ipad-settings-portrait-support", from: app)
+    if app.windows.firstMatch.frame.width >= 1000 {
+      // Wide enough for the page cap beside the list: centred, at most 520 pt wide.
+      XCTAssertLessThanOrEqual(row.frame.width, 521, "The page keeps its width cap after rotating")
+    }
 
     XCUIDevice.shared.orientation = .landscapeLeft
     waitForWindowShape(landscape: true, in: app)

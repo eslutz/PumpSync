@@ -24,13 +24,6 @@ struct SettingsView: View {
 
 private struct SettingsSplitView: View {
   @Binding var selection: SettingsPage?
-  @State private var detailWidth: CGFloat = 0
-
-  /// Centres the page in the detail column, at most 520 pt wide; nil keeps the system margin when it is narrower.
-  private var detailMargin: CGFloat? {
-    let margin = (detailWidth - LayoutMetrics.detailMax) / 2
-    return margin > LayoutMetrics.gutter ? margin : nil
-  }
 
   var body: some View {
     NavigationSplitView {
@@ -45,15 +38,44 @@ private struct SettingsSplitView: View {
                                       max: LayoutMetrics.splitListMax)
     } detail: {
       NavigationStack {
-        (selection ?? SettingsPage.splitDefault).destination
+        SettingsDetailPage(page: selection ?? SettingsPage.splitDefault)
           .id(selection ?? SettingsPage.splitDefault)
-          .toolbarTitleDisplayMode(.inline)
       }
-      .contentMargins(.horizontal, detailMargin, for: .scrollContent)
-      .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
     }
     .navigationSplitViewStyle(.balanced)
     .onAppear { if selection == nil { selection = SettingsPage.splitDefault } }
+  }
+}
+
+/// A page in the split view's detail column, centred and at most 520 pt wide.
+///
+/// The column's scroll view runs under the Settings list, which the system reports as a leading safe-area inset and
+/// does not add to content margins. The leading margin therefore includes that inset.
+private struct SettingsDetailPage: View {
+  struct Geometry: Equatable {
+    var width: CGFloat = 0
+    var leadingInset: CGFloat = 0
+    var trailingInset: CGFloat = 0
+  }
+
+  let page: SettingsPage
+  @State private var geometry = Geometry()
+
+  /// Nil keeps the system margin when the column is narrower than the page cap.
+  private var margin: CGFloat? {
+    let margin = (geometry.width - LayoutMetrics.detailMax) / 2
+    return margin > LayoutMetrics.gutter ? margin : nil
+  }
+
+  var body: some View {
+    page.destination
+      .contentMargins(.leading, margin.map { $0 + geometry.leadingInset }, for: .scrollContent)
+      .contentMargins(.trailing, margin.map { $0 + geometry.trailingInset }, for: .scrollContent)
+      .toolbarTitleDisplayMode(.inline)
+      .onGeometryChange(for: Geometry.self) { proxy in
+        Geometry(width: proxy.size.width, leadingInset: proxy.safeAreaInsets.leading,
+                 trailingInset: proxy.safeAreaInsets.trailing)
+      } action: { geometry = $0 }
   }
 }
 
