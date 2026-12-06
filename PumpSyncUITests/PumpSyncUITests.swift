@@ -975,9 +975,11 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertEqual(progress.label, "Step 3 of 4, Confirm insulin")
     let standard = app.buttons["Concentration-U-100"]
     let concentrated = app.buttons["Concentration-U-500"]
+    let continueButton = app.buttons["ConfirmConcentrationButton"]
+    // At the largest text sizes the header fills the screen and the rows load only when scrolled to.
+    revealFormControl(standard, in: app, above: continueButton)
     XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5), "U-100 is the standard choice")
     attachScreenshot(named: "setup-concentration", from: app)
-    let continueButton = app.buttons["ConfirmConcentrationButton"]
     // On compact screens the link sits below the fold, under the pinned Continue.
     let conversion = app.buttons["InsulinConversionLink"]
     revealFormControl(conversion, in: app, above: continueButton)
@@ -991,6 +993,7 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "setup-concentration-confirm", from: app)
     dismissConfirmation(in: app)
     XCTAssertTrue(use.waitForNonExistence(timeout: 5))
+    revealFormControl(standard, in: app, above: continueButton)
     XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5), "Cancel keeps the standard choice")
     revealFormControl(concentrated, in: app, above: continueButton)
     concentrated.tap()
@@ -1002,7 +1005,9 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertEqual(progress.label, "Step 4 of 4, Choose history")
     navigate(to: "Settings", in: app)
     tapNavigationLink("Insulin concentration", in: app)
-    XCTAssertTrue(app.buttons["Concentration-U-500"].wait(for: \.isSelected, toEqual: true, timeout: 5),
+    let savedChoice = app.buttons["Concentration-U-500"]
+    revealFormControl(savedChoice, in: app)
+    XCTAssertTrue(savedChoice.wait(for: \.isSelected, toEqual: true, timeout: 5),
                   "The setup choice is the saved concentration")
   }
 
