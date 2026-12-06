@@ -8,7 +8,6 @@ struct SyncView: View {
   @Environment(\.timeZone) private var timeZone
   @AppStorage(SyncHistoryRange.preferenceKey) private var syncHistoryRange = SyncHistoryRange.defaultRange
   let navigate: (SyncDestination) -> Void
-  let maximumContentWidth: CGFloat
 
   private var coordinator: SyncCoordinator { services.syncCoordinator }
   private var setupMessage: String? {
@@ -212,17 +211,16 @@ struct SyncView: View {
       switch step {
       case .tandem:
         if services.credentialStore.hasStoredCredentials {
-          SetupReconnectScreen(message: setupMessage, maximumWidth: maximumContentWidth) { navigate(.account) }
+          SetupReconnectScreen(message: setupMessage) { navigate(.account) }
         } else {
-          SetupWelcomeScreen(maximumWidth: maximumContentWidth) { navigate(.connect) }
+          SetupWelcomeScreen { navigate(.connect) }
         }
       case .health:
-        SetupHealthScreen(maximumWidth: maximumContentWidth)
+        SetupHealthScreen()
       case .concentration:
-        SetupConcentrationScreen(maximumWidth: maximumContentWidth) { navigate(.insulinConversion) }
+        SetupConcentrationScreen { navigate(.insulinConversion) }
       case .history:
-        SetupHistoryScreen(state: state, now: now, isStartDisabled: isSyncDisabled(state: state, now: now),
-                           maximumWidth: maximumContentWidth)
+        SetupHistoryScreen(state: state, now: now, isStartDisabled: isSyncDisabled(state: state, now: now))
       }
     }
     // Each setup screen leads with its own step indicator and title. The tab bar stays so the
@@ -292,7 +290,6 @@ struct SyncView: View {
 // MARK: - Setup screens
 
 private struct SetupWelcomeScreen: View {
-  let maximumWidth: CGFloat
   let getStarted: () -> Void
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 72
@@ -339,7 +336,7 @@ private struct SetupWelcomeScreen: View {
       }
     }
     .listSectionSpacing(.compact)
-    .setupActions(maximumWidth: maximumWidth) {
+    .setupActions {
       if !dynamicTypeSize.isAccessibilitySize { privacyNote }
       SetupPrimaryButton(title: String(localized: "Get started"), action: getStarted)
         .accessibilityIdentifier("GetStartedButton")
@@ -399,7 +396,6 @@ private struct ImportedTypes: View {
 /// A saved sign-in from an earlier version must reconnect before setup continues.
 private struct SetupReconnectScreen: View {
   let message: String?
-  let maximumWidth: CGFloat
   let reconnect: () -> Void
 
   var body: some View {
@@ -414,7 +410,7 @@ private struct SetupReconnectScreen: View {
         .setupBareRow()
       }
     }
-    .setupActions(maximumWidth: maximumWidth) {
+    .setupActions {
       SetupPrimaryButton(title: String(localized: "Reconnect to Tandem"), action: reconnect)
         .accessibilityIdentifier("ReconnectTandemButton")
     }
@@ -426,7 +422,6 @@ private struct SetupHealthScreen: View {
   @Environment(\.openURL) private var openURL
   @Environment(\.scenePhase) private var scenePhase
   @State private var isRequestingAccess = false
-  let maximumWidth: CGFloat
 
   /// iOS asks once; after a decision only the Health app can change access.
   private var canAsk: Bool {
@@ -508,7 +503,7 @@ private struct SetupHealthScreen: View {
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { services.healthKitService.refreshAuthorizationStatus() }
     }
-    .setupActions(maximumWidth: maximumWidth) {
+    .setupActions {
       if canAsk {
         SetupPrimaryButton(title: String(localized: "Allow Apple Health access"), isWorking: isRequestingAccess) {
           isRequestingAccess = true
@@ -531,7 +526,6 @@ private struct SetupConcentrationScreen: View {
   @Environment(AppServices.self) private var services
   @State private var selection: InsulinConcentration?
   @State private var pendingConcentration: InsulinConcentration?
-  let maximumWidth: CGFloat
   let showConversion: () -> Void
 
   private var current: InsulinConcentration { selection ?? services.insulinConcentrationStore.concentration }
@@ -584,7 +578,7 @@ private struct SetupConcentrationScreen: View {
     } message: { choice in
       Text(InsulinConcentrationPresentation.confirmationMessage(for: choice))
     }
-    .setupActions(maximumWidth: maximumWidth) {
+    .setupActions {
       SetupPrimaryButton(title: String(localized: "Continue")) { services.insulinConcentrationStore.confirm(current) }
         .accessibilityIdentifier("ConfirmConcentrationButton")
     }
@@ -602,7 +596,6 @@ private struct SetupHistoryScreen: View {
   let state: SyncOperationState
   let now: Date
   let isStartDisabled: Bool
-  let maximumWidth: CGFloat
 
   var body: some View {
     Form {
@@ -631,7 +624,7 @@ private struct SetupHistoryScreen: View {
           .foregroundStyle(Color.secondaryText)
       }
     }
-    .setupActions(maximumWidth: maximumWidth) {
+    .setupActions {
       SetupPrimaryButton(title: String(localized: "Start first import")) { services.syncCoordinator.startManualSync() }
         .disabled(isStartDisabled)
         .accessibilityIdentifier("SyncNowButton")

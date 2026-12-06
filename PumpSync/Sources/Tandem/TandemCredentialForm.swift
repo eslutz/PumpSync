@@ -218,7 +218,7 @@ struct TandemCredentialForm: View {
         }
         .disabled(isValidating)
       }
-      .setupActions(maximumWidth: .infinity) {
+      .setupActions {
         SetupPrimaryButton(title: primaryActionTitle, isWorking: isValidating) {
           focusedField = nil
           validation.start { await validateAndSave(currentCredentials, detectingRegion: true) }

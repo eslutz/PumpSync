@@ -3,7 +3,11 @@ import Accessibility
 
 struct AppView: View {
   @Environment(AppServices.self) private var services
-  @ScaledMetric(relativeTo: .body) private var maximumFormWidth: CGFloat = 680
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @ScaledMetric(relativeTo: .body) private var columnMax = LayoutMetrics.columnMax
+  @ScaledMetric(relativeTo: .body) private var paneMax = LayoutMetrics.paneMax
+  /// The app's content size, inside the safe area, so the Duo rail and the iPad sidebar are not counted.
+  @State private var contentSize: CGSize?
   @State private var selectedTab: AppTab = .sync
   @State private var syncPath: [SyncDestination] = []
   @State private var editingScreenDepartureID = UUID()
@@ -24,6 +28,13 @@ struct AppView: View {
     SyncMessage(for: services.syncCoordinator.dashboardState) != nil
   }
 
+  private var layout: AdaptiveLayout {
+    guard let contentSize else { return .compact }
+    return AdaptiveLayout.make(width: contentSize.width, height: contentSize.height,
+                               isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
+                               columnMax: columnMax, paneMax: paneMax)
+  }
+
   var body: some View {
     // A single TabView hierarchy adapts between a tab bar (iPhone/compact) and
     // a sidebar (iPad/regular) on its own. The previous horizontalSizeClass
@@ -34,30 +45,37 @@ struct AppView: View {
     TabView(selection: $selectedTab) {
       ForEach(AppTab.allCases) { tab in
         Tab(tab.title, systemImage: tab.systemImage, value: tab) {
-          GeometryReader { column in
-            let margin = (column.size.width - maximumFormWidth) / 2
-            Group {
-              if tab == .sync {
-                NavigationStack(path: $syncPath) {
-                  SyncView(navigate: { syncPath.append($0) }, maximumContentWidth: maximumFormWidth)
-                    .toolbarTitleDisplayMode(margin > 20 ? .inline : .automatic)
-                }
-              } else {
-                NavigationStack {
-                  SettingsView().toolbarTitleDisplayMode(margin > 20 ? .inline : .automatic)
-                }
-                #if DEBUG
-                .toolbarVisibility(settingsAuditTabVisibility, for: .tabBar)
-                #endif
+          Group {
+            if tab == .sync {
+              NavigationStack(path: $syncPath) {
+                SyncView(navigate: { syncPath.append($0) })
+                  .toolbarTitleDisplayMode(layout.arrangement == .twoPane ? .inline : .automatic)
               }
+            } else {
+              NavigationStack {
+                SettingsView().toolbarTitleDisplayMode(layout.showsSettingsSplit ? .inline : .automatic)
+              }
+              #if DEBUG
+              .toolbarVisibility(settingsAuditTabVisibility, for: .tabBar)
+              #endif
             }
-            .contentMargins(.horizontal, margin > 20 ? margin : nil, for: .scrollContent)
+          }
+          // Pushed pages and single-column screens share one centred column; two-pane screens set their own.
+          .contentMargins(.horizontal, layout.columnMargin, for: .scrollContent)
+          .onGeometryChange(for: CGSize.self) { proxy in
+            // Measured inside the safe area, so a system rail reported as an inset is not counted as content.
+            let insets = proxy.safeAreaInsets
+            return CGSize(width: proxy.size.width - insets.leading - insets.trailing,
+                          height: proxy.size.height - insets.top - insets.bottom)
+          } action: { size in
+            if size.width > 0 && size.height > 0 { contentSize = size }
           }
         }
         .badge(tab == .sync && needsAttention ? Text("!") : nil)
       }
     }
     .environment(\.editingScreenDepartureID, editingScreenDepartureID)
+    .environment(\.adaptiveLayout, layout)
     .tabViewStyle(.sidebarAdaptable)
     .onChange(of: selectedTab) { _, tab in
       editingScreenDepartureID = UUID()
