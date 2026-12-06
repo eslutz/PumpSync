@@ -976,9 +976,12 @@ final class PumpSyncUITests: XCTestCase {
     let standard = app.buttons["Concentration-U-100"]
     let concentrated = app.buttons["Concentration-U-500"]
     XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5), "U-100 is the standard choice")
-    XCTAssertTrue(app.buttons["InsulinConversionLink"].exists)
     attachScreenshot(named: "setup-concentration", from: app)
     let continueButton = app.buttons["ConfirmConcentrationButton"]
+    // On compact screens the link sits below the fold, under the pinned Continue.
+    let conversion = app.buttons["InsulinConversionLink"]
+    revealFormControl(conversion, in: app, above: continueButton)
+    XCTAssertTrue(conversion.isHittable)
     revealFormControl(concentrated, in: app, above: continueButton)
     concentrated.tap()
     let use = app.buttons["Use U-500"].firstMatch
