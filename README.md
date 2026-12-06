@@ -14,10 +14,6 @@ The direct-client candidate connects the iPhone to Tandem Source. The app handle
 - `Documentation/legal/`: pointers to the website's Privacy Policy, Terms of Use, and Account/Data Deletion pages, plus repo-local App Store privacy notes.
 - `Scripts/ios/`: iOS screenshot capture scripts.
 
-## Design
-
-Screen designs and the design system are not kept in this repository. They live on claude.ai, in the [PumpSync design canvas](https://claude.ai/artifact/9Yf7ueQyhaZpKo7knsbRnn) (iPhone and iPhone Duo screens, light and dark) and the [PumpSync Design System](https://claude.ai/artifact/FgYzGU6GoFfQa9mDGdy42S). Both are private to the project owner. The SwiftUI code and the asset catalog are the source of truth for what ships.
-
 ## Direct sync
 
 On the Sync tab, choose **Connect to Tandem** to sign in with a Tandem Source account. PumpSync finds the account’s region (United States or Europe) by trying the regional service that matches the device first and the other only if Tandem rejects the sign-in, then keeps that region until the account is removed. An upgrade with saved credentials offers **Reconnect to Tandem**. The Sync tab also links to Apple Health setup when write access is needed. Set the insulin concentration in Settings and choose the history range on Sync before the first import. Later manual syncs, app-open catch-up and iOS background refresh use the same importer. Automatic sync waits one hour after the last successful sync. Sync now bypasses that local window, subject to Tandem’s rate limits. iOS schedules background refresh.
