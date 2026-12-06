@@ -62,12 +62,9 @@ struct AppView: View {
           }
           // Pushed pages and single-column screens share one centred column; two-pane screens set their own.
           .contentMargins(.horizontal, layout.columnMargin, for: .scrollContent)
-          .onGeometryChange(for: CGSize.self) { proxy in
-            // Measured inside the safe area, so a system rail reported as an inset is not counted as content.
-            let insets = proxy.safeAreaInsets
-            return CGSize(width: proxy.size.width - insets.leading - insets.trailing,
-                          height: proxy.size.height - insets.top - insets.bottom)
-          } action: { size in
+          // The size is already inside the safe area: the iPad sidebar (and a system rail reported as an inset) is
+          // excluded, and the proxy's insets describe the container, so subtracting them would count them twice.
+          .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
             if size.width > 0 && size.height > 0 { contentSize = size }
           }
         }
