@@ -192,15 +192,49 @@ extension View {
       .listRowSeparator(.hidden)
   }
 
-  /// Pins setup actions to the bottom, within the readable width.
+  /// Pins setup actions to the bottom of a scrolling form, within the readable width.
+  ///
+  /// The bar is filled with the form's background, with a short fade above it, so scrolled text never shows
+  /// behind the buttons. A hairline marks its top edge only while content is under it.
   func setupActions(maximumWidth: CGFloat, @ViewBuilder _ actions: () -> some View) -> some View {
-    safeAreaInset(edge: .bottom, spacing: 0) {
-      VStack(spacing: 12) { actions() }
-        .padding(.horizontal, 16)
-        .frame(maxWidth: maximumWidth)
-        .padding(.top, 8)
-        .padding(.bottom, 16)
-        .frame(maxWidth: .infinity)
-    }
+    modifier(SetupActionBar(maximumWidth: maximumWidth, actions: actions()))
+  }
+}
+
+private struct SetupActionBar<Actions: View>: ViewModifier {
+  let maximumWidth: CGFloat
+  let actions: Actions
+  @State private var isContentUnderBar = false
+
+  func body(content: Content) -> some View {
+    content
+      .onScrollGeometryChange(for: Bool.self) { geometry in
+        let visibleBottom = geometry.contentOffset.y + geometry.containerSize.height - geometry.contentInsets.bottom
+        return geometry.contentSize.height - visibleBottom > 1
+      } action: { _, isUnder in
+        isContentUnderBar = isUnder
+      }
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        VStack(spacing: 12) { actions }
+          .padding(.horizontal, 16)
+          .frame(maxWidth: maximumWidth)
+          .padding(.top, 8)
+          .padding(.bottom, 16)
+          .frame(maxWidth: .infinity)
+          .background(Color.groupedBackground.ignoresSafeArea(edges: .bottom))
+          .overlay(alignment: .top) {
+            if isContentUnderBar {
+              Divider().accessibilityHidden(true)
+            }
+          }
+          .background(alignment: .top) {
+            LinearGradient(colors: [Color.groupedBackground.opacity(0), Color.groupedBackground],
+                           startPoint: .top, endPoint: .bottom)
+              .frame(height: LayoutMetrics.actionBarFade)
+              .offset(y: -LayoutMetrics.actionBarFade)
+              .allowsHitTesting(false)
+              .accessibilityHidden(true)
+          }
+      }
   }
 }

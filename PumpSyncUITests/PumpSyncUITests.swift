@@ -1547,6 +1547,25 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(last.wait(for: \.isSelected, toEqual: true, timeout: 5))
   }
 
+  /// Scrolled to the end, the last range and its footer stay above the pinned bar instead of behind the button.
+  func testSetupActionBarKeepsScrolledContentAboveButton() {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
+    let action = app.buttons["SyncNowButton"]
+    XCTAssertTrue(action.waitForExistence(timeout: 5))
+    let last = app.buttons["HistoryRange-pastTwoWeeks"]
+    revealFormControl(last, in: app, above: action)
+    let list = app.collectionViews.firstMatch
+    for _ in 0..<3 { list.swipeUp(velocity: .slow) }
+    XCTAssertTrue(last.isHittable)
+    XCTAssertTrue(last.label.contains("Past 14 days"))
+    XCTAssertLessThanOrEqual(last.frame.maxY, action.frame.minY - 8, "The last range must end above the action bar")
+    let footer = app.staticTexts["You choose this once. Later syncs bring in new records only."]
+    if footer.exists {
+      XCTAssertLessThanOrEqual(footer.frame.maxY, action.frame.minY - 8, "The footer must end above the action bar")
+    }
+    attachScreenshot(named: "setup-action-bar-scrolled-to-end", from: app)
+  }
+
   func testRemediationPickerScreens() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
     attachScreenshot(named: "remediation-initial-light", from: app)

@@ -218,31 +218,14 @@ struct TandemCredentialForm: View {
         }
         .disabled(isValidating)
       }
-      .safeAreaInset(edge: .bottom, spacing: 0) {
-        Button {
+      .setupActions(maximumWidth: .infinity) {
+        SetupPrimaryButton(title: primaryActionTitle, isWorking: isValidating) {
           focusedField = nil
           validation.start { await validateAndSave(currentCredentials, detectingRegion: true) }
-        } label: {
-          HStack(spacing: 8) {
-            if isValidating { ProgressView().tint(.white) }
-            Text(primaryActionTitle)
-              .fontWeight(.semibold)
-              .multilineTextAlignment(.center)
-              .fixedSize(horizontal: false, vertical: true)
-          }
-          .foregroundStyle(.white)
-          .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.glassProminent)
-        .tint(Color("ProminentActionColor"))
-        .controlSize(.large)
-        .frame(minHeight: 44)
         .disabled(!canUsePrimaryAction)
         .accessibilityHint(primaryActionHint)
         .accessibilityIdentifier("ConnectTandemButton")
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 16)
       }
     }
   }
