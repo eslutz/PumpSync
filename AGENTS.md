@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-This repository owns the SwiftUI iOS app, App Store/TestFlight material, and iOS CI. Application code is in `PumpSync/Sources/`, grouped into `App`, `Health`, `Networking`, `Storage`, `Sync`, `Tandem`, and `UI`. Unit tests live in `PumpSyncTests/`. UI and screenshot tests live in `PumpSyncUITests/`. Store submission assets and reference material belong in `Documentation/app-store/`. Design screens and the design system (tokens, brand book and component guidelines) live in `Design/`; see `Design/README.md` before changing colours, type or shared setup and Sync components. `project.yml` is the XcodeGen source of truth.
+This repository owns the SwiftUI iOS app, App Store/TestFlight material, and iOS CI. Application code is in `PumpSync/Sources/`, grouped into `App`, `Health`, `Networking`, `Storage`, `Sync`, `Tandem`, and `UI`. Unit tests live in `PumpSyncTests/`. UI and screenshot tests live in `PumpSyncUITests/`. Store submission assets and reference material belong in `Documentation/app-store/`. Designs are not kept in this repository. The screen designs (iPhone and iPhone Duo, light and dark) are in the PumpSync design canvas on claude.ai (https://claude.ai/artifact/9Yf7ueQyhaZpKo7knsbRnn). The design system (tokens, brand book and component guidelines) is the PumpSync Design System artifact (https://claude.ai/artifact/FgYzGU6GoFfQa9mDGdy42S). Read both before changing colours, type or shared setup and Sync components, and update the canvas when the implementation changes a design. The SwiftUI code and the asset catalog stay the source of truth for what ships. `project.yml` is the XcodeGen source of truth.
 
 Do not add backend code, Dockerfiles, Bicep, deployment workflows, or backend runbooks here.
 

@@ -7,13 +7,16 @@ The direct-client candidate connects the iPhone to Tandem Source. The app handle
 ## Repository Layout
 
 - `PumpSync/`: SwiftUI app sources, resources, entitlements, and app configuration.
-- [`Design/`](Design/README.md): editable OpenPencil designs, screen coverage, reference records, and the interactive review preview.
 - `PumpSyncTests/`: unit tests.
 - `PumpSyncUITests/`: UI tests and screenshot automation entry points.
 - `project.yml`: XcodeGen source of truth for schemes, configurations, build settings, entitlements, and generated project files.
 - `Documentation/app-store/`: App Store metadata, screenshots, accessibility notes, and review assets.
 - `Documentation/legal/`: pointers to the website's Privacy Policy, Terms of Use, and Account/Data Deletion pages, plus repo-local App Store privacy notes.
 - `Scripts/ios/`: iOS screenshot capture scripts.
+
+## Design
+
+Screen designs and the design system are not kept in this repository. They live on claude.ai, in the [PumpSync design canvas](https://claude.ai/artifact/9Yf7ueQyhaZpKo7knsbRnn) (iPhone and iPhone Duo screens, light and dark) and the [PumpSync Design System](https://claude.ai/artifact/FgYzGU6GoFfQa9mDGdy42S). Both are private to the project owner. The SwiftUI code and the asset catalog are the source of truth for what ships.
 
 ## Direct sync
 

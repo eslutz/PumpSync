@@ -14,7 +14,7 @@ All files are opaque 8-bit sRGB PNGs with no alpha channel, because Apple reject
 ## Content
 
 - The app icon, built from the layers in `PumpSync/Resources/AppIcon.icon/Assets/`, and the phrase "Your pump records, in Apple Health." sit inside each safe area.
-- The search results image shows the Sync screen's status card and history from the B1 "Up to date" design (`Design/Light/B1 Up to date.svg`), as Apple asks search art to show the app itself.
+- The search results image shows the Sync screen's status card and history from the B1 "Up to date" screen in the PumpSync design canvas, as Apple asks search art to show the app itself.
 - The background uses the brand blues (`#0A72C2`, `#005FA8`, accent `#7EB8FF`) with sync arcs as auxiliary art, which may be cropped on some devices.
 - No pricing, URLs, copyright symbols, awards, third-party logos or locations.
 - The text is English. Add localized versions if the app gains other languages.
