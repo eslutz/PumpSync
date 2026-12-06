@@ -10,6 +10,8 @@ struct AppView: View {
   @State private var contentSize: CGSize?
   @State private var selectedTab: AppTab = .sync
   @State private var syncPath: [SyncDestination] = []
+  /// The open Settings page, kept here so it survives switching between the stack and the split view.
+  @State private var settingsSelection: SettingsPage?
   @State private var editingScreenDepartureID = UUID()
 
   #if DEBUG
@@ -52,16 +54,16 @@ struct AppView: View {
                   .toolbarTitleDisplayMode(layout.arrangement == .twoPane ? .inline : .automatic)
               }
             } else {
-              NavigationStack {
-                SettingsView().toolbarTitleDisplayMode(layout.showsSettingsSplit ? .inline : .automatic)
-              }
+              SettingsView(selection: $settingsSelection)
               #if DEBUG
               .toolbarVisibility(settingsAuditTabVisibility, for: .tabBar)
               #endif
             }
           }
           // Pushed pages and single-column screens share one centred column; two-pane screens set their own.
-          .contentMargins(.horizontal, layout.columnMargin, for: .scrollContent)
+          // The Settings split view sizes its own columns.
+          .contentMargins(.horizontal, tab == .settings && layout.showsSettingsSplit ? nil : layout.columnMargin,
+                          for: .scrollContent)
           // The size is already inside the safe area: the iPad sidebar (and a system rail reported as an inset) is
           // excluded, and the proxy's insets describe the container, so subtracting them would count them twice.
           .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
