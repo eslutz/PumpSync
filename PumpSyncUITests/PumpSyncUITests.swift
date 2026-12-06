@@ -984,7 +984,7 @@ final class PumpSyncUITests: XCTestCase {
     let conversion = app.buttons["InsulinConversionLink"]
     revealFormControl(conversion, in: app, above: continueButton)
     XCTAssertTrue(conversion.isHittable)
-    revealFormControl(concentrated, in: app, above: continueButton)
+    revealFormControl(concentrated, in: app, above: continueButton, searchingUp: true)
     concentrated.tap()
     let use = app.buttons["Use U-500"].firstMatch
     XCTAssertTrue(use.waitForExistence(timeout: 5), "A non-standard concentration asks for confirmation")
@@ -993,7 +993,7 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "setup-concentration-confirm", from: app)
     dismissConfirmation(in: app)
     XCTAssertTrue(use.waitForNonExistence(timeout: 5))
-    revealFormControl(standard, in: app, above: continueButton)
+    revealFormControl(standard, in: app, above: continueButton, searchingUp: true)
     XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5), "Cancel keeps the standard choice")
     revealFormControl(concentrated, in: app, above: continueButton)
     concentrated.tap()
@@ -1809,13 +1809,15 @@ final class PumpSyncUITests: XCTestCase {
   }
 
   private func revealFormControl(_ element: XCUIElement, in app: XCUIApplication,
-                                 dismissingPasswordPrompt: Bool = false, above pinnedAction: XCUIElement? = nil) {
+                                 dismissingPasswordPrompt: Bool = false, above pinnedAction: XCUIElement? = nil,
+                                 searchingUp: Bool = false) {
     for _ in 0..<48 {
       let scroll = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch
         : app.scrollViews.firstMatch.exists ? app.scrollViews.firstMatch : app
       // AutoFill can present its sheet after the reopened form already has focus.
       if dismissingPasswordPrompt && dismissSyntheticPasswordPrompt(in: app) { continue }
-      var offset = -0.25
+      // Rows not loaded yet are searched for downward unless the caller knows they are above.
+      var offset = searchingUp ? 0.25 : -0.25
       if element.exists {
         let tabBar = app.tabBars.firstMatch
         let isBehindBottomTabBar = tabBar.exists && tabBar.frame.midY > app.frame.midY
