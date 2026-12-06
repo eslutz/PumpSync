@@ -930,7 +930,7 @@ final class PumpSyncUITests: XCTestCase {
     account.tap()
     let progress = app.descendants(matching: .any)["SetupProgress"].firstMatch
     XCTAssertTrue(progress.waitForExistence(timeout: 5))
-    XCTAssertEqual(progress.label, "Step 1 of 3, Connect Tandem")
+    XCTAssertEqual(progress.label, "Step 1 of 4, Connect Tandem")
     let username = app.textFields["Tandem username"]
     username.tap()
     username.typeText("fixture@example.invalid\n")
@@ -957,8 +957,58 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(app.buttons["ConnectTandemButton"].waitForNonExistence(timeout: 10),
                   "A first connection returns to setup")
     XCTAssertTrue(progress.waitForExistence(timeout: 5))
-    XCTAssertEqual(progress.label, "Step 3 of 3, Choose history")
+    XCTAssertEqual(progress.label, "Step 3 of 4, Confirm insulin")
     attachScreenshot(named: "direct-tandem-account-connected", from: app)
+    let continueButton = app.buttons["ConfirmConcentrationButton"]
+    // AutoFill may offer to save the new sign-in over the next step.
+    revealFormControl(continueButton, in: app, dismissingPasswordPrompt: true)
+    continueButton.tap()
+    XCTAssertTrue(app.buttons["Start first import"].waitForExistence(timeout: 5))
+    XCTAssertEqual(progress.label, "Step 4 of 4, Choose history")
+  }
+
+  func testSetupConfirmsANonStandardConcentrationBeforeHistory() {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-concentration-setup",
+                                                        "--pumpsync-screenshot-initial-sync"])
+    let progress = app.descendants(matching: .any)["SetupProgress"].firstMatch
+    XCTAssertTrue(progress.waitForExistence(timeout: 5))
+    XCTAssertEqual(progress.label, "Step 3 of 4, Confirm insulin")
+    let standard = app.buttons["Concentration-U-100"]
+    let concentrated = app.buttons["Concentration-U-500"]
+    let continueButton = app.buttons["ConfirmConcentrationButton"]
+    // At the largest text sizes the header fills the screen and the rows load only when scrolled to.
+    revealFormControl(standard, in: app, above: continueButton)
+    XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5), "U-100 is the standard choice")
+    attachScreenshot(named: "setup-concentration", from: app)
+    // On compact screens the link sits below the fold, under the pinned Continue.
+    let conversion = app.buttons["InsulinConversionLink"]
+    revealFormControl(conversion, in: app, above: continueButton)
+    XCTAssertTrue(conversion.isHittable)
+    revealFormControl(concentrated, in: app, above: continueButton, searchingUp: true)
+    concentrated.tap()
+    let use = app.buttons["Use U-500"].firstMatch
+    XCTAssertTrue(use.waitForExistence(timeout: 5), "A non-standard concentration asks for confirmation")
+    XCTAssertTrue(app.staticTexts["Use U-500?"].exists, "Setup asks without mentioning future imports")
+    XCTAssertFalse(app.staticTexts["Use U-500 for future imports?"].exists)
+    attachScreenshot(named: "setup-concentration-confirm", from: app)
+    dismissConfirmation(in: app)
+    XCTAssertTrue(use.waitForNonExistence(timeout: 5))
+    revealFormControl(standard, in: app, above: continueButton, searchingUp: true)
+    XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5), "Cancel keeps the standard choice")
+    revealFormControl(concentrated, in: app, above: continueButton)
+    concentrated.tap()
+    XCTAssertTrue(use.waitForExistence(timeout: 5))
+    use.tap()
+    XCTAssertTrue(concentrated.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    continueButton.tap()
+    XCTAssertTrue(app.buttons["Start first import"].waitForExistence(timeout: 5))
+    XCTAssertEqual(progress.label, "Step 4 of 4, Choose history")
+    navigate(to: "Settings", in: app)
+    tapNavigationLink("Insulin concentration", in: app)
+    let savedChoice = app.buttons["Concentration-U-500"]
+    revealFormControl(savedChoice, in: app)
+    XCTAssertTrue(savedChoice.wait(for: \.isSelected, toEqual: true, timeout: 5),
+                  "The setup choice is the saved concentration")
   }
 
   func testSetupExplainsHealthAccessThatIsOff() {
@@ -966,7 +1016,7 @@ final class PumpSyncUITests: XCTestCase {
     let notice = app.descendants(matching: .any)["SetupNotice"].firstMatch
     XCTAssertTrue(notice.waitForExistence(timeout: 5))
     XCTAssertTrue(notice.label.contains("Apple Health access is off"))
-    XCTAssertEqual(app.descendants(matching: .any)["SetupProgress"].firstMatch.label, "Step 2 of 3, Allow Apple Health")
+    XCTAssertEqual(app.descendants(matching: .any)["SetupProgress"].firstMatch.label, "Step 2 of 4, Allow Apple Health")
     let openHealth = app.buttons["OpenHealthApp"]
     XCTAssertTrue(openHealth.exists)
     // On compact screens the Health app steps push Check again below the fold.
@@ -1015,10 +1065,15 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertFalse(app.navigationBars.buttons["SyncNowButton"].exists)
     attachScreenshot(named: "setup-health", from: app)
     health.tap()
-    XCTAssertTrue(app.buttons["Start first import"].waitForExistence(timeout: 5),
-                  "Allowing access moves setup to the history step")
+    let continueButton = app.buttons["ConfirmConcentrationButton"]
+    XCTAssertTrue(continueButton.waitForExistence(timeout: 5),
+                  "Allowing access moves setup to the concentration step")
     let progress = app.descendants(matching: .any)["SetupProgress"].firstMatch
-    XCTAssertEqual(progress.label, "Step 3 of 3, Choose history")
+    XCTAssertEqual(progress.label, "Step 3 of 4, Confirm insulin")
+    revealFormControl(continueButton, in: app)
+    continueButton.tap()
+    XCTAssertTrue(app.buttons["Start first import"].waitForExistence(timeout: 5))
+    XCTAssertEqual(progress.label, "Step 4 of 4, Choose history")
   }
 
   func testTandemDraftClearsAllUnsavedFieldsOnBackAndTabExit() {
@@ -1442,7 +1497,7 @@ final class PumpSyncUITests: XCTestCase {
     start.tap()
     let progress = setup.descendants(matching: .any)["SetupProgress"].firstMatch
     XCTAssertTrue(progress.waitForExistence(timeout: 5))
-    XCTAssertEqual(progress.label, "Step 1 of 3, Connect Tandem")
+    XCTAssertEqual(progress.label, "Step 1 of 4, Connect Tandem")
     if verifyInnerDisplay {
       try assertListingOnInnerDisplay(setup)
     }
@@ -1754,13 +1809,15 @@ final class PumpSyncUITests: XCTestCase {
   }
 
   private func revealFormControl(_ element: XCUIElement, in app: XCUIApplication,
-                                 dismissingPasswordPrompt: Bool = false, above pinnedAction: XCUIElement? = nil) {
+                                 dismissingPasswordPrompt: Bool = false, above pinnedAction: XCUIElement? = nil,
+                                 searchingUp: Bool = false) {
     for _ in 0..<48 {
       let scroll = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch
         : app.scrollViews.firstMatch.exists ? app.scrollViews.firstMatch : app
       // AutoFill can present its sheet after the reopened form already has focus.
       if dismissingPasswordPrompt && dismissSyntheticPasswordPrompt(in: app) { continue }
-      var offset = -0.25
+      // Rows not loaded yet are searched for downward unless the caller knows they are above.
+      var offset = searchingUp ? 0.25 : -0.25
       if element.exists {
         let tabBar = app.tabBars.firstMatch
         let isBehindBottomTabBar = tabBar.exists && tabBar.frame.midY > app.frame.midY

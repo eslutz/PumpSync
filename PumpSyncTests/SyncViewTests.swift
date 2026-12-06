@@ -235,4 +235,19 @@ final class SyncViewTests: XCTestCase {
       hasAnyHealthWritePermission: true
     ))
   }
+
+  func testSetupAsksForConcentrationAfterHealthAndBeforeHistory() {
+    func step(_ credentials: Bool, _ health: Bool, _ concentration: Bool, synced: Bool = false) -> SyncView.SetupStep? {
+      SyncView.setupStep(hasSynced: synced, hasValidatedCredentials: credentials,
+                         hasAnyHealthWritePermission: health, isConcentrationConfirmed: concentration)
+    }
+    XCTAssertEqual(step(false, false, false), .tandem)
+    XCTAssertEqual(step(true, false, false), .health)
+    XCTAssertEqual(step(true, true, false), .concentration)
+    XCTAssertEqual(step(true, false, true), .health, "A concentration chosen in Settings doesn't skip Apple Health")
+    XCTAssertEqual(step(true, true, true), .history)
+    XCTAssertEqual(SyncView.SetupStep.concentration.rawValue, 3)
+    XCTAssertEqual(SyncView.SetupStep.history.rawValue, 4)
+    XCTAssertNil(step(true, true, false, synced: true), "Someone who has synced is never sent back into setup")
+  }
 }

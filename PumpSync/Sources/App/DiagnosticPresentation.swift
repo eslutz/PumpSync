@@ -56,6 +56,7 @@ enum DiagnosticPresentation {
     case .unverifiedSource: return String(localized: "The source could not be verified. No new samples were submitted.")
     case .rateLimited: return String(localized: "Tandem asked PumpSync to wait before trying again.")
     case .executionLeaseExpired: return String(localized: "iOS ended the available background time. Open PumpSync to try again.")
+    case .awaitingSetup: return String(localized: "Confirm your insulin concentration in PumpSync to start the first import.")
     case .canceled: return String(localized: "The sync was canceled.")
     case .contextReplaced: return String(localized: "The account or connection changed during this sync.")
     case .requestFailed: return String(localized: "The request failed. Open Log details for the retained record.")
