@@ -1765,7 +1765,9 @@ final class PumpSyncUITests: XCTestCase {
   }
 
   private func dismissSyntheticPasswordPrompt(in app: XCUIApplication) -> Bool {
-    let sheet = app.sheets["Save Password?"].firstMatch
+    // iPhone shows the AutoFill prompt as a sheet; iPad shows it as an alert.
+    let sheet = app.sheets["Save Password?"].firstMatch.exists
+      ? app.sheets["Save Password?"].firstMatch : app.alerts["Save Password?"].firstMatch
     guard sheet.exists else { return false }
     let decline = sheet.buttons["Not Now"].firstMatch
     guard decline.wait(for: \.isHittable, toEqual: true, timeout: 5) else {

@@ -12,6 +12,8 @@ struct AppView: View {
   @State private var syncPath: [SyncDestination] = []
   /// The open Settings page, kept here so it survives switching between the stack and the split view.
   @State private var settingsSelection: SettingsPage?
+  /// The Settings account page's entries, kept here for the same reason as the selection.
+  @State private var tandemAccountDraft = TandemAccountDraft()
   @State private var editingScreenDepartureID = UUID()
 
   #if DEBUG
@@ -55,6 +57,7 @@ struct AppView: View {
               }
             } else {
               SettingsView(selection: $settingsSelection)
+                .environment(\.tandemAccountDraft, tandemAccountDraft)
               #if DEBUG
               .toolbarVisibility(settingsAuditTabVisibility, for: .tabBar)
               #endif
@@ -78,6 +81,10 @@ struct AppView: View {
     .tabViewStyle(.sidebarAdaptable)
     .onChange(of: selectedTab) { _, tab in
       editingScreenDepartureID = UUID()
+      discardTandemAccountDraft()
+    }
+    .onChange(of: settingsSelection) { oldPage, page in
+      if oldPage == .tandemAccount && page != .tandemAccount { discardTandemAccountDraft() }
     }
     #if DEBUG
     .modifier(SyncFeedbackSequenceFixture())
@@ -97,6 +104,10 @@ struct AppView: View {
       }
       if let announcement { AccessibilityNotification.Announcement(announcement).post() }
     }
+  }
+
+  private func discardTandemAccountDraft() {
+    tandemAccountDraft.discard(credentialStore: services.credentialStore, diagnostics: services.diagnosticsLogStore)
   }
 }
 

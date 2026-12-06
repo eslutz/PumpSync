@@ -5,20 +5,42 @@ struct TandemCredentialForm: View {
   @Environment(\.editingScreenDepartureID) private var editingScreenDepartureID
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dismiss) private var dismiss
-  @State private var validation = CredentialValidationLifetime()
   /// Opened from setup: the first connection shows the setup steps and explains a rejected sign-in in place.
   var isSetup = false
-  @State private var setupError: SetupError?
+  /// Settings shares one draft between its stack and split view; elsewhere the form keeps its own.
+  @Environment(\.tandemAccountDraft) private var sharedDraft
+  @State private var ownDraft = TandemAccountDraft()
+  private var draft: TandemAccountDraft { sharedDraft ?? ownDraft }
 
-  @State private var username = ""
-  @State private var password = ""
-  @State private var alert: CredentialAlert?
-  @State private var isShowingPassword = false
+  private var validation: CredentialValidationLifetime { draft.validation }
   private var isValidating: Bool { validation.isRunning }
-  @State private var baselineUsername = ""
-  @State private var baselineRegion = TandemRegion.us
-  @State private var isConfirmingRemoval = false
-  @State private var isEditing = false
+  private var setupError: SetupError? {
+    get { draft.setupError } nonmutating set { draft.setupError = newValue }
+  }
+  private var username: String {
+    get { draft.username } nonmutating set { draft.username = newValue }
+  }
+  private var password: String {
+    get { draft.password } nonmutating set { draft.password = newValue }
+  }
+  private var alert: CredentialAlert? {
+    get { draft.alert } nonmutating set { draft.alert = newValue }
+  }
+  private var isShowingPassword: Bool {
+    get { draft.isShowingPassword } nonmutating set { draft.isShowingPassword = newValue }
+  }
+  private var baselineUsername: String {
+    get { draft.baselineUsername } nonmutating set { draft.baselineUsername = newValue }
+  }
+  private var baselineRegion: TandemRegion {
+    get { draft.baselineRegion } nonmutating set { draft.baselineRegion = newValue }
+  }
+  private var isConfirmingRemoval: Bool {
+    get { draft.isConfirmingRemoval } nonmutating set { draft.isConfirmingRemoval = newValue }
+  }
+  private var isEditing: Bool {
+    get { draft.isEditing } nonmutating set { draft.isEditing = newValue }
+  }
   @FocusState private var focusedField: CredentialField?
 
   private enum CredentialField { case username, password }
@@ -40,8 +62,10 @@ struct TandemCredentialForm: View {
         }
       }
     }
-    .onAppear(perform: load)
-    .onDisappear(perform: discardDraft)
+    // A shared draft outlives this view: Settings discards it when its page is left, so an edit survives the page
+    // being rebuilt in the other container on resize.
+    .onAppear { if sharedDraft == nil || !draft.hasChanges { load() } }
+    .onDisappear { if sharedDraft == nil { discardDraft() } }
     .onChange(of: editingScreenDepartureID) { _, _ in discardDraft() }
     .onChange(of: scenePhase) { _, newPhase in
       // A revealed password must not survive backgrounding: the plain
@@ -110,7 +134,7 @@ struct TandemCredentialForm: View {
             .disabled(accountActionsDisabled)
             .accessibilityIdentifier("RemoveTandemAccount")
             // Anchored to the button: an action sheet in compact width, a popover pointing here in regular width.
-            .confirmationDialog("Remove your Tandem account?", isPresented: $isConfirmingRemoval,
+            .confirmationDialog("Remove your Tandem account?", isPresented: Bindable(draft).isConfirmingRemoval,
                                 titleVisibility: .visible) {
               Button("Remove account", role: .destructive, action: delete)
               Button("Cancel", role: .cancel) {}
@@ -159,7 +183,7 @@ struct TandemCredentialForm: View {
           .font(.footnote)
           .foregroundStyle(fieldCaptionColor)
           .accessibilityHidden(true)
-        TextField("Username", text: $username, prompt: Text("Tandem Source username"))
+        TextField("Username", text: Bindable(draft).username, prompt: Text("Tandem Source username"))
           .textContentType(.username)
           .textInputAutocapitalization(.never)
           .autocorrectionDisabled()
@@ -179,9 +203,9 @@ struct TandemCredentialForm: View {
             .accessibilityHidden(true)
           Group {
             if isShowingPassword {
-              TextField("Password", text: $password, prompt: Text("Required"))
+              TextField("Password", text: Bindable(draft).password, prompt: Text("Required"))
             } else {
-              SecureField("Password", text: $password, prompt: Text("Required"))
+              SecureField("Password", text: Bindable(draft).password, prompt: Text("Required"))
             }
           }
           .textContentType(.password)
@@ -283,36 +307,12 @@ struct TandemCredentialForm: View {
   }
 
   private func discardDraft() {
-    validation.cancel()
     focusedField = nil
-    password = ""
-    isShowingPassword = false
-    load()
-    isEditing = false
-    alert = nil
-    isConfirmingRemoval = false
-    setupError = nil
+    draft.discard(credentialStore: services.credentialStore, diagnostics: services.diagnosticsLogStore)
   }
 
   private func load() {
-    username = ""
-    baselineUsername = ""
-    baselineRegion = .us
-    do {
-      guard let credentials = try services.credentialStore.load() else {
-        return
-      }
-
-      // The password is intentionally not loaded into view state: doing so
-      // put the plaintext password one tap ("Show password") away from
-      // anyone with momentary access to an unlocked device. The entered
-      // password validates the current Tandem login, not the saved password.
-      username = credentials.username
-      baselineUsername = credentials.username
-      baselineRegion = TandemRegion(rawValue: credentials.region) ?? .us
-    } catch {
-      services.diagnosticsLogStore.record(source: .credential, severity: .error, title: "Credentials unavailable", message: error.localizedDescription)
-    }
+    draft.load(credentialStore: services.credentialStore, diagnostics: services.diagnosticsLogStore)
   }
 
   private func reconnectSavedAccount() async {
@@ -423,12 +423,12 @@ private struct SavedTandemAccountSummary: View {
   }
 }
 
-private struct SetupError: Equatable {
+struct SetupError: Equatable {
   let title: String
   let message: String
 }
 
-private struct CredentialAlert: Identifiable {
+struct CredentialAlert: Identifiable {
   let id = UUID()
   let title: String
   let message: String
