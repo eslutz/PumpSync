@@ -127,107 +127,113 @@ struct TandemCredentialForm: View {
         }
         .listSectionSpacing(.compact)
       }
-    } else {
-      Form {
-        if isSetupForm {
+    } else if isSetupForm {
+      SetupStepLayout(headerTopPadding: 0) {
+        VStack(alignment: .leading, spacing: 24) {
+          SetupStepIndicator(current: 1)
+          SetupHeader(systemImage: "person", title: String(localized: "Connect your Tandem account"),
+                      subtitle: String(localized: "Sign in with the account you use for Tandem Source."))
+        }
+      } content: {
+        if let setupError {
           Section {
-            VStack(alignment: .leading, spacing: 24) {
-              SetupStepIndicator(current: 1)
-              SetupHeader(systemImage: "person", title: String(localized: "Connect your Tandem account"),
-                          subtitle: String(localized: "Sign in with the account you use for Tandem Source."))
-            }
-            .setupBareRow()
-          }
-          if let setupError {
-            Section {
-              SetupNotice(tone: .failure, title: setupError.title, message: setupError.message)
-            }
+            SetupNotice(tone: .failure, title: setupError.title, message: setupError.message)
           }
         }
-        Section {
-          VStack(alignment: .leading, spacing: 2) {
-            Text(isSetupForm ? "Tandem Source email" : "Username")
-              .font(.footnote)
-              .foregroundStyle(fieldCaptionColor)
-              .accessibilityHidden(true)
-            TextField("Username", text: $username, prompt: Text("Tandem Source username"))
-              .textContentType(.username)
-              .textInputAutocapitalization(.never)
-              .autocorrectionDisabled()
-              .accessibilityLabel("Tandem username")
-              .accessibilityHint("Enter the username for your pump account")
-              .focused($focusedField, equals: .username)
-              .submitLabel(.next)
-              .onSubmit { focusedField = .password }
-          }
-          .padding(.vertical, 2)
-
-          HStack {
-            VStack(alignment: .leading, spacing: 2) {
-              Text("Password")
-                .font(.footnote)
-                .foregroundStyle(fieldCaptionColor)
-                .accessibilityHidden(true)
-              Group {
-                if isShowingPassword {
-                  TextField("Password", text: $password, prompt: Text("Required"))
-                } else {
-                  SecureField("Password", text: $password, prompt: Text("Required"))
-                }
-              }
-              .textContentType(.password)
-              .textInputAutocapitalization(.never)
-              .autocorrectionDisabled()
-              .accessibilityLabel("Tandem password")
-              .accessibilityHint("Enter the password for your pump account")
-              .focused($focusedField, equals: .password)
-              .submitLabel(.done)
-              .onSubmit { focusedField = nil }
-            }
-            .padding(.vertical, 2)
-
-            Button(isShowingPassword ? "Hide password" : "Show password",
-              systemImage: isShowingPassword ? "eye.slash" : "eye") {
-              isShowingPassword.toggle()
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .frame(minWidth: 44, minHeight: 44)
-            .disabled(password.isEmpty)
-          }
-        } header: {
-          if !isSetupForm {
-            Text("Tandem Source")
-              .foregroundStyle(Color.secondaryText)
-          }
-        } footer: {
-          Group {
-            if isSetupForm, setupError != nil {
-              Text("\(Text("Forgot your password?").foregroundStyle(Color.secondaryText)) \(Text(resetPasswordLink))")
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-            } else if isSetupForm {
-              Text("PumpSync checks this sign-in with Tandem, finds your region, then saves it in this iPhone’s Keychain. It is never sent anywhere else.")
-                .foregroundStyle(Color.secondaryText)
-            } else {
-              Text("PumpSync checks this sign-in with Tandem, finds your Tandem Source region, then saves the sign-in in this iPhone’s Keychain. It is never sent anywhere else.")
-                .foregroundStyle(Color.secondaryText)
-            }
-          }
-          .fixedSize(horizontal: false, vertical: true)
-        }
-        .disabled(isValidating)
+        credentialSection
+      } actions: {
+        connectButton
       }
-      .setupActions {
-        SetupPrimaryButton(title: primaryActionTitle, isWorking: isValidating) {
-          focusedField = nil
-          validation.start { await validateAndSave(currentCredentials, detectingRegion: true) }
-        }
-        .disabled(!canUsePrimaryAction)
-        .accessibilityHint(primaryActionHint)
-        .accessibilityIdentifier("ConnectTandemButton")
-      }
+    } else {
+      Form { credentialSection }
+        .setupActions { connectButton }
     }
+  }
+
+  private var credentialSection: some View {
+    Section {
+      VStack(alignment: .leading, spacing: 2) {
+        Text(isSetupForm ? "Tandem Source email" : "Username")
+          .font(.footnote)
+          .foregroundStyle(fieldCaptionColor)
+          .accessibilityHidden(true)
+        TextField("Username", text: $username, prompt: Text("Tandem Source username"))
+          .textContentType(.username)
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+          .accessibilityLabel("Tandem username")
+          .accessibilityHint("Enter the username for your pump account")
+          .focused($focusedField, equals: .username)
+          .submitLabel(.next)
+          .onSubmit { focusedField = .password }
+      }
+      .padding(.vertical, 2)
+
+      HStack {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Password")
+            .font(.footnote)
+            .foregroundStyle(fieldCaptionColor)
+            .accessibilityHidden(true)
+          Group {
+            if isShowingPassword {
+              TextField("Password", text: $password, prompt: Text("Required"))
+            } else {
+              SecureField("Password", text: $password, prompt: Text("Required"))
+            }
+          }
+          .textContentType(.password)
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+          .accessibilityLabel("Tandem password")
+          .accessibilityHint("Enter the password for your pump account")
+          .focused($focusedField, equals: .password)
+          .submitLabel(.done)
+          .onSubmit { focusedField = nil }
+        }
+        .padding(.vertical, 2)
+
+        Button(isShowingPassword ? "Hide password" : "Show password",
+          systemImage: isShowingPassword ? "eye.slash" : "eye") {
+          isShowingPassword.toggle()
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .frame(minWidth: 44, minHeight: 44)
+        .disabled(password.isEmpty)
+      }
+    } header: {
+      if !isSetupForm {
+        Text("Tandem Source")
+          .foregroundStyle(Color.secondaryText)
+      }
+    } footer: {
+      Group {
+        if isSetupForm, setupError != nil {
+          Text("\(Text("Forgot your password?").foregroundStyle(Color.secondaryText)) \(Text(resetPasswordLink))")
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+        } else if isSetupForm {
+          Text("PumpSync checks this sign-in with Tandem, finds your region, then saves it in this iPhone’s Keychain. It is never sent anywhere else.")
+            .foregroundStyle(Color.secondaryText)
+        } else {
+          Text("PumpSync checks this sign-in with Tandem, finds your Tandem Source region, then saves the sign-in in this iPhone’s Keychain. It is never sent anywhere else.")
+            .foregroundStyle(Color.secondaryText)
+        }
+      }
+      .fixedSize(horizontal: false, vertical: true)
+    }
+    .disabled(isValidating)
+  }
+
+  private var connectButton: some View {
+    SetupPrimaryButton(title: primaryActionTitle, isWorking: isValidating) {
+      focusedField = nil
+      validation.start { await validateAndSave(currentCredentials, detectingRegion: true) }
+    }
+    .disabled(!canUsePrimaryAction)
+    .accessibilityHint(primaryActionHint)
+    .accessibilityIdentifier("ConnectTandemButton")
   }
 
   private var currentCredentials: TandemCredentials {

@@ -196,14 +196,18 @@ extension View {
   ///
   /// The bar is filled with the form's background, with a short fade above it, so scrolled text never shows
   /// behind the buttons. A hairline marks its top edge only while content is under it.
-  /// - Parameter maximumWidth: The buttons' width cap. Nil follows the current column.
-  func setupActions(maximumWidth: CGFloat? = nil, @ViewBuilder _ actions: () -> some View) -> some View {
-    modifier(SetupActionBar(maximumWidth: maximumWidth, actions: actions()))
+  /// - Parameters:
+  ///   - maximumWidth: The buttons' width cap. Nil follows the current column.
+  ///   - gutter: The margin on each side of the buttons; zero inside a pane, which has its own edges.
+  func setupActions(maximumWidth: CGFloat? = nil, gutter: CGFloat = LayoutMetrics.gutter,
+                    @ViewBuilder _ actions: () -> some View) -> some View {
+    modifier(SetupActionBar(maximumWidth: maximumWidth, gutter: gutter, actions: actions()))
   }
 }
 
 private struct SetupActionBar<Actions: View>: ViewModifier {
   let maximumWidth: CGFloat?
+  let gutter: CGFloat
   let actions: Actions
   @Environment(\.adaptiveLayout) private var layout
   @State private var isContentUnderBar = false
@@ -224,7 +228,7 @@ private struct SetupActionBar<Actions: View>: ViewModifier {
       .safeAreaInset(edge: .bottom, spacing: 0) {
         VStack(spacing: 12) { actions }
           .frame(maxWidth: width)
-          .padding(.horizontal, LayoutMetrics.gutter)
+          .padding(.horizontal, gutter)
           .padding(.top, 8)
           .padding(.bottom, 16)
           .frame(maxWidth: .infinity)

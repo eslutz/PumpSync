@@ -931,13 +931,16 @@ final class PumpSyncUITests: XCTestCase {
     let progress = app.descendants(matching: .any)["SetupProgress"].firstMatch
     XCTAssertTrue(progress.waitForExistence(timeout: 5))
     XCTAssertEqual(progress.label, "Step 1 of 4, Connect Tandem")
+    let save = app.buttons["ConnectTandemButton"]
+    // The pinned bar is opaque, so a field scrolled under it must be revealed before it can be tapped.
     let username = app.textFields["Tandem username"]
+    revealFormControl(username, in: app, above: save)
     username.tap()
     username.typeText("fixture@example.invalid\n")
     let password = app.secureTextFields["Tandem password"]
+    revealFormControl(password, in: app, above: save)
     password.tap()
     password.typeText("fixture-rejected\n")
-    let save = app.buttons["ConnectTandemButton"]
     XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 5))
     XCTAssertEqual(save.label, "Connect")
     attachScreenshot(named: "setup-connect", from: app)
@@ -950,6 +953,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(app.links["Reset it in Tandem Source"].exists)
     attachScreenshot(named: "setup-connect-rejected", from: app)
     // A secure field clears when editing begins again.
+    revealFormControl(password, in: app, above: save)
     password.tap()
     password.typeText("fixture-only\n")
     XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 5))
@@ -1564,6 +1568,60 @@ final class PumpSyncUITests: XCTestCase {
       XCTAssertLessThanOrEqual(footer.frame.maxY, action.frame.minY - 8, "The footer must end above the action bar")
     }
     attachScreenshot(named: "setup-action-bar-scrolled-to-end", from: app)
+  }
+
+  /// iPad landscape puts the setup header beside its form and the Sync status beside History; portrait keeps one
+  /// centred column.
+  func testIPadArrangesSetupAndSyncByWindowShape() throws {
+    continueAfterFailure = true
+    guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Two panes need an iPad-sized window") }
+    let landscape = launchScreenshotFixture(orientation: .landscapeLeft,
+                                            launchArguments: ["--pumpsync-screenshot-initial-sync"])
+    let action = landscape.buttons["SyncNowButton"]
+    XCTAssertTrue(action.waitForExistence(timeout: 5))
+    attachScreenshot(named: "ipad-landscape-setup-two-pane", from: landscape)
+    let title = landscape.staticTexts["SetupTitle"]
+    XCTAssertTrue(title.exists)
+    XCTAssertLessThan(title.frame.maxX, action.frame.minX, "The header sits in the left pane, the action in the right")
+    XCTAssertTrue(landscape.buttons["HistoryRange-pastTwoWeeks"].isHittable)
+    landscape.terminate()
+
+    let home = launchScreenshotFixture(orientation: .landscapeLeft, launchArguments: ["--pumpsync-screenshot-sync-success"])
+    let row = home.buttons["RecentSyncRow0"]
+    XCTAssertTrue(row.waitForExistence(timeout: 5))
+    waitForWindowShape(landscape: true, in: home)
+    attachScreenshot(named: "ipad-landscape-sync-two-pane", from: home)
+    let status = home.staticTexts["SyncCompletionDetail"].exists
+      ? home.staticTexts["SyncCompletionDetail"] : home.otherElements["SyncInlineStatus"]
+    if status.exists {
+      XCTAssertLessThan(status.frame.maxX, row.frame.minX, "The status card sits left of History")
+    }
+    home.terminate()
+
+    let portrait = launchScreenshotFixture(orientation: .portrait, launchArguments: ["--pumpsync-screenshot-initial-sync"])
+    let portraitAction = portrait.buttons["SyncNowButton"]
+    XCTAssertTrue(portraitAction.waitForExistence(timeout: 5))
+    waitForWindowShape(landscape: false, in: portrait)
+    attachScreenshot(named: "ipad-portrait-setup-column", from: portrait)
+    let window = portrait.windows.firstMatch.frame
+    XCTAssertLessThanOrEqual(portraitAction.frame.width, 560 * 1.5, "Portrait keeps one capped column")
+    XCTAssertEqual(portraitAction.frame.midX, window.midX, accuracy: 2, "The column is centred")
+  }
+
+  /// Rotation set before launch can settle after the first frame; wait until the window has the wanted shape.
+  private func waitForWindowShape(landscape: Bool, in app: XCUIApplication) {
+    let orientation: UIDeviceOrientation = landscape ? .landscapeLeft : .portrait
+    let window = app.windows.firstMatch
+    for attempt in 0..<20 {
+      let frame = window.frame
+      if (frame.width > frame.height) == landscape && frame.width > 0 { return }
+      if attempt % 5 == 0 {
+        XCUIDevice.shared.orientation = .portrait == orientation ? .landscapeLeft : .portrait
+        XCUIDevice.shared.orientation = orientation
+      }
+      Thread.sleep(forTimeInterval: 0.5)
+    }
+    XCTFail("The window did not settle in \(landscape ? "landscape" : "portrait"): \(window.frame)")
   }
 
   func testRemediationPickerScreens() {
