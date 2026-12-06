@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum SyncDestination: Hashable { case account, connect, health, details(RecentSync.ID) }
+enum SyncDestination: Hashable { case account, connect, health, insulinConversion, details(RecentSync.ID) }
 
 struct SyncView: View {
   @Environment(AppServices.self) private var services
@@ -36,6 +36,7 @@ struct SyncView: View {
       case .account: TandemCredentialForm()
       case .connect: TandemCredentialForm(isSetup: true)
       case .health: HealthAccessView()
+      case .insulinConversion: InsulinConversionExplanation()
       case .details(let id): SyncDetailsView(id: id)
       }
     }
@@ -184,13 +185,24 @@ struct SyncView: View {
 
   // MARK: Setup
 
-  enum SetupStep: Int { case tandem = 1, health, history }
+  enum SetupStep: Int { case tandem = 1, health, concentration, history }
 
   private func setupStep(lastSuccess: Date?, state: SyncOperationState) -> SetupStep? {
-    guard lastSuccess == nil else { return nil }
     if case .running = state { return nil }
-    if !services.credentialStore.hasValidatedCredentials { return .tandem }
-    if !services.healthKitService.hasAnyWritePermission { return .health }
+    return Self.setupStep(hasSynced: lastSuccess != nil,
+                          hasValidatedCredentials: services.credentialStore.hasValidatedCredentials,
+                          hasAnyHealthWritePermission: services.healthKitService.hasAnyWritePermission,
+                          isConcentrationConfirmed: services.insulinConcentrationStore.isConfirmed)
+  }
+
+  /// The setup step still to do before the first import, or nil once setup is done.
+  static func setupStep(hasSynced: Bool, hasValidatedCredentials: Bool, hasAnyHealthWritePermission: Bool,
+                        isConcentrationConfirmed: Bool) -> SetupStep? {
+    guard !hasSynced else { return nil }
+    if !hasValidatedCredentials { return .tandem }
+    if !hasAnyHealthWritePermission { return .health }
+    // The concentration multiplies every insulin amount, so it is set before anything is imported.
+    if !isConcentrationConfirmed { return .concentration }
     return .history
   }
 
@@ -206,6 +218,8 @@ struct SyncView: View {
         }
       case .health:
         SetupHealthScreen(maximumWidth: maximumContentWidth)
+      case .concentration:
+        SetupConcentrationScreen(maximumWidth: maximumContentWidth) { navigate(.insulinConversion) }
       case .history:
         SetupHistoryScreen(state: state, now: now, isStartDisabled: isSyncDisabled(state: state, now: now),
                            maximumWidth: maximumContentWidth)
@@ -314,7 +328,7 @@ private struct SetupWelcomeScreen: View {
       }
       Section {
         VStack(alignment: .leading, spacing: 12) {
-          bareHeader("Setup takes three steps")
+          bareHeader("Setup takes four steps")
           SetupStepIndicator(current: nil)
         }
         .setupBareRow()
@@ -513,6 +527,76 @@ private struct SetupHealthScreen: View {
   }
 }
 
+private struct SetupConcentrationScreen: View {
+  @Environment(AppServices.self) private var services
+  @State private var selection: InsulinConcentration?
+  @State private var pendingConcentration: InsulinConcentration?
+  let maximumWidth: CGFloat
+  let showConversion: () -> Void
+
+  private var current: InsulinConcentration { selection ?? services.insulinConcentrationStore.concentration }
+
+  var body: some View {
+    Form {
+      Section {
+        VStack(alignment: .leading, spacing: 24) {
+          SetupStepIndicator(current: 3)
+          SetupHeader(systemImage: "drop", title: String(localized: "Insulin concentration"),
+                      subtitle: String(localized: "Choose the insulin in your pump, so the amounts saved in Apple Health are right."))
+        }
+        .padding(.top, 16)
+        .setupBareRow()
+      }
+      Section {
+        ForEach(InsulinConcentration.allCases) { choice in
+          InsulinConcentrationRow(concentration: choice, isSelected: choice == current) { choose(choice) }
+        }
+      } header: {
+        SectionHeader("Concentration in your pump")
+      } footer: {
+        Text("Not sure? Check your insulin box or prescription. You can change this later in Settings.")
+          .foregroundStyle(Color.secondaryText)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      Section {
+        Button(action: showConversion) {
+          Label {
+            Text("How insulin conversion works")
+              .fixedSize(horizontal: false, vertical: true)
+          } icon: {
+            Image(systemName: "info.circle")
+          }
+          .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        }
+        .setupBareRow()
+        .accessibilityIdentifier("InsulinConversionLink")
+      }
+      .listSectionSpacing(.compact)
+    }
+    .confirmationDialog(
+      pendingConcentration.map { InsulinConcentrationPresentation.setupConfirmationTitle(for: $0) } ?? "",
+      isPresented: Binding(get: { pendingConcentration != nil }, set: { if !$0 { pendingConcentration = nil } }),
+      titleVisibility: .visible,
+      presenting: pendingConcentration
+    ) { choice in
+      Button("Use \(choice.title)") { selection = choice }
+      Button("Cancel", role: .cancel) {}
+    } message: { choice in
+      Text(InsulinConcentrationPresentation.confirmationMessage(for: choice))
+    }
+    .setupActions(maximumWidth: maximumWidth) {
+      SetupPrimaryButton(title: String(localized: "Continue")) { services.insulinConcentrationStore.confirm(current) }
+        .accessibilityIdentifier("ConfirmConcentrationButton")
+    }
+  }
+
+  /// As in Settings, a non-standard value multiplies every dose, so it needs a second look.
+  private func choose(_ choice: InsulinConcentration) {
+    guard choice != current else { return }
+    if choice == .u100 { selection = choice } else { pendingConcentration = choice }
+  }
+}
+
 private struct SetupHistoryScreen: View {
   @Environment(AppServices.self) private var services
   let state: SyncOperationState
@@ -524,7 +608,7 @@ private struct SetupHistoryScreen: View {
     Form {
       Section {
         VStack(alignment: .leading, spacing: 24) {
-          SetupStepIndicator(current: 3)
+          SetupStepIndicator(current: 4)
           SetupHeader(systemImage: "clock", title: String(localized: "Choose how far back to import"),
                       subtitle: String(localized: "Your first import can include up to 14 days of pump history."))
         }

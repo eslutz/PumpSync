@@ -107,6 +107,10 @@ final class AppServices {
     let services = AppServices(dataSource: ScreenshotDataSource(state: AppLaunchEnvironment.screenshotPreviewState),
                                keychain: keychain, credentialStore: store, defaults: defaults,
                                fixturePersistence: ScreenshotHealthPersistence())
+    // Fixtures that walk through setup ask for the concentration; the rest start with it chosen.
+    let asksConcentration = ["--pumpsync-screenshot-new-account", "--pumpsync-screenshot-health-setup",
+                             "--pumpsync-screenshot-concentration-setup"].contains { arguments.contains($0) }
+    if !asksConcentration { services.insulinConcentrationStore.confirm(.u100) }
     let limitedHealth = arguments.contains("--pumpsync-screenshot-sync-notice")
     if arguments.contains("--pumpsync-screenshot-health-off") {
       services.healthKitService.applyScreenshotAuthorization(deniedTypes: Set(HealthWriteSampleKind.allCases))

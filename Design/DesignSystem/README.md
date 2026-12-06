@@ -70,7 +70,7 @@ The app icon (asset group **Icon**) has two white sync arrows around a white pum
 - Text meets 4.5:1 in both appearances. `secondary-text` is held to 7:1 on grouped grounds.
 - The asset catalog defines Increased Contrast variants for `destructive-action`.
 - A glyph on a `status-positive` fill uses `on-positive`, which is black in dark mode. White would be only 2.0:1 there. This keeps the done-step checkmark at 10.4:1.
-- Custom views combine children into one accessibility element with a spoken label, for example "Step 2 of 3, Allow Apple Health" or "Sync progress, Step 2 of 3".
+- Custom views combine children into one accessibility element with a spoken label, for example "Step 2 of 4, Allow Apple Health" or "Sync progress, Step 2 of 3".
 
 ## Not synced
 
