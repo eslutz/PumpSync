@@ -960,7 +960,8 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertEqual(progress.label, "Step 3 of 4, Confirm insulin")
     attachScreenshot(named: "direct-tandem-account-connected", from: app)
     let continueButton = app.buttons["ConfirmConcentrationButton"]
-    revealFormControl(continueButton, in: app)
+    // AutoFill may offer to save the new sign-in over the next step.
+    revealFormControl(continueButton, in: app, dismissingPasswordPrompt: true)
     continueButton.tap()
     XCTAssertTrue(app.buttons["Start first import"].waitForExistence(timeout: 5))
     XCTAssertEqual(progress.label, "Step 4 of 4, Choose history")
@@ -974,7 +975,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertEqual(progress.label, "Step 3 of 4, Confirm insulin")
     let standard = app.buttons["Concentration-U-100"]
     let concentrated = app.buttons["Concentration-U-500"]
-    XCTAssertTrue(standard.isSelected, "U-100 is the standard choice")
+    XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5), "U-100 is the standard choice")
     XCTAssertTrue(app.buttons["InsulinConversionLink"].exists)
     attachScreenshot(named: "setup-concentration", from: app)
     let continueButton = app.buttons["ConfirmConcentrationButton"]
