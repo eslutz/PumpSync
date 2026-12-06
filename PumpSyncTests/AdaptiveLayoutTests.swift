@@ -1,0 +1,66 @@
+import XCTest
+@testable import PumpSync
+
+final class AdaptiveLayoutTests: XCTestCase {
+  func testDrawnSizesChooseTheirLayouts() {
+    let cases: [(String, CGFloat, CGFloat, AdaptiveLayout.Arrangement, Bool)] = [
+      ("iPhone", 390, 844, .compact, false),
+      ("Duo closed after the rail", 364, 678, .compact, false),
+      ("iPad Slide Over", 320, 1000, .compact, false),
+      ("iPad narrow Split View", 375, 1000, .compact, false),
+      ("iPad half Split View in landscape", 590, 820, .compact, false),
+      ("Duo open portrait", 669, 951, .column, false),
+      ("iPad 11-inch portrait", 820, 1180, .column, true),
+      ("iPad 13-inch portrait", 1032, 1376, .column, true),
+      ("Duo open landscape after the rail", 880, 669, .twoPane, true),
+      ("iPad 11-inch landscape", 1180, 820, .twoPane, true),
+      ("iPad 13-inch landscape", 1376, 1032, .twoPane, true)
+    ]
+    for (name, width, height, arrangement, split) in cases {
+      let layout = AdaptiveLayout.make(width: width, height: height)
+      XCTAssertEqual(layout.arrangement, arrangement, name)
+      XCTAssertEqual(layout.showsSettingsSplit, split, name)
+    }
+  }
+
+  func testBreakpointsAreInclusiveAtTheirMinimum() {
+    XCTAssertEqual(AdaptiveLayout.make(width: 599, height: 900).arrangement, .compact)
+    XCTAssertEqual(AdaptiveLayout.make(width: 600, height: 900).arrangement, .column)
+    XCTAssertFalse(AdaptiveLayout.make(width: 759, height: 900).showsSettingsSplit)
+    XCTAssertTrue(AdaptiveLayout.make(width: 760, height: 900).showsSettingsSplit)
+    XCTAssertEqual(AdaptiveLayout.make(width: 859, height: 600).arrangement, .column)
+    XCTAssertEqual(AdaptiveLayout.make(width: 860, height: 600).arrangement, .twoPane)
+  }
+
+  func testTwoPanesNeedALandscapeShape() {
+    XCTAssertEqual(AdaptiveLayout.make(width: 900, height: 900).arrangement, .twoPane)
+    XCTAssertEqual(AdaptiveLayout.make(width: 900, height: 901).arrangement, .column)
+  }
+
+  func testAccessibilityTextFallsBackFromTwoPanesToOneColumn() {
+    let layout = AdaptiveLayout.make(width: 1180, height: 820, isAccessibilitySize: true)
+    XCTAssertEqual(layout.arrangement, .column)
+    XCTAssertTrue(layout.showsSettingsSplit)
+  }
+
+  func testPaneGeometryMatchesTheDrawnBoards() {
+    let duo = AdaptiveLayout.make(width: 880, height: 669)
+    XCTAssertEqual(duo.paneGap, 32)
+    XCTAssertEqual(duo.paneWidth, 392)
+    let iPad = AdaptiveLayout.make(width: 1180, height: 820)
+    XCTAssertEqual(iPad.paneGap, 48)
+    XCTAssertEqual(iPad.paneWidth, 440)
+  }
+
+  func testColumnIsCentredAndCapped() {
+    let portrait = AdaptiveLayout.make(width: 820, height: 1180)
+    XCTAssertEqual(portrait.columnWidth, 560)
+    XCTAssertEqual(portrait.columnMargin, 130)
+    XCTAssertNil(AdaptiveLayout.make(width: 390, height: 844).columnMargin)
+  }
+
+  func testScaledColumnCapNeverExceedsTheWidthLessGutters() {
+    let layout = AdaptiveLayout.make(width: 669, height: 951, columnMax: 900)
+    XCTAssertEqual(layout.columnWidth, 669 - 32)
+  }
+}
