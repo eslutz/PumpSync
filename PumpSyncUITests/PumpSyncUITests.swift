@@ -1608,6 +1608,34 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertEqual(portraitAction.frame.midX, window.midX, accuracy: 2, "The column is centred")
   }
 
+  /// On iPad, Settings shows the selected page beside the list, and the page stays open through rotation.
+  func testIPadSettingsKeepsTheSelectedPageThroughRotation() throws {
+    guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("The Settings split view needs an iPad") }
+    defer { XCUIDevice.shared.orientation = .portrait }
+    let app = launchScreenshotFixture(orientation: .landscapeLeft)
+    XCTAssertTrue(app.buttons["RecentSyncRow0"].waitForExistence(timeout: 5))
+    waitForWindowShape(landscape: true, in: app)
+    navigate(to: "Settings", in: app)
+    let support = app.buttons["DeveloperLink"]
+    XCTAssertTrue(support.waitForExistence(timeout: 5))
+    // The first page is chosen for the empty detail column.
+    XCTAssertTrue(app.staticTexts["Username"].waitForExistence(timeout: 5), "Tandem account opens by default")
+    support.tap()
+    let diagnostics = app.buttons["Inspect source data"]
+    XCTAssertTrue(diagnostics.waitForExistence(timeout: 5))
+    XCTAssertTrue(support.isHittable, "The list stays beside the selected page")
+    attachScreenshot(named: "ipad-settings-split-support", from: app)
+
+    XCUIDevice.shared.orientation = .portrait
+    waitForWindowShape(landscape: false, in: app)
+    XCTAssertTrue(diagnostics.waitForExistence(timeout: 5), "Support is still open after rotating")
+    attachScreenshot(named: "ipad-settings-portrait-support", from: app)
+
+    XCUIDevice.shared.orientation = .landscapeLeft
+    waitForWindowShape(landscape: true, in: app)
+    XCTAssertTrue(diagnostics.waitForExistence(timeout: 5), "Support is still open after rotating back")
+  }
+
   /// Rotation set before launch can settle after the first frame; wait until the window has the wanted shape.
   private func waitForWindowShape(landscape: Bool, in app: XCUIApplication) {
     let orientation: UIDeviceOrientation = landscape ? .landscapeLeft : .portrait
@@ -1752,8 +1780,10 @@ final class PumpSyncUITests: XCTestCase {
   private func tapBack(in app: XCUIApplication) {
     // The Duo can place Back in a side toolbar. Some runtimes expose it as Other.
     let back = app.descendants(matching: .any).matching(identifier: "BackButton").firstMatch
-    if back.exists { back.tap() }
-    else { app.navigationBars.buttons.firstMatch.tap() }
+    if back.exists { back.tap(); return }
+    // In the Settings split view the list stays beside the page, so there is nothing to go back to.
+    if app.buttons["TandemAccountLink"].exists && app.buttons["TandemAccountLink"].isHittable { return }
+    app.navigationBars.buttons.firstMatch.tap()
   }
 
   private func replaceText(in field: XCUIElement, with text: String, app: XCUIApplication) {

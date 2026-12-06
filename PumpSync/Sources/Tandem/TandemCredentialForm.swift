@@ -53,12 +53,6 @@ struct TandemCredentialForm: View {
         validation.cancel()
       }
     }
-    .confirmationDialog("Remove your Tandem account?", isPresented: $isConfirmingRemoval, titleVisibility: .visible) {
-      Button("Remove account", role: .destructive, action: delete)
-      Button("Cancel", role: .cancel) {}
-    } message: {
-      Text("PumpSync stops syncing and deletes the saved sign-in from this iPhone. Records already in Apple Health stay there.")
-    }
     .alert(
       alert?.title ?? "",
       isPresented: Binding(
@@ -97,7 +91,7 @@ struct TandemCredentialForm: View {
             }
             .disabled(accountActionsDisabled)
           } footer: {
-            Text("Use the sign-in saved on this iPhone to connect directly to Tandem.")
+            Text(DeviceCopy.reconnectSavedSignIn(DeviceCopy.current))
               .foregroundStyle(Color.secondaryText)
           }
         }
@@ -115,10 +109,18 @@ struct TandemCredentialForm: View {
             .foregroundStyle(Color.statusNegative)
             .disabled(accountActionsDisabled)
             .accessibilityIdentifier("RemoveTandemAccount")
+            // Anchored to the button: an action sheet in compact width, a popover pointing here in regular width.
+            .confirmationDialog("Remove your Tandem account?", isPresented: $isConfirmingRemoval,
+                                titleVisibility: .visible) {
+              Button("Remove account", role: .destructive, action: delete)
+              Button("Cancel", role: .cancel) {}
+            } message: {
+              Text(DeviceCopy.removalConfirmation(DeviceCopy.current))
+            }
         }
         Section {
           // A plain row styled like a footer: a native section footer here did not grow with Dynamic Type.
-          Text("Removes the sign-in from this iPhone and stops syncing. Records already in Apple Health stay there.")
+          Text(DeviceCopy.removalExplanation(DeviceCopy.current))
             .font(.footnote)
             .foregroundStyle(Color.secondaryText)
             .fixedSize(horizontal: false, vertical: true)
@@ -214,10 +216,10 @@ struct TandemCredentialForm: View {
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
         } else if isSetupForm {
-          Text("PumpSync checks this sign-in with Tandem, finds your region, then saves it in this iPhone’s Keychain. It is never sent anywhere else.")
+          Text(DeviceCopy.setupKeychainNote(DeviceCopy.current))
             .foregroundStyle(Color.secondaryText)
         } else {
-          Text("PumpSync checks this sign-in with Tandem, finds your Tandem Source region, then saves the sign-in in this iPhone’s Keychain. It is never sent anywhere else.")
+          Text(DeviceCopy.accountKeychainNote(DeviceCopy.current))
             .foregroundStyle(Color.secondaryText)
         }
       }

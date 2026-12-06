@@ -361,7 +361,7 @@ private struct SetupWelcomeScreen: View {
   }
 
   private var privacyNote: some View {
-    Label("Your Tandem sign-in stays on this iPhone and is sent only to Tandem.", systemImage: "lock")
+    Label(DeviceCopy.signInStaysOnDevice(DeviceCopy.current), systemImage: "lock")
       .font(.footnote)
       .foregroundStyle(Color.secondaryText)
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -474,7 +474,7 @@ private struct SetupHealthScreen: View {
           LabeledContent("Writes") { Text("Insulin Delivery, Carbohydrates").foregroundStyle(.primary) }
           LabeledContent("Reads") { Text("Nothing").foregroundStyle(.primary) }
         } footer: {
-          Text("iPhone will ask you to confirm. You can change this later in the Health app.")
+          Text(DeviceCopy.healthConfirmation(DeviceCopy.current))
             .foregroundStyle(Color.secondaryText)
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -550,6 +550,18 @@ private struct SetupConcentrationScreen: View {
       Section {
         ForEach(InsulinConcentration.allCases) { choice in
           InsulinConcentrationRow(concentration: choice, isSelected: choice == current) { choose(choice) }
+            // Anchored to the row, so in regular width the popover points at the choice being confirmed.
+            .confirmationDialog(
+              InsulinConcentrationPresentation.setupConfirmationTitle(for: choice),
+              isPresented: Binding(get: { pendingConcentration == choice },
+                                   set: { if !$0 { pendingConcentration = nil } }),
+              titleVisibility: .visible
+            ) {
+              Button("Use \(choice.title)") { selection = choice }
+              Button("Cancel", role: .cancel) {}
+            } message: {
+              Text(InsulinConcentrationPresentation.confirmationMessage(for: choice))
+            }
         }
       } header: {
         SectionHeader("Concentration in your pump")
@@ -575,17 +587,6 @@ private struct SetupConcentrationScreen: View {
     } actions: {
       SetupPrimaryButton(title: String(localized: "Continue")) { services.insulinConcentrationStore.confirm(current) }
         .accessibilityIdentifier("ConfirmConcentrationButton")
-    }
-    .confirmationDialog(
-      pendingConcentration.map { InsulinConcentrationPresentation.setupConfirmationTitle(for: $0) } ?? "",
-      isPresented: Binding(get: { pendingConcentration != nil }, set: { if !$0 { pendingConcentration = nil } }),
-      titleVisibility: .visible,
-      presenting: pendingConcentration
-    ) { choice in
-      Button("Use \(choice.title)") { selection = choice }
-      Button("Cancel", role: .cancel) {}
-    } message: { choice in
-      Text(InsulinConcentrationPresentation.confirmationMessage(for: choice))
     }
   }
 

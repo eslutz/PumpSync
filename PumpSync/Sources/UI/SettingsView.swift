@@ -1,20 +1,83 @@
 import SwiftUI
 
+/// Settings: a pushed stack in narrow windows, a list beside the selected page from 760 pt wide.
+///
+/// The selected page is held by `AppView`, so switching containers on rotation or resize reopens the same page.
 struct SettingsView: View {
-  @Environment(AppServices.self) private var services
-  @AppStorage(SyncHistoryRange.preferenceKey) private var syncHistoryRange = SyncHistoryRange.defaultRange
+  @Environment(\.adaptiveLayout) private var layout
+  @Binding var selection: SettingsPage?
 
   var body: some View {
-    Form {
+    if layout.showsSettingsSplit {
+      SettingsSplitView(selection: $selection)
+    } else {
+      NavigationStack(path: Binding(
+        get: { selection.map { [$0] } ?? [] },
+        set: { selection = $0.last }
+      )) {
+        SettingsList()
+          .navigationDestination(for: SettingsPage.self) { $0.destination }
+      }
+    }
+  }
+}
+
+private struct SettingsSplitView: View {
+  @Binding var selection: SettingsPage?
+  @State private var detailWidth: CGFloat = 0
+
+  /// Centres the page in the detail column, at most 520 pt wide; nil keeps the system margin when it is narrower.
+  private var detailMargin: CGFloat? {
+    let margin = (detailWidth - LayoutMetrics.detailMax) / 2
+    return margin > LayoutMetrics.gutter ? margin : nil
+  }
+
+  var body: some View {
+    NavigationSplitView {
+      List(selection: $selection) {
+        SettingsList.Rows()
+      }
+      .listStyle(.insetGrouped)
+      .font(.body)
+      .navigationTitle("Settings")
+      .toolbarTitleDisplayMode(.inline)
+      .navigationSplitViewColumnWidth(min: LayoutMetrics.splitListMin, ideal: LayoutMetrics.splitListIdeal,
+                                      max: LayoutMetrics.splitListMax)
+    } detail: {
+      NavigationStack {
+        (selection ?? SettingsPage.splitDefault).destination
+          .id(selection ?? SettingsPage.splitDefault)
+          .toolbarTitleDisplayMode(.inline)
+      }
+      .contentMargins(.horizontal, detailMargin, for: .scrollContent)
+      .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
+    }
+    .navigationSplitViewStyle(.balanced)
+    .onAppear { if selection == nil { selection = SettingsPage.splitDefault } }
+  }
+}
+
+/// The Settings rows, shared by the pushed stack and the split view's list.
+private struct SettingsList: View {
+  var body: some View {
+    Form { Rows() }
+      .font(.body)
+      .scrollDismissesKeyboard(.interactively)
+      .navigationTitle("Settings")
+  }
+
+  struct Rows: View {
+    @Environment(AppServices.self) private var services
+    @AppStorage(SyncHistoryRange.preferenceKey) private var syncHistoryRange = SyncHistoryRange.defaultRange
+
+    var body: some View {
       Section {
-        NavigationLink {
-          TandemCredentialForm()
-        } label: {
+        NavigationLink(value: SettingsPage.tandemAccount) {
           SettingsRow(title: "Tandem account", systemImage: "key", value: tandemValue)
         }
         .accessibilityIdentifier("TandemAccountLink")
 
-        NavigationLink { HealthAccessView() } label: {
+        NavigationLink(value: SettingsPage.health) {
           SettingsRow(title: "Apple Health", systemImage: "heart", value: healthValue)
         }
         .accessibilityIdentifier("AppleHealthLink")
@@ -24,9 +87,7 @@ struct SettingsView: View {
       }
 
       Section {
-        NavigationLink {
-          InsulinConcentrationView()
-        } label: {
+        NavigationLink(value: SettingsPage.concentration) {
           LabeledContent {
             Text(services.insulinConcentrationStore.concentration.title)
               .foregroundStyle(.primary)
@@ -53,15 +114,15 @@ struct SettingsView: View {
       }
 
       Section {
-        NavigationLink { AboutPumpSyncView() } label: {
+        NavigationLink(value: SettingsPage.about) {
           SettingsRow(title: "How PumpSync works", systemImage: "info.circle")
         }
         .accessibilityIdentifier("AboutPumpSyncLink")
-        NavigationLink { DataHandlingView() } label: {
+        NavigationLink(value: SettingsPage.privacy) {
           SettingsRow(title: "Data and privacy", systemImage: "lock.shield")
         }
         .accessibilityIdentifier("DataHandlingLink")
-        NavigationLink { DeveloperView() } label: {
+        NavigationLink(value: SettingsPage.support) {
           SettingsRow(title: "Support and diagnostics", systemImage: "waveform.path.ecg")
         }
         .accessibilityIdentifier("DeveloperLink")
@@ -76,28 +137,25 @@ struct SettingsView: View {
           .accessibilityIdentifier("AppVersionFooter")
       }
     }
-    .font(.body)
-    .scrollDismissesKeyboard(.interactively)
-    .navigationTitle("Settings")
-  }
 
-  private var tandemValue: String {
-    guard let username = services.credentialStore.redactedUsername else { return String(localized: "Not connected") }
-    guard let region = services.credentialStore.region else { return username }
-    return "\(username) · \(region.rawValue.uppercased())"
-  }
+    private var tandemValue: String {
+      guard let username = services.credentialStore.redactedUsername else { return String(localized: "Not connected") }
+      guard let region = services.credentialStore.region else { return username }
+      return "\(username) · \(region.rawValue.uppercased())"
+    }
 
-  private var healthValue: String {
-    let permissions = services.healthKitService.writePermissions
-    if !permissions.isEmpty && permissions.allSatisfy({ $0.status == .unavailable }) { return String(localized: "Unavailable") }
-    if permissions.allSatisfy({ $0.status == .notDetermined }) { return String(localized: "Not set up") }
-    return HealthAccessSummary(permissions).settingsValue
-  }
+    private var healthValue: String {
+      let permissions = services.healthKitService.writePermissions
+      if !permissions.isEmpty && permissions.allSatisfy({ $0.status == .unavailable }) { return String(localized: "Unavailable") }
+      if permissions.allSatisfy({ $0.status == .notDetermined }) { return String(localized: "Not set up") }
+      return HealthAccessSummary(permissions).settingsValue
+    }
 
-  static var version: String {
-    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
-    return "\(version) (\(build))"
+    static var version: String {
+      let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+      let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+      return "\(version) (\(build))"
+    }
   }
 }
 

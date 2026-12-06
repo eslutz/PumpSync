@@ -40,11 +40,18 @@ struct DeveloperView: View {
           Text(appVersion).foregroundStyle(.primary)
         }
         if let installationID = services.legacyInstallationID {
-          LabeledContent("Installation ID") {
+          // The ID gets its own line under its label, so it never wraps mid-identifier.
+          VStack(alignment: .leading, spacing: 4) {
+            Text("Installation ID")
             Text(installationID)
+              .font(.body.monospaced())
               .foregroundStyle(.primary)
-              .fixedSize(horizontal: false, vertical: true)
+              .lineLimit(1)
+              .minimumScaleFactor(0.8)
+              .textSelection(.enabled)
           }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .accessibilityElement(children: .combine)
           .accessibilityIdentifier("InstallationIDRow")
           .contextMenu { Button("Copy installation ID", systemImage: "doc.on.doc", action: copyInstallationID) }
           .accessibilityAction(named: "Copy", copyInstallationID)
@@ -56,6 +63,7 @@ struct DeveloperView: View {
       .headerProminence(.increased)
     }
     .navigationTitle("Support and diagnostics")
+    .toolbarTitleDisplayMode(.inline)
   }
 
   private var inspectUnavailableReason: String? {
