@@ -1,22 +1,23 @@
 import SwiftUI
 
-/// The three setup steps, shown across the top of each setup screen.
+/// The four setup steps, shown across the top of each setup screen.
 struct SetupStepIndicator: View {
-  /// The step in progress, from 1 to 3. Nil shows the steps as an overview on the welcome screen.
+  /// The step in progress, from 1 to 4. Nil shows the steps as an overview on the welcome screen.
   let current: Int?
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @ScaledMetric(relativeTo: .footnote) private var markerSize: CGFloat = 28
 
-  static let titles: [LocalizedStringKey] = ["Connect Tandem", "Allow Apple Health", "Choose history"]
+  static let titles: [LocalizedStringKey] = ["Connect Tandem", "Allow Apple Health", "Confirm insulin", "Choose history"]
   private static let spokenTitles = [
-    String(localized: "Connect Tandem"), String(localized: "Allow Apple Health"), String(localized: "Choose history")
+    String(localized: "Connect Tandem"), String(localized: "Allow Apple Health"), String(localized: "Confirm insulin"),
+    String(localized: "Choose history")
   ]
 
   var body: some View {
     Group {
       if dynamicTypeSize.isAccessibilitySize {
         VStack(alignment: .leading, spacing: 10) {
-          ForEach(1...3, id: \.self) { step in
+          ForEach(1...Self.titles.count, id: \.self) { step in
             HStack(spacing: 12) {
               marker(step)
               title(step)
@@ -25,12 +26,12 @@ struct SetupStepIndicator: View {
         }
       } else {
         HStack(alignment: .top, spacing: 0) {
-          ForEach(1...3, id: \.self) { step in
+          ForEach(1...Self.titles.count, id: \.self) { step in
             VStack(spacing: 6) {
               HStack(spacing: 0) {
                 connector(complete: step <= (current ?? 0)).opacity(step == 1 ? 0 : 1)
                 marker(step)
-                connector(complete: step < (current ?? 0)).opacity(step == 3 ? 0 : 1)
+                connector(complete: step < (current ?? 0)).opacity(step == Self.titles.count ? 0 : 1)
               }
               title(step)
                 .multilineTextAlignment(.center)
@@ -48,7 +49,7 @@ struct SetupStepIndicator: View {
 
   private var accessibilityLabel: Text {
     guard let current else { return Text(Self.spokenTitles.joined(separator: ", ")) }
-    return Text("Step \(current) of 3, \(Self.spokenTitles[current - 1])")
+    return Text("Step \(current) of \(Self.titles.count), \(Self.spokenTitles[current - 1])")
   }
 
   private func state(_ step: Int) -> SetupStepState {
