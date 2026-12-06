@@ -1092,6 +1092,7 @@ final class PumpSyncUITests: XCTestCase {
       replaceText(in: username, with: "unsaved@pumpsync.example", app: app)
       password.tap()
       password.typeText("unsaved-password\n")
+      _ = dismissSyntheticPasswordPrompt(in: app)
       XCTAssertTrue(app.navigationBars.buttons["Cancel"].exists, "Editing a saved sign-in can be cancelled")
 
       if leaveByTab {
@@ -1129,9 +1130,7 @@ final class PumpSyncUITests: XCTestCase {
     replaceText(in: username, with: "unsaved@pumpsync.example", app: app)
     app.secureTextFields["Tandem password"].tap()
     app.secureTextFields["Tandem password"].typeText("unsaved-password\n")
-    tapBack(in: app)
-    XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.navigationBars["Tandem account"].waitForNonExistence(timeout: 5))
+    leaveTandemAccountPage(in: app)
     reopenTandemAfterDiscardingPassword(using: app.buttons["TandemAccountLink"], in: app)
     assertEmptyField(username)
     assertEmptyField(app.secureTextFields["Tandem password"])
@@ -1749,7 +1748,8 @@ final class PumpSyncUITests: XCTestCase {
     // AutoFill can present its sheet after Back has already exposed Settings.
     // Watch the sheet and the real navigation target until Tandem is visible.
     let destination = app.navigationBars["Tandem account"]
-    let deadline = Date.now.addingTimeInterval(30)
+    // On iPad the prompt is an alert, and while it is up each step waits up to a minute for the app to idle.
+    let deadline = Date.now.addingTimeInterval(180)
     while Date.now < deadline {
       if dismissSyntheticPasswordPrompt(in: app) { continue }
       if destination.exists && destination.isHittable {
@@ -1762,6 +1762,21 @@ final class PumpSyncUITests: XCTestCase {
     }
     recordUIState(named: "could-not-reopen-tandem", in: app)
     XCTFail("The Tandem account screen must reopen after discarding a credential draft")
+  }
+
+  /// Leaves the Tandem account page: Back in the Settings stack, or another page in the iPad split view, where the
+  /// list stays beside the page and there is no Back.
+  private func leaveTandemAccountPage(in app: XCUIApplication) {
+    _ = dismissSyntheticPasswordPrompt(in: app)
+    let showsSettingsSplit = UIDevice.current.userInterfaceIdiom == .pad && app.windows.firstMatch.frame.width >= 760
+    if showsSettingsSplit {
+      app.buttons["AppleHealthLink"].tap()
+      XCTAssertTrue(app.navigationBars["Apple Health"].waitForExistence(timeout: 10))
+    } else {
+      tapBack(in: app)
+      XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+    }
+    XCTAssertTrue(app.navigationBars["Tandem account"].waitForNonExistence(timeout: 5))
   }
 
   private func dismissSyntheticPasswordPrompt(in app: XCUIApplication) -> Bool {
