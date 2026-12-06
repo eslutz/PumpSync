@@ -17,7 +17,7 @@ enum LegacyRecoveryReason: String, Codable {
 
 enum SyncAttemptReason: Codable, Equatable {
   case completed, fresh, credentials, healthPermission, unverifiedSource, executionLeaseExpired
-  case rateLimited, canceled, contextReplaced, requestFailed, proofUnavailable, processInterrupted
+  case rateLimited, canceled, contextReplaced, requestFailed, proofUnavailable, processInterrupted, awaitingSetup
   case recovery(LegacyRecoveryReason)
 
   var description: String {
@@ -35,6 +35,7 @@ enum SyncAttemptReason: Codable, Equatable {
     case .rateLimited: return "rateLimited"
     case .proofUnavailable: return "proofUnavailable"
     case .processInterrupted: return "processInterrupted"
+    case .awaitingSetup: return "awaitingSetup"
     }
   }
 }
@@ -218,6 +219,7 @@ final class SyncAttemptStore {
       switch reason {
       case .rateLimited: finish(operationID: operationID, outcome: .deferred, reason: .rateLimited)
       case .executionLeaseExpired: finish(operationID: operationID, outcome: .deferred, reason: .executionLeaseExpired)
+      case .awaitingSetup: finish(operationID: operationID, outcome: .deferred, reason: .awaitingSetup)
       }
     case .canceled: finish(operationID: operationID, outcome: .canceled, reason: .canceled)
     case .contextReplaced: finish(operationID: operationID, outcome: .contextReplaced, reason: .contextReplaced)
