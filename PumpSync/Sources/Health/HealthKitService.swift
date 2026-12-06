@@ -221,6 +221,7 @@ final class HealthKitService {
   /// UI cannot be presented; prompting belongs to the explicit
   /// HealthAccessView flow.
   var concentration: InsulinConcentration { insulinConcentrationStore.concentration }
+  var isConcentrationConfirmed: Bool { insulinConcentrationStore.isConfirmed }
 
   func save(batch: HealthImportBatch) async throws -> [SampleDTO] {
     let interval = NativePerformance.begin("Health submission")

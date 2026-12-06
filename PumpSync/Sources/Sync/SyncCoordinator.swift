@@ -88,6 +88,8 @@ protocol SyncHealthWriting {
   func refreshAuthorizationStatus()
   var hasAnyWritePermission: Bool { get }
   var concentration: InsulinConcentration { get }
+  /// False until someone chooses the concentration; the first import waits for it.
+  var isConcentrationConfirmed: Bool { get }
   /// Returns the subset of samples actually written to Apple Health.
   func save(batch: HealthImportBatch) async throws -> [SampleDTO]
 }
@@ -281,7 +283,7 @@ final class SyncCoordinator {
       guard !existing.isCancelled else { return }
       task = existing
     } else {
-      guard let created = makeSyncTask(reason: .manual) else { return }
+      guard !isAwaitingSetup, let created = makeSyncTask(reason: .manual) else { return }
       task = created
     }
     guard let operationID = syncOperationID else { return }
@@ -336,6 +338,7 @@ final class SyncCoordinator {
     }
     if let syncTask { return await awaitSyncTask(syncTask, lease: lease, trigger: reason) }
     reconcileHistoryOwner()
+    if isAwaitingSetup { return .deferred(.awaitingSetup) }
     if isRateLimited { return .deferred(.rateLimited) }
     if reason != .manual, ownsDisplayedHistory,
        let success = syncMetadataStore.metadata.lastSuccessfulSyncAt,
@@ -377,6 +380,12 @@ final class SyncCoordinator {
     if syncWaiters[operationID]?.isEmpty == true { syncWaiters[operationID] = nil }
   }
 
+  /// A first import scales every insulin amount by the concentration, so no trigger
+  /// (app open, background or Sync now) may start one before it is confirmed in setup.
+  private var isAwaitingSetup: Bool {
+    syncMetadataStore.metadata.lastSuccessfulSyncAt == nil && !healthKitService.isConcentrationConfirmed
+  }
+
   private var isRateLimited: Bool {
     guard let deadline = syncMetadataStore.metadata.lastRetryAfter else { return false }
     return deadline > Date()
@@ -385,7 +394,7 @@ final class SyncCoordinator {
   private func makeSyncTask(reason: SyncTriggerReason) -> Task<SyncRunOutcome, Never>? {
     guard syncTask == nil, !isSyncing else { return nil }
     reconcileHistoryOwner()
-    guard !isRateLimited else { return nil }
+    guard !isRateLimited, !isAwaitingSetup else { return nil }
     let metadata = syncMetadataStore.metadata
     let range = metadata.initialImportRange
     activeInitialImportRange = metadata.lastSuccessfulSyncAt == nil ? range : nil
