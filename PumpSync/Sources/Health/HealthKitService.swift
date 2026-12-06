@@ -50,8 +50,13 @@ final class InsulinConcentrationStore {
   var concentration: InsulinConcentration {
     didSet {
       defaults.set(concentration.rawValue, forKey: Self.defaultsKey)
+      isConfirmed = true
     }
   }
+
+  /// Whether someone has chosen the concentration, in setup or in Settings. Setup asks for it before
+  /// the first import, because the default U-100 would be wrong for every dose of U-200 or U-500.
+  private(set) var isConfirmed: Bool
 
   init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
@@ -61,9 +66,16 @@ final class InsulinConcentrationStore {
       let concentration = InsulinConcentration(rawValue: rawValue)
     {
       self.concentration = concentration
+      isConfirmed = true
     } else {
       self.concentration = .u100
+      isConfirmed = false
     }
+  }
+
+  /// Saves the choice made in setup, the standard U-100 included.
+  func confirm(_ concentration: InsulinConcentration) {
+    self.concentration = concentration
   }
 }
 
@@ -209,6 +221,7 @@ final class HealthKitService {
   /// UI cannot be presented; prompting belongs to the explicit
   /// HealthAccessView flow.
   var concentration: InsulinConcentration { insulinConcentrationStore.concentration }
+  var isConcentrationConfirmed: Bool { insulinConcentrationStore.isConfirmed }
 
   func save(batch: HealthImportBatch) async throws -> [SampleDTO] {
     let interval = NativePerformance.begin("Health submission")

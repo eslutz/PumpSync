@@ -7,6 +7,7 @@ private final class FakeHealthKitService: SyncHealthWriting {
   var hasAnyWritePermission: Bool
   var saveError: Error?
   var concentration: InsulinConcentration = .u100
+  var isConcentrationConfirmed = true
   private(set) var savedConcentrations: [InsulinConcentration] = []
   /// External ids save() should silently drop, mirroring HealthKitService
   /// skipping samples whose per-type permission is missing.
@@ -159,6 +160,39 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(coordinator.attemptStore.history.map(\.trigger), [.manual, .appOpen])
     let after = await source.callCount
     XCTAssertEqual(after, 2)
+  }
+
+  func testNoTriggerStartsAFirstImportBeforeConcentrationIsConfirmed() async throws {
+    try prepare()
+    health.isConcentrationConfirmed = false
+
+    let appOpen = await coordinator.reconcileForegroundRecovery()
+    XCTAssertEqual(appOpen, .deferred(.awaitingSetup))
+    coordinator.setForegroundActive(false)
+    let background = await coordinator.performBackgroundSync(lease: grant())
+    XCTAssertFalse(background)
+    coordinator.setForegroundActive(true)
+    coordinator.startManualSync()
+    XCTAssertFalse(coordinator.hasActiveSyncExecution)
+    let calls = await source.callCount
+    XCTAssertEqual(calls, 0, "Nothing is downloaded or saved at the U-100 default")
+    XCTAssertTrue(coordinator.attemptStore.history.isEmpty, "Waiting for setup is not a failed sync")
+
+    health.isConcentrationConfirmed = true
+    let confirmed = await coordinator.reconcileForegroundRecovery()
+    XCTAssertEqual(confirmed, .completed)
+  }
+
+  func testSyncsAfterTheFirstImportDoNotWaitForConcentration() async throws {
+    try prepare()
+    let old = Date().addingTimeInterval(-AppConstants.automaticSyncInterval - 1)
+    let owner = TandemSyncOwner(accountId: try XCTUnwrap(account.accountId))
+    metadata.recordSuccess(sampleCount: 0, importedCount: 0, completedAt: old, watermark: old, owner: owner)
+    health.isConcentrationConfirmed = false
+
+    let result = await coordinator.reconcileForegroundRecovery()
+
+    XCTAssertEqual(result, .completed, "Existing installs keep syncing at their saved concentration")
   }
 
   func testBackgroundSyncRunsAfterOneHour() async throws {
@@ -378,7 +412,9 @@ final class SyncCoordinatorTests: XCTestCase {
     let lease = grant()
     let recording = SubmissionRecordingHealthPersistence()
     var checks = 0
-    let adapter = HealthKitService(currentContext: {
+    let concentration = InsulinConcentrationStore(defaults: defaults)
+    concentration.confirm(.u100)
+    let adapter = HealthKitService(insulinConcentrationStore: concentration, currentContext: {
       checks += 1
       if checks == 2 { lease.revoke() }
       return self.account.currentImportSnapshot

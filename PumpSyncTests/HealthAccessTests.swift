@@ -35,6 +35,38 @@ final class HealthAccessTests: XCTestCase {
     XCTAssertEqual(InsulinConcentrationStore(defaults: defaults).concentration, .u500)
   }
 
+  func testInsulinConcentrationNeedsConfirmingUntilChosen() {
+    let suiteName = "InsulinConcentrationTests-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName)!
+    defer {
+      defaults.removePersistentDomain(forName: suiteName)
+    }
+    let store = InsulinConcentrationStore(defaults: defaults)
+    XCTAssertFalse(store.isConfirmed, "The U-100 default is not a choice")
+    XCTAssertFalse(InsulinConcentrationStore(defaults: defaults).isConfirmed)
+
+    store.confirm(.u100)
+
+    XCTAssertTrue(store.isConfirmed)
+    let reloaded = InsulinConcentrationStore(defaults: defaults)
+    XCTAssertTrue(reloaded.isConfirmed, "Confirming the standard value persists too")
+    XCTAssertEqual(reloaded.concentration, .u100)
+  }
+
+  func testInsulinConcentrationChosenInSettingsCountsAsConfirmed() {
+    let suiteName = "InsulinConcentrationTests-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName)!
+    defer {
+      defaults.removePersistentDomain(forName: suiteName)
+    }
+    InsulinConcentrationStore(defaults: defaults).concentration = .u200
+
+    let reloaded = InsulinConcentrationStore(defaults: defaults)
+
+    XCTAssertTrue(reloaded.isConfirmed)
+    XCTAssertEqual(reloaded.concentration, .u200)
+  }
+
   func testWritePermissionRowsDescribeAccess() {
     let permissions = HealthWritePermission.defaultWritePermissions(
       statuses: [

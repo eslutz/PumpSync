@@ -2,12 +2,12 @@
 
 The PumpSync iPhone design is kept as SVG files, one per screen, exported from the updated PumpSync design canvas:
 
-- [`Light/`](Light): 22 screens in light mode.
-- [`Dark/`](Dark): the same 22 screens in dark mode.
+- [`Light/`](Light): 24 screens in light mode.
+- [`Dark/`](Dark): the same 24 screens in dark mode.
 
 Each screen is 390 × 844 pt and named after its screen code:
 
-- A1 to A6: welcome, the three setup steps, their error and denied states, and the first import.
+- A1 to A7: welcome, the four setup steps (Connect Tandem, Allow Apple Health, Confirm insulin, Choose history), their error, denied and confirmation states, the first import and a first sync with nothing new.
 - B1 to B6: the Sync screen in each state (up to date, syncing in three phases, couldn't sync, some records skipped, out of date) and sync details.
 - C1 to C4: Settings, Tandem account (with remove and change sign-in), insulin concentration, and Apple Health.
 

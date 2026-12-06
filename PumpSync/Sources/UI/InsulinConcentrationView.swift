@@ -19,34 +19,10 @@ private struct InsulinConcentrationForm: View {
     Form {
       Section {
         ForEach(InsulinConcentration.allCases) { choice in
-          Button { choose(choice) } label: {
-            HStack(spacing: 10) {
-              VStack(alignment: .leading, spacing: 2) {
-                Text(choice.title)
-                  .fontWeight(choice == concentration ? .semibold : .regular)
-                  .foregroundStyle(Color.primary)
-                Text(InsulinConcentrationPresentation.optionDetail(for: choice))
-                  .font(.subheadline)
-                  .foregroundStyle(Color.secondaryText)
-              }
-              .fixedSize(horizontal: false, vertical: true)
-              Spacer(minLength: 8)
-              if choice == concentration {
-                Image(systemName: "checkmark")
-                  .fontWeight(.semibold)
-                  .foregroundStyle(.tint)
-                  .accessibilityHidden(true)
-              }
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-          }
-          .accessibilityAddTraits(choice == concentration ? .isSelected : [])
-          .accessibilityIdentifier("Concentration-\(choice.title)")
+          InsulinConcentrationRow(concentration: choice, isSelected: choice == concentration) { choose(choice) }
         }
       } header: {
-        Text("Concentration in your pump")
-          .foregroundStyle(Color.secondaryText)
+        SectionHeader("Concentration in your pump")
       } footer: {
         Text("Applies to future imports only. Your pump settings don’t change.")
           .foregroundStyle(Color.secondaryText)
@@ -88,7 +64,41 @@ private struct InsulinConcentrationForm: View {
   }
 }
 
-private struct InsulinConversionExplanation: View {
+/// One concentration choice, with its multiplier; used in Settings and in setup.
+struct InsulinConcentrationRow: View {
+  let concentration: InsulinConcentration
+  let isSelected: Bool
+  let select: () -> Void
+
+  var body: some View {
+    Button(action: select) {
+      HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(concentration.title)
+            .fontWeight(isSelected ? .semibold : .regular)
+            .foregroundStyle(Color.primary)
+          Text(InsulinConcentrationPresentation.optionDetail(for: concentration))
+            .font(.subheadline)
+            .foregroundStyle(Color.secondaryText)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 8)
+        if isSelected {
+          Image(systemName: "checkmark")
+            .fontWeight(.semibold)
+            .foregroundStyle(.tint)
+            .accessibilityHidden(true)
+        }
+      }
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+    .accessibilityAddTraits(isSelected ? .isSelected : [])
+    .accessibilityIdentifier("Concentration-\(concentration.title)")
+  }
+}
+
+struct InsulinConversionExplanation: View {
   var body: some View {
     List {
       Section("How conversion works") {
@@ -146,6 +156,11 @@ enum InsulinConcentrationPresentation {
   static func optionDetail(for concentration: InsulinConcentration) -> String {
     if concentration == .u100 { return String(localized: "Standard. Saved as reported (×1).") }
     return String(localized: "Saved as \(concentration.healthMultiplierFactor)× the reported amount.")
+  }
+
+  /// In setup nothing has been imported yet, so the question leaves out "future imports".
+  static func setupConfirmationTitle(for concentration: InsulinConcentration) -> String {
+    String(localized: "Use \(concentration.title)?")
   }
 
   static func confirmationTitle(for concentration: InsulinConcentration) -> String {
