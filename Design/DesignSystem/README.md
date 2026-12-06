@@ -43,7 +43,7 @@ PumpSync talks to people with diabetes about their own medical records. Write ca
 
 ## Layout patterns
 
-- **Setup screens** (A1–A6) have a step indicator, then a `SetupHeader`, bare rows drawn straight on the background (`setupBareRow`), and pinned actions (`setupActions`): an optional footnote plus `SetupPrimaryButton`, with `space-16` side and bottom padding and `space-8` top padding.
+- **Setup screens** (A1–A7) have a step indicator, then a `SetupHeader`, bare rows drawn straight on the background (`setupBareRow`), and pinned actions (`setupActions`): an optional footnote plus `SetupPrimaryButton`, with `space-16` side and bottom padding and `space-8` top padding.
 - **Sync screen** (B1–B6) has the status card section first, then history grouped by day ("Today", "Yesterday", date) with `RecentSyncRow`s. Before any records are saved, an `EmptyHistory` placeholder takes the place of the rows. A "Sync now" toolbar button sits top right.
 - **Settings** (C1–C4) is a standard inset grouped form with `SectionHeader` titles in `secondary-text`.
 
@@ -78,4 +78,4 @@ The app icon (asset group **Icon**) has two white sync arrows around a white pum
 - **Fonts.** SF Pro is not bundled because it is Apple's system font. Previews fall back to the system UI font.
 - **Icons.** SF Symbols are not included. Previews draw simple stand-in glyphs.
 - **Not tokenised:** Liquid Glass (`.glassProminent`) materials, the app icon's gradient, and the Increased Contrast colour variants. The variants are noted on `destructive-action`.
-- **Screens.** The 44 design screens (22 in light and 22 in dark) are SVG files in `Design/Light/` and `Design/Dark/` in the repository. They aren't copied here.
+- **Screens.** The 48 design screens (24 in light and 24 in dark) are SVG files in `Design/Light/` and `Design/Dark/` in the repository. They aren't copied here.
