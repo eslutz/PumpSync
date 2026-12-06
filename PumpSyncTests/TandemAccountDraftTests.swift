@@ -1,0 +1,77 @@
+import XCTest
+@testable import PumpSync
+
+@MainActor
+final class TandemAccountDraftTests: XCTestCase {
+  private var persistence: FailingTandemPersistence!
+  private var store: TandemCredentialStore!
+  private var diagnostics: DiagnosticsLogStore!
+  private var defaultsSuite = ""
+
+  override func setUp() async throws {
+    persistence = FailingTandemPersistence()
+    store = TandemCredentialStore(keychain: persistence)
+    defaultsSuite = "TandemAccountDraft.\(UUID())"
+    diagnostics = DiagnosticsLogStore(defaults: try XCTUnwrap(UserDefaults(suiteName: defaultsSuite)))
+    try store.saveValidated(TandemCredentials(username: "pilot@example.com", password: "fixture", region: "eu"))
+  }
+
+  override func tearDown() async throws {
+    try? persistence.keychain.deleteAll()
+    UserDefaults(suiteName: defaultsSuite)?.removePersistentDomain(forName: defaultsSuite)
+  }
+
+  func testLoadShowsTheSavedSignInWithoutItsPassword() {
+    let draft = TandemAccountDraft()
+    draft.load(credentialStore: store, diagnostics: diagnostics)
+    XCTAssertEqual(draft.username, "pilot@example.com")
+    XCTAssertEqual(draft.baselineRegion, .eu)
+    XCTAssertEqual(draft.password, "")
+    XCTAssertFalse(draft.hasChanges, "A freshly loaded draft can be reloaded without losing anything")
+  }
+
+  func testAnEditInProgressCountsAsChanges() {
+    let draft = TandemAccountDraft()
+    draft.load(credentialStore: store, diagnostics: diagnostics)
+    draft.isEditing = true
+    XCTAssertTrue(draft.hasChanges)
+
+    let typed = TandemAccountDraft()
+    typed.load(credentialStore: store, diagnostics: diagnostics)
+    typed.password = "new"
+    XCTAssertTrue(typed.hasChanges, "An entered password is kept through a layout change")
+
+    let renamed = TandemAccountDraft()
+    renamed.load(credentialStore: store, diagnostics: diagnostics)
+    renamed.username = "other@example.com"
+    XCTAssertTrue(renamed.hasChanges)
+  }
+
+  func testDiscardCancelsValidationAndRestoresTheSavedSignIn() async {
+    let draft = TandemAccountDraft()
+    draft.load(credentialStore: store, diagnostics: diagnostics)
+    draft.isEditing = true
+    draft.username = "other@example.com"
+    draft.password = "new"
+    draft.isShowingPassword = true
+    var cancelled = false
+    var started: CheckedContinuation<Void, Never>?
+    draft.validation.start {
+      await withCheckedContinuation { started = $0 }
+      cancelled = Task.isCancelled
+    }
+    while started == nil { await Task.yield() }
+
+    draft.discard(credentialStore: store, diagnostics: diagnostics)
+    started?.resume()
+    for _ in 0..<10 { await Task.yield() }
+
+    XCTAssertTrue(cancelled)
+    XCTAssertFalse(draft.validation.isRunning)
+    XCTAssertFalse(draft.isEditing)
+    XCTAssertFalse(draft.isShowingPassword)
+    XCTAssertEqual(draft.username, "pilot@example.com")
+    XCTAssertEqual(draft.password, "")
+    XCTAssertFalse(draft.hasChanges)
+  }
+}
