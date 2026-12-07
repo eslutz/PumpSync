@@ -364,7 +364,8 @@ final class PumpSyncUITests: XCTestCase {
     XCTFail("VoiceOver could not reach \(requiredText); last speech: \(speech)")
   }
 
-  /// In the Settings split view, choosing a page with VoiceOver moves focus from the list row to the page's title.
+  /// In the Settings split view, choosing a page with VoiceOver moves focus from the list row to the page's title, both
+  /// for another page and for the page already shown, which goes back to its top.
   @available(iOS 27.0, *)
   func testVoiceOverSettingsSplitViewFocusesTheChosenPage() throws {
     guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("The Settings split view needs an iPad") }
@@ -382,20 +383,44 @@ final class PumpSyncUITests: XCTestCase {
       throw XCTSkip("This window shows Settings as one stack in portrait")
     }
     try enableVoiceOver()
+    // The page shown when Settings opens.
+    try focusVoiceOver("Tandem account", alsoContaining: "selected")
+    app.buttons["TandemAccountLink"].doubleTap()
+    try assertVoiceOverOnPageTitle("Tandem account")
+
     try focusVoiceOver("Support and diagnostics")
     support.doubleTap()
     XCTAssertTrue(support.wait(for: \.isSelected, toEqual: true, timeout: 5), "VoiceOver chooses the page")
-    XCTAssertTrue(app.buttons["Inspect source data"].waitForExistence(timeout: 5))
+    let inspect = app.buttons["Inspect source data"]
+    XCTAssertTrue(inspect.waitForExistence(timeout: 5))
+    try assertVoiceOverOnPageTitle("Support and diagnostics")
+    attachScreenshot(named: "voiceover-settings-split-choice", from: app)
+
+    // The page shown, with a page opened from it.
+    try voiceOver.disable()
+    inspect.tap()
+    let sourceData = app.navigationBars["Source data"]
+    XCTAssertTrue(sourceData.waitForExistence(timeout: 5))
+    try enableVoiceOver()
+    try focusVoiceOver("Support and diagnostics", alsoContaining: "selected")
+    support.doubleTap()
+    XCTAssertTrue(sourceData.waitForNonExistence(timeout: 5), "Choosing the page shown goes back to its top")
+    try assertVoiceOverOnPageTitle("Support and diagnostics")
+  }
+
+  /// Waits for VoiceOver to reach a Settings page's title after the page is chosen.
+  @available(iOS 27.0, *)
+  private func assertVoiceOverOnPageTitle(_ title: String, file: StaticString = #filePath, line: UInt = #line) throws {
+    let voiceOver = XCUIDevice.shared.voiceOverService
     var speech = ""
     for _ in 0..<12 {
       speech = try voiceOver.currentSpeech().utterance
-      if speech.contains("Heading") { break }
+      if speech.hasPrefix(title) && speech.contains("Heading") { break }
       Thread.sleep(forTimeInterval: 0.25)
     }
     print("VOICEOVER settings-split-choice: \(speech)")
-    attachScreenshot(named: "voiceover-settings-split-choice", from: app)
-    XCTAssertTrue(speech.hasPrefix("Support and diagnostics") && speech.contains("Heading"),
-                  "VoiceOver moves to the chosen page's title: \(speech)")
+    XCTAssertTrue(speech.hasPrefix(title) && speech.contains("Heading"),
+                  "VoiceOver moves to the chosen page's title: \(speech)", file: file, line: line)
   }
 
   func testPreviewEntryPointsLiveOnlyInDiagnostics() {
