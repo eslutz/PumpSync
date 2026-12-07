@@ -6,8 +6,9 @@ struct AppView: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @ScaledMetric(relativeTo: .body) private var columnMax = LayoutMetrics.columnMax
   @ScaledMetric(relativeTo: .body) private var paneMax = LayoutMetrics.paneMax
-  /// The app's content size, inside the safe area, so the Duo rail and the iPad sidebar are not counted.
-  @State private var contentSize: CGSize?
+  /// The app's content size, inside the safe area, so the Duo rail and the iPad sidebar are not counted, and the
+  /// horizontal insets that scrolling content runs under.
+  @State private var contentGeometry: ContentGeometry?
   @State private var selectedTab: AppTab = .sync
   @State private var syncPath: [SyncDestination] = []
   /// The open Settings page, kept here so it survives switching between the stack and the split view.
@@ -33,7 +34,7 @@ struct AppView: View {
   }
 
   private var layout: AdaptiveLayout {
-    guard let contentSize else { return .compact }
+    guard let contentSize = contentGeometry?.size else { return .compact }
     return AdaptiveLayout.make(width: contentSize.width, height: contentSize.height,
                                isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
                                columnMax: columnMax, paneMax: paneMax)
@@ -65,12 +66,21 @@ struct AppView: View {
           }
           // Pushed pages and single-column screens share one centred column; two-pane screens set their own.
           // The Settings split view sizes its own columns.
-          .contentMargins(.horizontal, tab == .settings && layout.showsSettingsSplit ? nil : layout.columnMargin,
-                          for: .scrollContent)
+          .contentMargins(.leading, columnMargin(for: tab, edge: .leading), for: .scrollContent)
+          .contentMargins(.trailing, columnMargin(for: tab, edge: .trailing), for: .scrollContent)
           // The size is already inside the safe area: the iPad sidebar (and a system rail reported as an inset) is
-          // excluded, and the proxy's insets describe the container, so subtracting them would count them twice.
-          .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-            if size.width > 0 && size.height > 0 { contentSize = size }
+          // excluded. The keyboard is not: measured on a background that extends under it, a docked keyboard never
+          // makes the window look landscape and swaps the screen being typed into. The measurement sits inside
+          // `ignoresSafeArea`, because a modifier outside it sees the frame that the keyboard shortens.
+          .background {
+            Color.clear
+              .onGeometryChange(for: ContentGeometry.self) { proxy in
+                ContentGeometry(size: proxy.size, leadingInset: proxy.safeAreaInsets.leading,
+                                trailingInset: proxy.safeAreaInsets.trailing)
+              } action: { geometry in
+                if geometry.size.width > 0 && geometry.size.height > 0 { contentGeometry = geometry }
+              }
+              .ignoresSafeArea(.keyboard)
           }
         }
         .badge(tab == .sync && needsAttention ? Text("!") : nil)
@@ -106,9 +116,25 @@ struct AppView: View {
     }
   }
 
+  /// The margin that centres the single column in the visible area. Scrolling content runs under the iPad sidebar,
+  /// the Duo rail and landscape iPhone insets, and the system does not add those insets to content margins, so each
+  /// margin includes the inset on its side.
+  private func columnMargin(for tab: AppTab, edge: HorizontalEdge) -> CGFloat? {
+    guard !(tab == .settings && layout.showsSettingsSplit), let margin = layout.columnMargin else { return nil }
+    let inset = edge == .leading ? contentGeometry?.leadingInset : contentGeometry?.trailingInset
+    return margin + (inset ?? 0)
+  }
+
   private func discardTandemAccountDraft() {
     tandemAccountDraft.discard(credentialStore: services.credentialStore, diagnostics: services.diagnosticsLogStore)
   }
+}
+
+/// The app's content size and the horizontal insets that scrolling content runs under.
+private struct ContentGeometry: Equatable {
+  var size: CGSize
+  var leadingInset: CGFloat
+  var trailingInset: CGFloat
 }
 
 enum AppTab: String, CaseIterable, Identifiable {
