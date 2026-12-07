@@ -11,8 +11,10 @@ struct AppView: View {
   @State private var contentGeometry: ContentGeometry?
   @State private var selectedTab: AppTab = .sync
   @State private var syncPath: [SyncDestination] = []
-  /// The open Settings page, kept here so it survives switching between the stack and the split view.
+  /// The open Settings page and the pages opened from it, kept here so they survive switching between the stack and
+  /// the split view.
   @State private var settingsSelection: SettingsPage?
+  @State private var settingsRoutes: [SettingsRoute] = []
   /// The Settings account page's entries, kept here for the same reason as the selection.
   @State private var tandemAccountDraft = TandemAccountDraft()
   @State private var editingScreenDepartureID = UUID()
@@ -57,7 +59,7 @@ struct AppView: View {
                   .toolbarTitleDisplayMode(layout.arrangement == .twoPane ? .inline : .automatic)
               }
             } else {
-              SettingsView(selection: $settingsSelection)
+              SettingsView(selection: $settingsSelection, routes: $settingsRoutes)
                 .environment(\.tandemAccountDraft, tandemAccountDraft)
               #if DEBUG
               .toolbarVisibility(settingsAuditTabVisibility, for: .tabBar)
@@ -94,7 +96,9 @@ struct AppView: View {
       discardTandemAccountDraft()
     }
     .onChange(of: settingsSelection) { oldPage, page in
-      if oldPage == .tandemAccount && page != .tandemAccount { discardTandemAccountDraft() }
+      guard oldPage != page else { return }
+      settingsRoutes = []
+      if oldPage == .tandemAccount { discardTandemAccountDraft() }
     }
     #if DEBUG
     .modifier(SyncFeedbackSequenceFixture())

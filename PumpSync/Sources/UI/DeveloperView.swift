@@ -10,7 +10,7 @@ struct DeveloperView: View {
   var body: some View {
     Form {
       Section {
-        NavigationLink { RealImportPreviewView(services: services) } label: {
+        NavigationLink(value: SettingsStackItem.route(.sourceData)) {
           Label("Inspect source data", systemImage: "doc.text.magnifyingglass")
         }
         .disabled(inspectUnavailableReason != nil)
@@ -89,7 +89,7 @@ struct DeveloperView: View {
   }
 
   private func logLink(_ destination: DiagnosticsLogDestination) -> some View {
-    NavigationLink { DiagnosticsLogView(destination: destination) } label: {
+    NavigationLink(value: SettingsStackItem.route(.log(destination))) {
       Label(destination.title, systemImage: destination.systemImage)
     }
     .accessibilityIdentifier(destination.rawValue + "LogLink")

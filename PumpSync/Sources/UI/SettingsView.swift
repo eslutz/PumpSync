@@ -1,22 +1,33 @@
 import SwiftUI
 
-/// Settings: a pushed stack in narrow windows, a list beside the selected page from 760 pt wide.
+/// Settings: a pushed stack in narrow windows and at accessibility text sizes, a list beside the selected page from
+/// 760 pt wide.
 ///
-/// The selected page is held by `AppView`, so switching containers on rotation or resize reopens the same page.
+/// The selected page and any pages opened from it are held by `AppView`, so switching containers on rotation, resize
+/// or a text-size change reopens the same pages.
 struct SettingsView: View {
   @Environment(\.adaptiveLayout) private var layout
   @Binding var selection: SettingsPage?
+  @Binding var routes: [SettingsRoute]
 
   var body: some View {
     if layout.showsSettingsSplit {
-      SettingsSplitView(selection: $selection)
+      SettingsSplitView(selection: $selection, routes: $routes)
     } else {
       NavigationStack(path: Binding(
-        get: { selection.map { [$0] } ?? [] },
-        set: { selection = $0.last }
+        get: { selection.map { [.page($0)] + routes.map(SettingsStackItem.route) } ?? [] },
+        set: { path in
+          guard case .page(let page) = path.first else {
+            selection = nil
+            routes = []
+            return
+          }
+          selection = page
+          routes = path.dropFirst().compactMap(\.route)
+        }
       )) {
         SettingsList()
-          .navigationDestination(for: SettingsPage.self) { $0.destination }
+          .navigationDestination(for: SettingsStackItem.self) { $0.destination }
       }
     }
   }
@@ -24,12 +35,14 @@ struct SettingsView: View {
 
 private struct SettingsSplitView: View {
   @Binding var selection: SettingsPage?
+  @Binding var routes: [SettingsRoute]
 
   var body: some View {
     NavigationSplitView {
       List(selection: $selection) {
         SettingsList.Rows()
       }
+      .environment(\.settingsRowsSelectPages, true)
       .listStyle(.insetGrouped)
       .font(.body)
       .navigationTitle("Settings")
@@ -37,41 +50,58 @@ private struct SettingsSplitView: View {
       .navigationSplitViewColumnWidth(min: LayoutMetrics.splitListMin, ideal: LayoutMetrics.splitListIdeal,
                                       max: LayoutMetrics.splitListMax)
     } detail: {
-      NavigationStack {
-        SettingsDetailPage(page: selection ?? SettingsPage.splitDefault)
-          .id(selection ?? SettingsPage.splitDefault)
-      }
+      SettingsDetailColumn(page: selection ?? SettingsPage.splitDefault, routes: $routes)
     }
     .navigationSplitViewStyle(.balanced)
     .onAppear { if selection == nil { selection = SettingsPage.splitDefault } }
   }
 }
 
-/// A page in the split view's detail column, centred and at most 520 pt wide.
+/// The split view's detail column: the selected page and the pages opened from it.
+private struct SettingsDetailColumn: View {
+  let page: SettingsPage
+  @Binding var routes: [SettingsRoute]
+
+  var body: some View {
+    NavigationStack(path: Binding(
+      get: { routes.map(SettingsStackItem.route) },
+      set: { routes = $0.compactMap(\.route) }
+    )) {
+      page.destination
+        .id(page)
+        .modifier(SettingsPageWidth())
+        .toolbarTitleDisplayMode(.inline)
+        .navigationDestination(for: SettingsStackItem.self) { item in
+          item.destination.modifier(SettingsPageWidth())
+        }
+    }
+  }
+}
+
+/// Centres a page in the split view's detail column, at most 520 pt wide (scaled with Dynamic Type), with at least
+/// the 16 pt gutter on each side when the column is narrower.
 ///
-/// The column's scroll view runs under the Settings list, which the system reports as a leading safe-area inset and
-/// does not add to content margins. The leading margin therefore includes that inset.
-private struct SettingsDetailPage: View {
+/// Each page in the column's stack measures and sets its own margins: margins set on the stack do not reach the
+/// pages it pushes. A page's scroll view runs under the Settings list, which the system reports as a leading
+/// safe-area inset and does not add to content margins, so each margin includes the inset on its side. Pinned setup
+/// actions take the cards' width, so the buttons share their edges.
+private struct SettingsPageWidth: ViewModifier {
   struct Geometry: Equatable {
     var width: CGFloat = 0
     var leadingInset: CGFloat = 0
     var trailingInset: CGFloat = 0
   }
 
-  let page: SettingsPage
+  @ScaledMetric(relativeTo: .body) private var pageMax = LayoutMetrics.detailMax
   @State private var geometry = Geometry()
 
-  /// Nil keeps the system margin when the column is narrower than the page cap.
-  private var margin: CGFloat? {
-    let margin = (geometry.width - LayoutMetrics.detailMax) / 2
-    return margin > LayoutMetrics.gutter ? margin : nil
-  }
+  private var margin: CGFloat { max((geometry.width - pageMax) / 2, LayoutMetrics.gutter) }
 
-  var body: some View {
-    page.destination
-      .contentMargins(.leading, margin.map { $0 + geometry.leadingInset }, for: .scrollContent)
-      .contentMargins(.trailing, margin.map { $0 + geometry.trailingInset }, for: .scrollContent)
-      .toolbarTitleDisplayMode(.inline)
+  func body(content: Content) -> some View {
+    content
+      .contentMargins(.leading, margin + geometry.leadingInset, for: .scrollContent)
+      .contentMargins(.trailing, margin + geometry.trailingInset, for: .scrollContent)
+      .environment(\.setupActionsMaxWidth, geometry.width > 0 ? max(geometry.width - 2 * margin, 0) : nil)
       .onGeometryChange(for: Geometry.self) { proxy in
         Geometry(width: proxy.size.width, leadingInset: proxy.safeAreaInsets.leading,
                  trailingInset: proxy.safeAreaInsets.trailing)
@@ -94,12 +124,12 @@ private struct SettingsList: View {
 
     var body: some View {
       Section {
-        NavigationLink(value: SettingsPage.tandemAccount) {
+        PageLink(page: .tandemAccount) {
           SettingsRow(title: "Tandem account", systemImage: "key", value: tandemValue)
         }
         .accessibilityIdentifier("TandemAccountLink")
 
-        NavigationLink(value: SettingsPage.health) {
+        PageLink(page: .health) {
           SettingsRow(title: "Apple Health", systemImage: "heart", value: healthValue)
         }
         .accessibilityIdentifier("AppleHealthLink")
@@ -109,7 +139,7 @@ private struct SettingsList: View {
       }
 
       Section {
-        NavigationLink(value: SettingsPage.concentration) {
+        PageLink(page: .concentration) {
           LabeledContent {
             Text(services.insulinConcentrationStore.concentration.title)
               .foregroundStyle(.primary)
@@ -136,15 +166,15 @@ private struct SettingsList: View {
       }
 
       Section {
-        NavigationLink(value: SettingsPage.about) {
+        PageLink(page: .about) {
           SettingsRow(title: "How PumpSync works", systemImage: "info.circle")
         }
         .accessibilityIdentifier("AboutPumpSyncLink")
-        NavigationLink(value: SettingsPage.privacy) {
+        PageLink(page: .privacy) {
           SettingsRow(title: "Data and privacy", systemImage: "lock.shield")
         }
         .accessibilityIdentifier("DataHandlingLink")
-        NavigationLink(value: SettingsPage.support) {
+        PageLink(page: .support) {
           SettingsRow(title: "Support and diagnostics", systemImage: "waveform.path.ecg")
         }
         .accessibilityIdentifier("DeveloperLink")
@@ -179,6 +209,27 @@ private struct SettingsList: View {
       return "\(version) (\(build))"
     }
   }
+}
+
+/// A Settings row's link. In the split view's list it sets the list selection; in the narrow stack it pushes the page
+/// as a `SettingsStackItem`, the stack's path type.
+private struct PageLink<Label: View>: View {
+  @Environment(\.settingsRowsSelectPages) private var selectsPages
+  let page: SettingsPage
+  @ViewBuilder let label: Label
+
+  var body: some View {
+    if selectsPages {
+      NavigationLink(value: page) { label }
+    } else {
+      NavigationLink(value: SettingsStackItem.page(page)) { label }
+    }
+  }
+}
+
+extension EnvironmentValues {
+  /// True in the split view's list, where Settings rows select a page rather than push one.
+  @Entry fileprivate var settingsRowsSelectPages = false
 }
 
 /// A navigation row: icon and title, with an optional value under the title.
