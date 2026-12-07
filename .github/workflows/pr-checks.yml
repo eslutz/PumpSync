@@ -31,7 +31,7 @@ jobs:
           python3 Scripts/tests/validate-test-allocation.py
           python3 Scripts/tests/validate-swiftui-boundary.py
 
-      - name: Lint Swift and check formatting
+      - name: Lint Swift for formatting and code quality
         run: |
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace \
             ghcr.io/realm/swiftlint:latest \
@@ -46,8 +46,10 @@ jobs:
     name: iOS Unit Tests
     # Runs after the cheap Linux checks pass, so lint failures cost no macOS time.
     needs: checks
+    permissions:
+      contents: read
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
