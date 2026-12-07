@@ -3,10 +3,17 @@ name: PR Checks
 on:
   pull_request:
     branches: [main]
-    # Only app source and project changes start PR Checks and iOS Tests.
+    # Run for app, project, and CI validation changes.
     paths:
       - "PumpSync/**"
       - "PumpSync.xcodeproj/**"
+      - "PumpSyncTests/**"
+      - "PumpSyncUITests/**"
+      - "project.yml"
+      - ".github/workflows/pr-checks.yml"
+      - ".swiftlint*.yml"
+      - "Scripts/tests/**"
+      - "Scripts/ios/**"
 
 permissions:
   contents: read
@@ -34,13 +41,18 @@ jobs:
       - name: Lint Swift and check formatting
         run: |
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace \
-            ghcr.io/realm/swiftlint:latest \
+            ghcr.io/realm/swiftlint:0.65.1 \
             lint --strict --no-cache
 
       - name: Scan Swift for security issues
         run: |
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace \
             semgrep/semgrep:1.179.0 semgrep scan --config p/swift --disable-version-check --metrics off --error PumpSync/Sources
+
+      - name: Scan Swift code quality
+        run: |
+          docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace \
+            ghcr.io/realm/swiftlint:0.65.1 lint --config .swiftlint-quality.yml --strict --no-cache
 
   ios-tests:
     name: iOS Unit Tests
