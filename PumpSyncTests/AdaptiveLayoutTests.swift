@@ -40,7 +40,9 @@ final class AdaptiveLayoutTests: XCTestCase {
   func testAccessibilityTextFallsBackFromTwoPanesToOneColumn() {
     let layout = AdaptiveLayout.make(width: 1180, height: 820, isAccessibilitySize: true)
     XCTAssertEqual(layout.arrangement, .column)
-    XCTAssertTrue(layout.showsSettingsSplit)
+    XCTAssertFalse(layout.showsSettingsSplit, "The fixed Settings list column would break row titles mid-word")
+    XCTAssertFalse(AdaptiveLayout.make(width: 1032, height: 1376, isAccessibilitySize: true).showsSettingsSplit)
+    XCTAssertTrue(AdaptiveLayout.make(width: 1032, height: 1376).showsSettingsSplit)
   }
 
   func testPaneGeometryMatchesTheDrawnBoards() {
