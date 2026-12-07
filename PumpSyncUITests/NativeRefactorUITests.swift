@@ -111,13 +111,16 @@ final class NativeRefactorUITests: XCTestCase {
         // At maximum text size the account summary can push Change sign-in below the fold.
         open("EditSavedTandemAccount", app: app)
         XCTAssertTrue(app.secureTextFields["Tandem password"].waitForExistence(timeout: 5))
-        assertReadableText("PumpSync checks this sign-in with Tandem, finds your Tandem Source region, then saves the sign-in in this iPhone’s Keychain. It is never sent anywhere else.",
+        let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        assertReadableText("PumpSync checks this sign-in with Tandem, finds your Tandem Source region, then saves the sign-in in this \(device)’s Keychain. It is never sent anywhere else.",
             app: app, bodyLineHeight: bodyLineHeight, evidenceName: "native-typography-tandem-instructions")
         // Editing hides Back: Cancel returns to the account summary first.
         let cancel = app.navigationBars.buttons["Cancel"].firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 3))
         cancel.tap()
-        XCTAssertTrue(app.navigationBars.buttons.matching(identifier: "BackButton").firstMatch.waitForExistence(timeout: 5))
+        // The rebuilt summary starts at the top, where Change sign-in can be below the fold at maximum text size.
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.secureTextFields["Tandem password"].exists)
         back(app)
 
         open("AppleHealthLink", app: app)
@@ -247,6 +250,8 @@ final class NativeRefactorUITests: XCTestCase {
     }
 
     private func fixture(arguments: [String] = []) -> XCUIApplication {
+        // A previous run can leave an iPad in landscape, where tabs move to a sidebar.
+        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchArguments = ["--pumpsync-screenshot-mode", "--pumpsync-screenshot-diagnostics"] + arguments
         app.launchEnvironment["PUMPSYNC_SCREENSHOT_MODE"] = "1"
@@ -256,7 +261,13 @@ final class NativeRefactorUITests: XCTestCase {
 
     private func settings(_ app: XCUIApplication) {
         let tab = app.tabBars.buttons["Settings"]
-        if tab.exists { tab.tap() } else { app.buttons["Settings"].firstMatch.tap() }
+        if tab.exists { tab.tap(); return }
+        let button = app.buttons["Settings"].firstMatch
+        if button.waitForExistence(timeout: 2) { button.tap(); return }
+        // The iPad sidebar lists tabs as cells.
+        let cell = app.cells.containing(.staticText, identifier: "Settings").firstMatch
+        XCTAssertTrue(cell.waitForExistence(timeout: 5), "Could not find the Settings tab")
+        cell.tap()
     }
 
     private func developer(_ app: XCUIApplication) {
@@ -286,7 +297,9 @@ final class NativeRefactorUITests: XCTestCase {
 
     private func back(_ app: XCUIApplication) {
         let button = app.navigationBars.buttons.matching(identifier: "BackButton").firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 3))
+        // In the iPad split view the Settings list stays beside the page, so there is no Back to tap.
+        if !button.waitForExistence(timeout: 3), app.buttons["TandemAccountLink"].isHittable { return }
+        XCTAssertTrue(button.exists)
         button.tap()
     }
 

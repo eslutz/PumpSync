@@ -1410,6 +1410,7 @@ final class PumpSyncUITests: XCTestCase {
 
     navigate(to: "Settings", in: app)
     XCTAssertTrue(app.buttons["TandemAccountLink"].waitForExistence(timeout: 5))
+    showImportSettingsBesideListIfSplit(in: app)
     try await attachListingScreenshot(named: "ipad-pro-13-app-store-listing-03-settings-pumpsync.png", from: app)
 
     tapNavigationLink("Tandem account", in: app)
@@ -1461,6 +1462,7 @@ final class PumpSyncUITests: XCTestCase {
 
     navigate(to: "Settings", in: app)
     XCTAssertTrue(app.buttons["TandemAccountLink"].waitForExistence(timeout: 5))
+    showImportSettingsBesideListIfSplit(in: app)
     try await attachListingScreenshot(named: "iphone-6-7-app-store-listing-03-settings-pumpsync.png", from: app)
 
     tapNavigationLink("Tandem account", in: app)
@@ -1595,6 +1597,12 @@ final class PumpSyncUITests: XCTestCase {
     if status.exists {
       XCTAssertLessThan(status.frame.maxX, row.frame.minX, "The status card sits left of History")
     }
+    row.tap()
+    let saved = home.staticTexts["SyncSamplesSaved"]
+    XCTAssertTrue(saved.waitForExistence(timeout: 5))
+    let detailRow = home.cells.containing(.staticText, identifier: "SyncSamplesSaved").firstMatch
+    XCTAssertTrue(detailRow.exists)
+    XCTAssertLessThanOrEqual(detailRow.frame.width, 561, "Pushed pages keep one 560 pt column beside the sidebar")
     home.terminate()
 
     let portrait = launchScreenshotFixture(orientation: .portrait, launchArguments: ["--pumpsync-screenshot-initial-sync"])
@@ -1619,6 +1627,16 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(support.waitForExistence(timeout: 5))
     // The first page is chosen for the empty detail column.
     XCTAssertTrue(app.staticTexts["Username"].waitForExistence(timeout: 5), "Tandem account opens by default")
+    tapEditTandemAccount(in: app)
+    let usernameCell = app.cells.containing(.textField, identifier: "Tandem username").firstMatch
+    let save = app.buttons["Save changes"]
+    XCTAssertTrue(usernameCell.waitForExistence(timeout: 5))
+    XCTAssertTrue(save.exists)
+    if usernameCell.frame.width <= 521 {
+      XCTAssertEqual(save.frame.minX, usernameCell.frame.minX, accuracy: 2, "The pinned button shares the cards' edges")
+      XCTAssertEqual(save.frame.maxX, usernameCell.frame.maxX, accuracy: 2, "The pinned button shares the cards' edges")
+    }
+    cancelTandemEditing(in: app)
     support.tap()
     let diagnostics = app.buttons["Inspect source data"]
     XCTAssertTrue(diagnostics.waitForExistence(timeout: 5))
@@ -1641,6 +1659,110 @@ final class PumpSyncUITests: XCTestCase {
     XCUIDevice.shared.orientation = .landscapeLeft
     waitForWindowShape(landscape: true, in: app)
     XCTAssertTrue(diagnostics.waitForExistence(timeout: 5), "Support is still open after rotating back")
+
+    // A page opened from a Settings page keeps the cap too.
+    app.buttons["InsulinConcentrationLink"].tap()
+    let explanationLink = app.buttons["How insulin conversion works"]
+    XCTAssertTrue(explanationLink.waitForExistence(timeout: 5))
+    explanationLink.tap()
+    XCTAssertTrue(app.navigationBars["Insulin conversion"].waitForExistence(timeout: 5))
+    // A full-width row that only the pushed page has; the Settings list beside it also shows "U-100".
+    let factorRow = app.descendants(matching: .any).matching(NSPredicate(
+      format: "label == %@ AND value == %@", "U-100", "Multiply by 1")).firstMatch
+    XCTAssertTrue(factorRow.waitForExistence(timeout: 5))
+    XCTAssertGreaterThanOrEqual(factorRow.frame.minX, app.buttons["InsulinConcentrationLink"].frame.maxX,
+                                "The measured row is on the pushed page, beside the Settings list")
+    XCTAssertLessThanOrEqual(factorRow.frame.width, 521, "Pushed Settings pages are at most 520 pt wide")
+    XCTAssertGreaterThan(factorRow.frame.width, 300, "The measured row spans the page")
+  }
+
+  /// Settings keeps the pages opened from a Settings page when rotation switches it between its stack and split view.
+  func testSettingsKeepsOpenedPagesWhenItSwitchesContainers() throws {
+    guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Rotation switches Settings containers only on iPad") }
+    defer { XCUIDevice.shared.orientation = .portrait }
+    let app = launchScreenshotFixture(orientation: .portrait)
+    XCTAssertTrue(app.buttons["RecentSyncRow0"].waitForExistence(timeout: 5))
+    waitForWindowShape(landscape: false, in: app)
+    guard app.windows.firstMatch.frame.width < 760 else {
+      throw XCTSkip("This iPad shows the Settings split view in portrait too, so rotating does not switch containers")
+    }
+    navigate(to: "Settings", in: app)
+    tapNavigationLink("Insulin concentration", in: app)
+    let explanationLink = app.buttons["How insulin conversion works"]
+    revealFormControl(explanationLink, in: app)
+    explanationLink.tap()
+    let explanation = app.navigationBars["Insulin conversion"]
+    XCTAssertTrue(explanation.waitForExistence(timeout: 5))
+
+    XCUIDevice.shared.orientation = .landscapeLeft
+    waitForWindowShape(landscape: true, in: app)
+    let concentration = app.buttons["InsulinConcentrationLink"]
+    XCTAssertTrue(concentration.waitForExistence(timeout: 5))
+    XCTAssertTrue(concentration.isHittable, "Landscape shows the list beside the page")
+    XCTAssertTrue(explanation.waitForExistence(timeout: 5), "The opened page stays open in the split view")
+    attachScreenshot(named: "ipad-settings-split-keeps-opened-page", from: app)
+
+    XCUIDevice.shared.orientation = .portrait
+    waitForWindowShape(landscape: false, in: app)
+    XCTAssertTrue(explanation.waitForExistence(timeout: 5), "The opened page stays open back in the stack")
+    tapBack(in: app)
+    XCTAssertTrue(app.navigationBars["Insulin concentration"].waitForExistence(timeout: 5),
+                  "Back returns to the page it was opened from")
+  }
+
+  /// The docked keyboard must not make a portrait window look landscape and swap the setup step being typed into.
+  func testIPadKeyboardKeepsSetupInOneColumn() throws {
+    guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Only a wide iPad can reach two panes") }
+    let app = launchScreenshotFixture(orientation: .portrait, launchArguments: ["--pumpsync-screenshot-new-account"])
+    let start = app.buttons["GetStartedButton"]
+    XCTAssertTrue(start.waitForExistence(timeout: 5))
+    waitForWindowShape(landscape: false, in: app)
+    guard app.windows.firstMatch.frame.width >= 860 else {
+      throw XCTSkip("A portrait window this narrow cannot reach two panes with the keyboard up")
+    }
+    revealFormControl(start, in: app)
+    start.tap()
+    let username = app.textFields["Tandem username"]
+    XCTAssertTrue(username.waitForExistence(timeout: 5))
+    username.tap()
+    let focused = NSPredicate(format: "hasKeyboardFocus == true")
+    if XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: username)], timeout: 5) != .completed {
+      recordUIState(named: "ipad-setup-username-after-first-tap", in: app)
+      // The first tap after launch can only activate the window.
+      username.tap()
+    }
+    XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: username)], timeout: 5),
+                   .completed, "The username field takes keyboard focus")
+    // With a hardware keyboard connected, iPad shows only a shortcuts bar. Its keyboard button docks the full one,
+    // which is what can make a portrait window shorter than it is wide.
+    let keyboard = app.keyboards.firstMatch
+    if keyboard.waitForExistence(timeout: 5), keyboard.frame.height < 200 {
+      let show = keyboard.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@ OR identifier CONTAINS[c] %@",
+                                                       "keyboard", "keyboard")).firstMatch
+      if show.exists { show.tap() }
+    }
+    var isDocked = false
+    for _ in 0..<10 where !isDocked {
+      isDocked = keyboard.exists && keyboard.frame.height >= 200
+      if !isDocked { RunLoop.current.run(until: Date.now.addingTimeInterval(0.5)) }
+    }
+    guard isDocked else {
+      recordUIState(named: "ipad-portrait-setup-no-docked-keyboard", in: app)
+      throw XCTSkip("No full keyboard docked, so the window never became shorter than it is wide")
+    }
+    let window = app.windows.firstMatch.frame
+    XCTAssertLessThan(window.width, window.height)
+    XCTAssertGreaterThan(window.width, window.height - keyboard.frame.height,
+                         "The docked keyboard leaves the visible area wider than it is tall")
+    // Check while the keyboard is docked: typing sends hardware key events, which can collapse it to the bar again.
+    RunLoop.current.run(until: Date.now.addingTimeInterval(1))
+    let title = app.staticTexts["SetupTitle"]
+    XCTAssertTrue(title.exists)
+    XCTAssertLessThan(title.frame.maxY, username.frame.minY, "The header stays above the fields in one column")
+    XCTAssertTrue(username.value(forKey: "hasKeyboardFocus") as? Bool ?? false, "The field keeps keyboard focus")
+    attachScreenshot(named: "ipad-portrait-setup-keyboard", from: app)
+    username.typeText("pilot")
+    XCTAssertEqual(username.value as? String, "pilot", "The field kept what was typed")
   }
 
   /// Rotation set before launch can settle after the first frame; wait until the window has the wanted shape.
@@ -1752,7 +1874,8 @@ final class PumpSyncUITests: XCTestCase {
     let deadline = Date.now.addingTimeInterval(180)
     while Date.now < deadline {
       if dismissSyntheticPasswordPrompt(in: app) { continue }
-      if destination.exists && destination.isHittable {
+      // On iPad the floating tab bar covers the middle of the navigation bar, so its Back button shows it is on top.
+      if destination.exists && (destination.isHittable || destination.buttons["BackButton"].isHittable) {
         return
       } else if control.exists && control.isHittable {
         control.tap()
@@ -1764,13 +1887,24 @@ final class PumpSyncUITests: XCTestCase {
     XCTFail("The Tandem account screen must reopen after discarding a credential draft")
   }
 
+  /// In the Settings split view the Tandem account page opens beside the list, which would make listing shot 03 the
+  /// same as shot 06. Show the import settings there instead.
+  private func showImportSettingsBesideListIfSplit(in app: XCUIApplication) {
+    let concentration = app.buttons["InsulinConcentrationLink"]
+    guard app.staticTexts["Username"].exists, concentration.isHittable else { return }
+    concentration.tap()
+    XCTAssertTrue(app.buttons["Concentration-U-100"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.staticTexts["Username"].exists, "Shot 03 must differ from shot 06")
+  }
+
   /// Leaves the Tandem account page: Back in the Settings stack, or another page in the iPad split view, where the
   /// list stays beside the page and there is no Back.
   private func leaveTandemAccountPage(in app: XCUIApplication) {
     _ = dismissSyntheticPasswordPrompt(in: app)
-    let showsSettingsSplit = UIDevice.current.userInterfaceIdiom == .pad && app.windows.firstMatch.frame.width >= 760
-    if showsSettingsSplit {
-      app.buttons["AppleHealthLink"].tap()
+    // The list is hittable beside the page only in the split view; in the stack it is covered by the page.
+    let otherPage = app.buttons["AppleHealthLink"]
+    if otherPage.exists && otherPage.isHittable {
+      otherPage.tap()
       XCTAssertTrue(app.navigationBars["Apple Health"].waitForExistence(timeout: 10))
     } else {
       tapBack(in: app)
