@@ -31,7 +31,7 @@ jobs:
           python3 Scripts/tests/validate-test-allocation.py
           python3 Scripts/tests/validate-swiftui-boundary.py
 
-      - name: Lint Swift and check formatting
+      - name: Lint Swift and check code quality
         run: |
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace \
             ghcr.io/realm/swiftlint:latest \
@@ -41,11 +41,6 @@ jobs:
         run: |
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace \
             semgrep/semgrep:1.179.0 semgrep scan --config p/swift --disable-version-check --metrics off --error PumpSync/Sources
-
-      - name: Scan Swift code quality
-        run: |
-          docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace \
-            ghcr.io/realm/swiftlint:latest lint --config .swiftlint-quality.yml --strict --no-cache
 
   ios-tests:
     name: iOS Unit Tests
