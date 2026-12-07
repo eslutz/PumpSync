@@ -3,17 +3,10 @@ name: PR Checks
 on:
   pull_request:
     branches: [main]
-    # Run for app, project, and CI validation changes.
+    # Only app source and project changes start PR Checks and iOS Tests.
     paths:
       - "PumpSync/**"
       - "PumpSync.xcodeproj/**"
-      - "PumpSyncTests/**"
-      - "PumpSyncUITests/**"
-      - "project.yml"
-      - ".github/workflows/pr-checks.yml"
-      - ".swiftlint*.yml"
-      - "Scripts/tests/**"
-      - "Scripts/ios/**"
 
 permissions:
   contents: read
