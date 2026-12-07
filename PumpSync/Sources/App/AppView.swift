@@ -56,7 +56,8 @@ struct AppView: View {
             if tab == .sync {
               NavigationStack(path: $syncPath) {
                 SyncView(navigate: { syncPath.append($0) })
-                  .toolbarTitleDisplayMode(layout.arrangement == .twoPane ? .inline : .automatic)
+                  // `.large`, not `.automatic`: after `.inline`, `.automatic` keeps the inline title even when pulled down.
+                  .toolbarTitleDisplayMode(layout.arrangement == .twoPane ? .inline : .large)
               }
             } else {
               SettingsView(selection: $settingsSelection, routes: $settingsRoutes)

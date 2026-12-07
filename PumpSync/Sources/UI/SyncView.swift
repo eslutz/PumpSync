@@ -8,6 +8,8 @@ struct SyncView: View {
   @Environment(\.timeZone) private var timeZone
   @AppStorage(SyncHistoryRange.preferenceKey) private var syncHistoryRange = SyncHistoryRange.defaultRange
   @Environment(\.adaptiveLayout) private var layout
+  @State private var navigationBarReset = NavigationBarReset.idle
+  @State private var navigationBarResetID = 0
   let navigate: (SyncDestination) -> Void
 
   private var coordinator: SyncCoordinator { services.syncCoordinator }
@@ -51,7 +53,9 @@ struct SyncView: View {
     let status = SyncHomeStatus.make(state: state, lastSuccess: lastSuccess, health: health, now: now, calendar: localCalendar,
                                      nothingSavedYet: nothingSavedYet ? services.syncMetadataStore.metadata.initialImportRange : nil)
     return Group {
-      if layout.arrangement == .twoPane {
+      if navigationBarReset != .idle {
+        Color.groupedBackground.ignoresSafeArea()
+      } else if layout.arrangement == .twoPane {
         TwoPaneContainer {
           Form { statusSection(status, health: health) }
         } trailing: {
@@ -68,7 +72,28 @@ struct SyncView: View {
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) { syncNowButton(now: now, state: state) }
     }
+    .toolbarVisibility(navigationBarReset == .hidden ? .hidden : .automatic, for: .navigationBar)
+    .onChange(of: layout.arrangement) { oldArrangement, arrangement in
+      guard (oldArrangement == .twoPane) != (arrangement == .twoPane) else { return }
+      navigationBarReset = .hidden
+      navigationBarResetID += 1
+    }
+    .task(id: navigationBarResetID) {
+      // Each step needs a layout pass of its own, so the steps are a few frames apart.
+      while navigationBarReset != .idle {
+        do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+        navigationBarReset = navigationBarReset == .hidden ? .shown : .idle
+      }
+    }
   }
+
+  /// Puts the navigation bar back in step with the title mode when the home enters or leaves two panes.
+  ///
+  /// The bar keeps the height it had when the mode changed: leaving two panes, the large title stays collapsed until
+  /// the list is pulled down, and entering two panes, the left pane keeps the large title's top inset. So the bar is
+  /// hidden and shown again, which lays it out afresh, and the lists are created only after that, under the settled
+  /// bar.
+  private enum NavigationBarReset { case idle, hidden, shown }
 
   @ViewBuilder
   private func statusSection(_ status: SyncHomeStatus?, health: HealthAccessSummary) -> some View {
