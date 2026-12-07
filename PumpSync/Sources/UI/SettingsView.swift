@@ -36,10 +36,22 @@ struct SettingsView: View {
 private struct SettingsSplitView: View {
   @Binding var selection: SettingsPage?
   @Binding var routes: [SettingsRoute]
+  /// Counts the pages chosen in the list, the page already shown included, so the detail column moves VoiceOver to
+  /// the chosen page every time.
+  @State private var pageChoices = 0
 
   var body: some View {
     NavigationSplitView {
-      List(selection: $selection) {
+      List(selection: Binding(
+        get: { selection },
+        set: { page in
+          guard let page else { return }
+          // Choosing the page already shown goes back to its top, as choosing another page does.
+          if page == selection { routes = [] }
+          selection = page
+          pageChoices += 1
+        }
+      )) {
         SettingsList.Rows()
       }
       .environment(\.settingsRowsSelectPages, true)
@@ -50,7 +62,7 @@ private struct SettingsSplitView: View {
       .navigationSplitViewColumnWidth(min: LayoutMetrics.splitListMin, ideal: LayoutMetrics.splitListIdeal,
                                       max: LayoutMetrics.splitListMax)
     } detail: {
-      SettingsDetailColumn(page: selection ?? SettingsPage.splitDefault, routes: $routes)
+      SettingsDetailColumn(page: selection ?? SettingsPage.splitDefault, pageChoices: pageChoices, routes: $routes)
     }
     .navigationSplitViewStyle(.balanced)
     .onAppear { if selection == nil { selection = SettingsPage.splitDefault } }
@@ -59,11 +71,12 @@ private struct SettingsSplitView: View {
 
 /// The split view's detail column: the selected page and the pages opened from it.
 ///
-/// Choosing a page in the list leaves VoiceOver on the list row, so the column moves it to the page's title. The
-/// system draws the title out of the app's reach, so the column shows the title as a principal toolbar item of its
-/// own, which looks the same.
+/// Choosing a page in the list leaves VoiceOver on the list row, so the column moves it to the page's title each time
+/// a page is chosen, the page already shown included. The system draws the title out of the app's reach, so the
+/// column shows the title as a principal toolbar item of its own, which looks the same.
 private struct SettingsDetailColumn: View {
   let page: SettingsPage
+  let pageChoices: Int
   @Binding var routes: [SettingsRoute]
   @AccessibilityFocusState private var isTitleFocused: Bool
 
@@ -89,7 +102,7 @@ private struct SettingsDetailColumn: View {
           item.destination.modifier(SettingsPageWidth())
         }
     }
-    .onChange(of: page) { isTitleFocused = true }
+    .onChange(of: pageChoices) { isTitleFocused = true }
   }
 }
 
