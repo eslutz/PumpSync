@@ -7,7 +7,7 @@ import SwiftUI
 enum LayoutMetrics {
   /// Below this width the app uses one full-width column.
   static let compactMax: CGFloat = 600
-  /// From this width Settings shows a split view.
+  /// From this width Settings shows a split view, below accessibility text sizes.
   static let splitMin: CGFloat = 760
   /// From this width, in a window at least as wide as it is tall, setup and Sync home use two panes.
   static let twoPaneMin: CGFloat = 860
@@ -44,7 +44,8 @@ struct AdaptiveLayout: Equatable {
                                       columnWidth: 390, paneWidth: 390, paneGap: 32)
 
   let arrangement: Arrangement
-  /// Settings shows its list and the selected page side by side.
+  /// Settings shows its list and the selected page side by side. At accessibility text sizes Settings keeps the
+  /// stack, as two panes fall back to one column, because the fixed list column would break row titles mid-word.
   let showsSettingsSplit: Bool
   /// The app's content width, W.
   let width: CGFloat
@@ -64,7 +65,8 @@ struct AdaptiveLayout: Equatable {
   /// - Parameters:
   ///   - width: The app's content width, W.
   ///   - height: The app's content height, H.
-  ///   - isAccessibilitySize: Text is at an accessibility size (AX1 and up). Two panes then fall back to one column.
+  ///   - isAccessibilitySize: Text is at an accessibility size (AX1 and up). Two panes then fall back to one column,
+  ///     and Settings to its stack.
   ///   - columnMax: The column width cap, scaled for Dynamic Type.
   ///   - paneMax: The pane width cap, scaled for Dynamic Type.
   static func make(width: CGFloat, height: CGFloat, isAccessibilitySize: Bool = false,
@@ -81,7 +83,7 @@ struct AdaptiveLayout: Equatable {
     }
     let columnWidth = arrangement == .compact ? width : min(columnMax, max(0, width - 2 * LayoutMetrics.gutter))
     let paneWidth = min(paneMax, max(0, (width - 2 * LayoutMetrics.outerMin - gap) / 2))
-    return AdaptiveLayout(arrangement: arrangement, showsSettingsSplit: width >= LayoutMetrics.splitMin,
+    return AdaptiveLayout(arrangement: arrangement, showsSettingsSplit: width >= LayoutMetrics.splitMin && !isAccessibilitySize,
                           width: width, columnWidth: columnWidth, paneWidth: paneWidth, paneGap: gap)
   }
 }
