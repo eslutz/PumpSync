@@ -31,21 +31,19 @@ jobs:
           python3 Scripts/tests/validate-test-allocation.py
           python3 Scripts/tests/validate-swiftui-boundary.py
 
-      - name: Lint Swift and check code quality
+      - name: Lint Swift for formatting and code quality
         run: |
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace \
             ghcr.io/realm/swiftlint:latest \
             lint --strict --no-cache
 
-      - name: Scan Swift for security issues
-        run: |
-          docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace \
-            semgrep/semgrep:1.179.0 semgrep scan --config p/swift --disable-version-check --metrics off --error PumpSync/Sources
-
   ios-tests:
     name: iOS Unit Tests
     # Runs after the cheap Linux checks pass, so lint failures cost no macOS time.
     needs: checks
+    permissions:
+      contents: read
+      security-events: write
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -94,6 +92,12 @@ jobs:
           xcodegen generate
           git diff --exit-code -- PumpSync.xcodeproj
 
+      - name: Initialize CodeQL for Swift
+        uses: github/codeql-action/init@v4
+        with:
+          languages: swift
+          build-mode: manual
+
       # Unit tests only. UI tests and Dynamic Type checks run locally with
       # Scripts/ios/run-full-tests.sh (reported as "UI Tests (local)") or in Xcode Cloud.
       - name: Run unit tests
@@ -102,7 +106,14 @@ jobs:
         run: |
           mkdir -p TestResults/ci
           bash Scripts/ios/run-tests.sh -only-testing:PumpSyncTests \
-            -resultBundlePath TestResults/ci/unit.xcresult
+            -resultBundlePath TestResults/ci/unit.xcresult \
+            COMPILATION_CACHE_ENABLE_CACHING=NO SWIFT_ENABLE_COMPILE_CACHE=NO \
+            SWIFT_USE_INTEGRATED_DRIVER=NO
+
+      - name: Analyze Swift with CodeQL
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:swift
 
       - name: Upload test logs and summaries
         if: always()
