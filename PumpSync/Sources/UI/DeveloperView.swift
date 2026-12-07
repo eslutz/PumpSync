@@ -4,6 +4,8 @@ import Accessibility
 struct DeveloperView: View {
   @Environment(AppServices.self) private var services
   @State private var copiedInstallationID = false
+  /// The body text size, for the installation ID's shrunk single line.
+  @ScaledMetric(relativeTo: .body) private var bodySize: CGFloat = 17
 
   var body: some View {
     Form {
@@ -40,15 +42,23 @@ struct DeveloperView: View {
           Text(appVersion).foregroundStyle(.primary)
         }
         if let installationID = services.legacyInstallationID {
-          // The ID gets its own line under its label, so it never wraps mid-identifier.
+          // The ID gets its own line under its label. It stays on one line, shrunk to 80% at most when needed, and
+          // wraps at larger text sizes rather than being cut off.
           VStack(alignment: .leading, spacing: 4) {
             Text("Installation ID")
-            Text(installationID)
-              .font(.body.monospaced())
-              .foregroundStyle(.primary)
-              .lineLimit(1)
-              .minimumScaleFactor(0.8)
-              .textSelection(.enabled)
+            ViewThatFits(in: .horizontal) {
+              Text(installationID)
+                .font(.body.monospaced())
+                .lineLimit(1)
+              Text(installationID)
+                .font(.system(size: bodySize * 0.8, design: .monospaced))
+                .lineLimit(1)
+              Text(installationID)
+                .font(.body.monospaced())
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(.primary)
+            .textSelection(.enabled)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .accessibilityElement(children: .combine)
