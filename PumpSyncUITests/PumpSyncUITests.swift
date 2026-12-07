@@ -1571,8 +1571,9 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "setup-action-bar-scrolled-to-end", from: app)
   }
 
-  /// iPad landscape puts the setup header beside its form and the Sync status beside History; portrait keeps one
-  /// centred column.
+  /// iPad landscape puts the setup header beside its form and the Sync status beside History when the content beside
+  /// the tab sidebar is at least 860 pt wide; portrait, and a narrower landscape such as iPad mini's, keep one centred
+  /// column.
   func testIPadArrangesSetupAndSyncByWindowShape() throws {
     continueAfterFailure = true
     guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Two panes need an iPad-sized window") }
@@ -1583,8 +1584,13 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "ipad-landscape-setup-two-pane", from: landscape)
     let title = landscape.staticTexts["SetupTitle"]
     XCTAssertTrue(title.exists)
-    XCTAssertLessThan(title.frame.maxX, action.frame.minX, "The header sits in the left pane, the action in the right")
-    XCTAssertTrue(landscape.buttons["HistoryRange-pastTwoWeeks"].isHittable)
+    let setupWidth = contentWidth(in: landscape)
+    if setupWidth >= 864 {
+      XCTAssertLessThan(title.frame.maxX, action.frame.minX, "The header sits in the left pane, the action in the right")
+      XCTAssertTrue(landscape.buttons["HistoryRange-pastTwoWeeks"].isHittable)
+    } else if setupWidth < 856 {
+      XCTAssertLessThan(title.frame.maxY, action.frame.minY, "Below 860 pt the header stays above the action")
+    }
     landscape.terminate()
 
     let home = launchScreenshotFixture(orientation: .landscapeLeft, launchArguments: ["--pumpsync-screenshot-sync-success"])
@@ -1594,8 +1600,11 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "ipad-landscape-sync-two-pane", from: home)
     let status = home.staticTexts["SyncCompletionDetail"].exists
       ? home.staticTexts["SyncCompletionDetail"] : home.otherElements["SyncInlineStatus"]
-    if status.exists {
+    let homeWidth = contentWidth(in: home)
+    if status.exists && homeWidth >= 864 {
       XCTAssertLessThan(status.frame.maxX, row.frame.minX, "The status card sits left of History")
+    } else if status.exists && homeWidth < 856 {
+      XCTAssertLessThan(status.frame.maxY, row.frame.minY, "Below 860 pt the status card stays above History")
     }
     row.tap()
     let saved = home.staticTexts["SyncSamplesSaved"]
@@ -1763,6 +1772,15 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "ipad-portrait-setup-keyboard", from: app)
     username.typeText("pilot")
     XCTAssertEqual(username.value as? String, "pilot", "The field kept what was typed")
+  }
+
+  /// The width the app chooses its arrangement from: the window, less the iPad tab sidebar when it is showing. The tab
+  /// rows are inset by the same amount on each side of the sidebar.
+  private func contentWidth(in app: XCUIApplication) -> CGFloat {
+    let window = app.windows.firstMatch.frame
+    let tab = app.cells.containing(.staticText, identifier: "Settings").firstMatch
+    guard tab.exists, tab.frame.maxX < window.midX else { return window.width }
+    return window.width - (tab.frame.maxX + tab.frame.minX)
   }
 
   /// Rotation set before launch can settle after the first frame; wait until the window has the wanted shape.
