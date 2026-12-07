@@ -1684,7 +1684,9 @@ final class PumpSyncUITests: XCTestCase {
   }
 
   /// Rotating between one column and two panes leaves the Sync home as a fresh launch draws it: the large title opens
-  /// again in the column, and the status pane starts level with History in two panes.
+  /// again in the column, and in two panes the bar is inline and the status card starts level with the History heading,
+  /// not below it. The pane check guards iPad, which hasn't shown the 35 pt offset seen on the iPhone Duo; XCTest
+  /// can't rotate the Duo's inner screen.
   func testSyncHomeMatchesAFreshLaunchAfterRotating() throws {
     continueAfterFailure = true
     guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Two panes need an iPad-sized window") }
@@ -1694,7 +1696,10 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(fresh.buttons["RecentSyncRow0"].waitForExistence(timeout: 5))
     waitForWindowShape(landscape: true, in: fresh)
     guard contentWidth(in: fresh) >= 864 else { throw XCTSkip("Landscape is too narrow for two panes on this device") }
-    let freshStatusTop = try XCTUnwrap(twoPaneStatusTop(in: fresh), "A fresh landscape launch shows two panes")
+    assertStatusCardBesideHistory(in: fresh, "A fresh landscape launch")
+    let inlineBar = fresh.navigationBars["Sync"]
+    XCTAssertTrue(inlineBar.exists, "Two panes show the inline title")
+    let inlineBarHeight = inlineBar.frame.height
     fresh.terminate()
 
     let app = launchScreenshotFixture(orientation: .portrait, launchArguments: arguments)
@@ -1702,32 +1707,51 @@ final class PumpSyncUITests: XCTestCase {
     waitForWindowShape(landscape: false, in: app)
     let bar = app.navigationBars["Sync"]
     XCTAssertTrue(bar.waitForExistence(timeout: 5))
-    let freshBarHeight = bar.frame.height
+    let freshBarHeight = largeTitleBarHeight(bar, inlineHeight: inlineBarHeight)
+    XCTAssertGreaterThan(freshBarHeight, inlineBarHeight + 30, "A fresh portrait launch shows the large title")
 
     XCUIDevice.shared.orientation = .landscapeLeft
     waitForWindowShape(landscape: true, in: app)
-    let statusTop = try XCTUnwrap(twoPaneStatusTop(in: app), "Rotating to landscape shows two panes")
+    assertStatusCardBesideHistory(in: app, "After rotating to landscape")
+    XCTAssertEqual(bar.frame.height, inlineBarHeight, accuracy: 2, "Two panes show the inline title after rotating")
     attachScreenshot(named: "sync-home-rotated-to-two-panes", from: app)
-    XCTAssertEqual(statusTop, freshStatusTop, accuracy: 2, "The status pane starts where a fresh launch puts it")
 
     XCUIDevice.shared.orientation = .portrait
     waitForWindowShape(landscape: false, in: app)
     XCTAssertTrue(app.buttons["RecentSyncRow0"].waitForExistence(timeout: 5))
     XCTAssertTrue(bar.waitForExistence(timeout: 5))
     attachScreenshot(named: "sync-home-rotated-to-one-column", from: app)
-    XCTAssertEqual(bar.frame.height, freshBarHeight, accuracy: 2, "The large title opens again in one column")
+    let barHeight = largeTitleBarHeight(bar, inlineHeight: inlineBarHeight)
+    XCTAssertGreaterThan(barHeight, inlineBarHeight + 30, "The large title opens again in one column")
+    XCTAssertEqual(barHeight, freshBarHeight, accuracy: 2, "The bar is as tall as on a fresh launch")
   }
 
-  /// The top of the status card's text once the Sync home shows it beside History, or nil if it never does.
-  private func twoPaneStatusTop(in app: XCUIApplication) -> CGFloat? {
-    let row = app.buttons["RecentSyncRow0"]
+  /// Asserts that the Sync home shows the status card beside History, with the card's top above the bottom of the
+  /// History heading: level with it, not a large title's inset below it.
+  private func assertStatusCardBesideHistory(in app: XCUIApplication, _ moment: String,
+                                             file: StaticString = #filePath, line: UInt = #line) {
+    let heading = app.staticTexts["RecentSyncsHeading"]
+    let card = app.cells.containing(.any, identifier: "SyncInlineStatus").firstMatch
     for _ in 0..<20 {
-      let detail = app.staticTexts["SyncCompletionDetail"]
-      let status = detail.exists ? detail : app.otherElements["SyncInlineStatus"]
-      if status.exists && row.exists && status.frame.maxX < row.frame.minX { return status.frame.minY }
+      if card.exists && heading.exists && card.frame.maxX < heading.frame.minX {
+        print("SYNC HOME \(moment): card \(card.frame), heading \(heading.frame)")
+        XCTAssertLessThan(card.frame.minY, heading.frame.maxY,
+                          "\(moment), the status card starts level with History", file: file, line: line)
+        return
+      }
       Thread.sleep(forTimeInterval: 0.25)
     }
-    return nil
+    XCTFail("\(moment), the Sync home does not show the status card beside History", file: file, line: line)
+  }
+
+  /// The navigation bar's height once it has grown at least 30 pt taller than the inline bar, or after 2 seconds.
+  private func largeTitleBarHeight(_ bar: XCUIElement, inlineHeight: CGFloat) -> CGFloat {
+    for _ in 0..<8 {
+      if bar.frame.height > inlineHeight + 30 { break }
+      Thread.sleep(forTimeInterval: 0.25)
+    }
+    print("SYNC HOME bar \(bar.frame.height), inline \(inlineHeight)")
+    return bar.frame.height
   }
 
   /// On iPad, Settings shows the selected page beside the list, and the page stays open through rotation.
