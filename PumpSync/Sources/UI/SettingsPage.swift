@@ -12,6 +12,18 @@ enum SettingsPage: String, Hashable, CaseIterable, Identifiable {
   /// The page shown in the split view's detail column before anything is chosen.
   static let splitDefault = SettingsPage.tandemAccount
 
+  /// The page's title, the same as its own navigation title.
+  var title: LocalizedStringKey {
+    switch self {
+    case .tandemAccount: "Tandem account"
+    case .health: "Apple Health"
+    case .concentration: "Insulin concentration"
+    case .about: "How PumpSync works"
+    case .privacy: "Data and privacy"
+    case .support: "Support and diagnostics"
+    }
+  }
+
   @MainActor @ViewBuilder
   var destination: some View {
     switch self {
