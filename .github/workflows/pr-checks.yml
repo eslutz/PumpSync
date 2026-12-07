@@ -34,7 +34,7 @@ jobs:
       - name: Lint Swift and check formatting
         run: |
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace \
-            ghcr.io/realm/swiftlint:0.65.1 \
+            ghcr.io/realm/swiftlint:latest \
             lint --strict --no-cache
 
       - name: Scan Swift for security issues
@@ -45,7 +45,7 @@ jobs:
       - name: Scan Swift code quality
         run: |
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace \
-            ghcr.io/realm/swiftlint:0.65.1 lint --config .swiftlint-quality.yml --strict --no-cache
+            ghcr.io/realm/swiftlint:latest lint --config .swiftlint-quality.yml --strict --no-cache
 
   ios-tests:
     name: iOS Unit Tests
