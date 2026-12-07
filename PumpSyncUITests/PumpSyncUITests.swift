@@ -364,6 +364,40 @@ final class PumpSyncUITests: XCTestCase {
     XCTFail("VoiceOver could not reach \(requiredText); last speech: \(speech)")
   }
 
+  /// In the Settings split view, choosing a page with VoiceOver moves focus from the list row to the page's title.
+  @available(iOS 27.0, *)
+  func testVoiceOverSettingsSplitViewFocusesTheChosenPage() throws {
+    guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("The Settings split view needs an iPad") }
+    let voiceOver = XCUIDevice.shared.voiceOverService
+    defer { try? voiceOver.disable() }
+    try voiceOver.disable()
+    // Portrait: in landscape, XCTest's VoiceOver double tap on iOS 27.0 lands away from the element it targets.
+    let app = launchScreenshotFixture(orientation: .portrait)
+    XCTAssertTrue(app.buttons["RecentSyncRow0"].waitForExistence(timeout: 5))
+    waitForWindowShape(landscape: false, in: app)
+    navigate(to: "Settings", in: app)
+    let support = app.buttons["DeveloperLink"]
+    XCTAssertTrue(support.waitForExistence(timeout: 5))
+    guard app.staticTexts["Username"].waitForExistence(timeout: 5) else {
+      throw XCTSkip("This window shows Settings as one stack in portrait")
+    }
+    try enableVoiceOver()
+    try focusVoiceOver("Support and diagnostics")
+    support.doubleTap()
+    XCTAssertTrue(support.wait(for: \.isSelected, toEqual: true, timeout: 5), "VoiceOver chooses the page")
+    XCTAssertTrue(app.buttons["Inspect source data"].waitForExistence(timeout: 5))
+    var speech = ""
+    for _ in 0..<12 {
+      speech = try voiceOver.currentSpeech().utterance
+      if speech.contains("Heading") { break }
+      Thread.sleep(forTimeInterval: 0.25)
+    }
+    print("VOICEOVER settings-split-choice: \(speech)")
+    attachScreenshot(named: "voiceover-settings-split-choice", from: app)
+    XCTAssertTrue(speech.hasPrefix("Support and diagnostics") && speech.contains("Heading"),
+                  "VoiceOver moves to the chosen page's title: \(speech)")
+  }
+
   func testPreviewEntryPointsLiveOnlyInDiagnostics() {
     let app = launchScreenshotFixture()
     XCTAssertFalse(app.buttons["Preview Import"].exists)

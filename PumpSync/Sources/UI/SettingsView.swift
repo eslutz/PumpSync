@@ -58,9 +58,14 @@ private struct SettingsSplitView: View {
 }
 
 /// The split view's detail column: the selected page and the pages opened from it.
+///
+/// Choosing a page in the list leaves VoiceOver on the list row, so the column moves it to the page's title. The
+/// system draws the title out of the app's reach, so the column shows the title as a principal toolbar item of its
+/// own, which looks the same.
 private struct SettingsDetailColumn: View {
   let page: SettingsPage
   @Binding var routes: [SettingsRoute]
+  @AccessibilityFocusState private var isTitleFocused: Bool
 
   var body: some View {
     NavigationStack(path: Binding(
@@ -71,10 +76,20 @@ private struct SettingsDetailColumn: View {
         .id(page)
         .modifier(SettingsPageWidth())
         .toolbarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .principal) {
+            Text(page.title)
+              .font(.headline)
+              .lineLimit(1)
+              .accessibilityAddTraits(.isHeader)
+              .accessibilityFocused($isTitleFocused)
+          }
+        }
         .navigationDestination(for: SettingsStackItem.self) { item in
           item.destination.modifier(SettingsPageWidth())
         }
     }
+    .onChange(of: page) { isTitleFocused = true }
   }
 }
 
