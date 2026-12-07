@@ -212,9 +212,12 @@ private struct SetupActionBar<Actions: View>: ViewModifier {
   @Environment(\.adaptiveLayout) private var layout
   @State private var isContentUnderBar = false
 
-  /// In Column the buttons share the cards' edges; in Compact they keep the 16 pt gutters.
+  @Environment(\.setupActionsMaxWidth) private var containerWidth
+
+  /// In Column the buttons share the cards' edges; in Compact they keep the 16 pt gutters. A container that caps its
+  /// pages, such as the Settings split view's detail column, sets its own width.
   private var width: CGFloat {
-    maximumWidth ?? (layout.arrangement == .compact ? .infinity : layout.columnWidth)
+    maximumWidth ?? containerWidth ?? (layout.arrangement == .compact ? .infinity : layout.columnWidth)
   }
 
   func body(content: Content) -> some View {
@@ -248,4 +251,9 @@ private struct SetupActionBar<Actions: View>: ViewModifier {
           }
       }
   }
+}
+
+extension EnvironmentValues {
+  /// The width of pinned setup actions, set by a container that caps its pages; nil uses the layout's column width.
+  @Entry var setupActionsMaxWidth: CGFloat?
 }

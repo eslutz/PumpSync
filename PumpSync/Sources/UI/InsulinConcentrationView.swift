@@ -42,9 +42,7 @@ private struct InsulinConcentrationForm: View {
       }
 
       Section {
-        NavigationLink {
-          InsulinConversionExplanation()
-        } label: {
+        NavigationLink(value: SettingsStackItem.route(.insulinConversion)) {
           Label {
             Text("How insulin conversion works")
               .fixedSize(horizontal: false, vertical: true)
