@@ -1,0 +1,84 @@
+import SwiftUI
+
+/// A page opened from the Settings list.
+///
+/// The selected page lives in `AppView`, so it stays open when Settings switches between a pushed stack and a split
+/// view on rotation or resize.
+enum SettingsPage: String, Hashable, CaseIterable, Identifiable {
+  case tandemAccount, health, concentration, about, privacy, support
+
+  var id: String { rawValue }
+
+  /// The page shown in the split view's detail column before anything is chosen.
+  static let splitDefault = SettingsPage.tandemAccount
+
+  /// The page's title, the same as its own navigation title.
+  var title: LocalizedStringKey {
+    switch self {
+    case .tandemAccount: "Tandem account"
+    case .health: "Apple Health"
+    case .concentration: "Insulin concentration"
+    case .about: "How PumpSync works"
+    case .privacy: "Data and privacy"
+    case .support: "Support and diagnostics"
+    }
+  }
+
+  @MainActor @ViewBuilder
+  var destination: some View {
+    switch self {
+    case .tandemAccount: TandemCredentialForm()
+    case .health: HealthAccessView()
+    case .concentration: InsulinConcentrationView()
+    case .about: AboutPumpSyncView()
+    case .privacy: DataHandlingView()
+    case .support: DeveloperView()
+    }
+  }
+}
+
+/// A page opened from inside a Settings page.
+///
+/// Routes are held in `AppView` with the selection, so they survive Settings switching between its stack and split
+/// view. Deeper pages, such as a log entry, use ordinary links and close on a switch.
+enum SettingsRoute: Hashable {
+  case sourceData
+  case log(DiagnosticsLogDestination)
+  case insulinConversion
+
+  @MainActor @ViewBuilder
+  var destination: some View {
+    switch self {
+    case .sourceData: SourceDataRoute()
+    case .log(let destination): DiagnosticsLogView(destination: destination)
+    case .insulinConversion: InsulinConversionExplanation()
+    }
+  }
+}
+
+/// One screen in a Settings navigation stack: a page from the list, or a page opened from one.
+///
+/// Both the narrow stack and the split view's detail column use this one value type, so links inside Settings pages
+/// work in either container.
+enum SettingsStackItem: Hashable {
+  case page(SettingsPage)
+  case route(SettingsRoute)
+
+  var route: SettingsRoute? {
+    if case .route(let route) = self { route } else { nil }
+  }
+
+  @MainActor @ViewBuilder
+  var destination: some View {
+    switch self {
+    case .page(let page): page.destination
+    case .route(let route): route.destination
+    }
+  }
+}
+
+private struct SourceDataRoute: View {
+  @Environment(AppServices.self) private var services
+
+  var body: some View { RealImportPreviewView(services: services) }
+}

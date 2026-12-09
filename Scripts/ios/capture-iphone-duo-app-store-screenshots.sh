@@ -126,6 +126,10 @@ pixel_size() {
 # All listing capture scripts select, boot and style simulators the same way.
 UDID="$(bash "${ROOT_DIR}/Scripts/ios/select-listing-simulator.sh" "${DEVICE_NAME}")"
 xcrun simctl ui "${UDID}" appearance light
+# Both displays are captured minutes apart; a fixed status bar keeps their clocks and indicators identical.
+xcrun simctl status_bar "${UDID}" override --time "9:41" --batteryState charged --batteryLevel 100 \
+  --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4
+trap 'xcrun simctl status_bar "${UDID}" clear >/dev/null 2>&1 || true' EXIT
 xcode_developer_dir="$(xcode-select -p)"
 device_hub_app="${xcode_developer_dir}/../Applications/DeviceHub.app"
 open -a "${device_hub_app}" --args -CurrentDeviceUDID "${UDID}"

@@ -192,15 +192,68 @@ extension View {
       .listRowSeparator(.hidden)
   }
 
-  /// Pins setup actions to the bottom, within the readable width.
-  func setupActions(maximumWidth: CGFloat, @ViewBuilder _ actions: () -> some View) -> some View {
-    safeAreaInset(edge: .bottom, spacing: 0) {
-      VStack(spacing: 12) { actions() }
-        .padding(.horizontal, 16)
-        .frame(maxWidth: maximumWidth)
-        .padding(.top, 8)
-        .padding(.bottom, 16)
-        .frame(maxWidth: .infinity)
-    }
+  /// Pins setup actions to the bottom of a scrolling form, within the readable width.
+  ///
+  /// The bar is filled with the form's background, with a short fade above it, so scrolled text never shows
+  /// behind the buttons. A hairline marks its top edge only while content is under it.
+  /// - Parameters:
+  ///   - maximumWidth: The buttons' width cap. Nil follows the current column.
+  ///   - gutter: The margin on each side of the buttons; zero inside a pane, which has its own edges.
+  func setupActions(maximumWidth: CGFloat? = nil, gutter: CGFloat = LayoutMetrics.gutter,
+                    @ViewBuilder _ actions: () -> some View) -> some View {
+    modifier(SetupActionBar(maximumWidth: maximumWidth, gutter: gutter, actions: actions()))
   }
+}
+
+private struct SetupActionBar<Actions: View>: ViewModifier {
+  let maximumWidth: CGFloat?
+  let gutter: CGFloat
+  let actions: Actions
+  @Environment(\.adaptiveLayout) private var layout
+  @State private var isContentUnderBar = false
+
+  @Environment(\.setupActionsMaxWidth) private var containerWidth
+
+  /// In Column the buttons share the cards' edges; in Compact they keep the 16 pt gutters. A container that caps its
+  /// pages, such as the Settings split view's detail column, sets its own width.
+  private var width: CGFloat {
+    maximumWidth ?? containerWidth ?? (layout.arrangement == .compact ? .infinity : layout.columnWidth)
+  }
+
+  func body(content: Content) -> some View {
+    content
+      .onScrollGeometryChange(for: Bool.self) { geometry in
+        let visibleBottom = geometry.contentOffset.y + geometry.containerSize.height - geometry.contentInsets.bottom
+        return geometry.contentSize.height - visibleBottom > 1
+      } action: { _, isUnder in
+        isContentUnderBar = isUnder
+      }
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        VStack(spacing: 12) { actions }
+          .frame(maxWidth: width)
+          .padding(.horizontal, gutter)
+          .padding(.top, 8)
+          .padding(.bottom, 16)
+          .frame(maxWidth: .infinity)
+          .background(Color.groupedBackground.ignoresSafeArea(edges: .bottom))
+          .overlay(alignment: .top) {
+            if isContentUnderBar {
+              Divider().accessibilityHidden(true)
+            }
+          }
+          .background(alignment: .top) {
+            LinearGradient(colors: [Color.groupedBackground.opacity(0), Color.groupedBackground],
+                           startPoint: .top, endPoint: .bottom)
+              .frame(height: LayoutMetrics.actionBarFade)
+              .offset(y: -LayoutMetrics.actionBarFade)
+              .allowsHitTesting(false)
+              .accessibilityHidden(true)
+          }
+      }
+  }
+}
+
+extension EnvironmentValues {
+  /// The width of pinned setup actions, set by a container that caps its pages; nil uses the layout's column width.
+  @Entry var setupActionsMaxWidth: CGFloat?
 }

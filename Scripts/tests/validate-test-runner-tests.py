@@ -147,7 +147,9 @@ elif args == ['simctl', 'ui', 'stock', 'content_size']:
                             env=env, text=True, capture_output=True)
     assert result.returncode == 0, (result.stdout, result.stderr)
     actual = json.loads((root / 'args.json').read_text())
-    bundle = str((root / 'focused').resolve() / 'focused.xcresult')
+    # The script makes the results folder absolute with `cd` and `pwd`, which keep the path as given. Resolving it
+    # here would follow the macOS /var -> /private/var link in the temporary folder and never match.
+    bundle = str(root / 'focused' / 'focused.xcresult')
     assert actual == ['test', '-project', 'PumpSync.xcodeproj', '-scheme', 'PumpSync', '-destination',
                       'platform=iOS Simulator,id=stock', '-jobs', '1', '-parallel-testing-enabled', 'NO',
                       *tests, '-resultBundlePath', bundle], actual

@@ -8,6 +8,8 @@ extension Color {
   static let statusNegative = Color("StatusNegativeColor")
   /// Secondary text that keeps 7:1 contrast on grouped backgrounds in both appearances.
   static let secondaryText = Color("SecondaryTextColor")
+  /// The grouped-form background (background-grouped), for surfaces drawn over a form such as the setup action bar.
+  static let groupedBackground = Color("GroupedBackgroundColor")
 }
 
 /// A grouped-form section header in the high-contrast secondary color.
