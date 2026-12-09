@@ -23,8 +23,8 @@ private struct PumpTimestamp {
         let iso = base + (zoneSuffix.isEmpty ? "Z" : String(zoneSuffix))
         guard let wall = try? style.parse(iso),
               let fractionTicks = Int64(fraction + String(repeating: "0", count: 7 - fraction.count)) else { return nil }
-        // Resolve offsets on either side of a transition. .NET uses the standard
-        // time offset for both repeated and nonexistent local wall-clock values.
+        // Resolve offsets on either side of a transition, using the standard time
+        // offset for both repeated and nonexistent local wall-clock values.
         let before = wall.addingTimeInterval(-86400)
         let after = wall.addingTimeInterval(86400)
         let beforeOffset = zone.secondsFromGMT(for: before)
@@ -215,8 +215,8 @@ enum TandemPumpReports {
             let begin = start.point.timestamp
             let end = next.point.timestamp
             guard end.ticks > begin.ticks, end.ticks > window.lowerBound, begin.ticks < window.upperBound else { continue }
-            // Reference code casts TimeSpan.TotalHours (a Double) to .NET
-            // Decimal before multiplication, preserving 15 significant digits.
+            // Round the duration in hours to 15 significant digits as a Decimal
+            // before multiplying, so amounts match the golden fixture.
             let hours = Double(end.ticks - begin.ticks) / 36_000_000_000
             guard let decimalHours = Decimal(string: String(format: "%.15g", hours), locale: Locale(identifier: "en_US_POSIX")) else {
                 throw DirectTandemError.invalidResponse
