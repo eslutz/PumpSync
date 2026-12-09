@@ -28,8 +28,7 @@ final class DirectTandemDataSourceTests: XCTestCase {
               minDate: start, maxDate: end, timeZoneIdentifier: "America/New_York")
     }
 
-    // Exported from the real C# TandemEventClient and TandemSampleNormalizer at
-    // backend 35ec09bb2690356a6849bd3819abdeed92b40d49 using only synthetic input.
+    // Golden values for the normalizer, generated from synthetic input only.
     func testFallBackGoldenMatchesEveryNormalizedField() throws {
         let expected = try JSONCodec.decoder.decode([SampleDTO].self, from: fixture("tandem-expected-samples"))
         XCTAssertEqual(expected.count, 6)
