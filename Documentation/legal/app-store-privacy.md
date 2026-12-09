@@ -37,8 +37,6 @@ Outbound network hosts in the app are limited to Tandem:
 - US: `tdcservices.tandemdiabetes.com`, `source.tandemdiabetes.com`, `sso.tandemdiabetes.com`
 - EU: `tdcservices.eu.tandemdiabetes.com`, `source.eu.tandemdiabetes.com`
 
-The two former PumpSync service URLs remain in `Storage/SyncMetadataStore.swift` only as strings. Upgrades compare stored sync records against them during migration. No request is sent to them. `Tandem/LegacyConnectionCleanup.swift` deletes old service credentials and preferences after an upgrade.
-
 The app links no third-party SDKs. It has no analytics, advertising, crash-reporting service, or account system.
 
 ## Recommended App Store Connect answers
@@ -113,6 +111,7 @@ Use this wording in App Review notes and public support material:
 
 ## History
 
+- 2026-12-09: Removed the note on former service URLs and upgrade cleanup. The app no longer contains either.
 - 2026-12-03: Support bundles emailed to support are declared as Crash Data, Performance Data, and Other Diagnostic Data, per Eric's decision after review.
 - 2026-12-03: Rewritten for the direct Tandem client. Removed the hosted service, App Attest, subscription, and Sample Preview answers, which applied only to builds before 2026-11-21. Those answers are in git history.
 - 2026-08-15: First version, for service-backed builds.

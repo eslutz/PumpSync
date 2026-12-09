@@ -9,7 +9,6 @@ final class AppServices {
   let previewSource: DataSourceMode
   let dataSource: any TandemDataSource
   let credentialStore: TandemCredentialStore
-  let legacyInstallationID: String?
   let diagnosticsLogStore: DiagnosticsLogStore
   let nativeDiagnosticsStore: NativeDiagnosticsStore
   let insulinConcentrationStore: InsulinConcentrationStore
@@ -28,7 +27,6 @@ final class AppServices {
     previewSource = fixturePersistence == nil ? .tandemSource : .syntheticDemo
     self.dataSource = dataSource
     self.credentialStore = credentialStore
-    legacyInstallationID = AppConstants.legacyInstallationID(defaults: defaults)
     let diagnostics = DiagnosticsLogStore(defaults: defaults)
     diagnosticsLogStore = diagnostics
     let nativeDiagnostics = NativeDiagnosticsStore(defaults: defaults)
@@ -93,15 +91,8 @@ final class AppServices {
     do {
       try store.delete()
       if !arguments.contains("--pumpsync-screenshot-new-account") {
-        defaults.set("B9871802-191D-40DA-A8F0-28432FA23762", forKey: InstallStateReconciler.legacyInstallationIdKey)
         let credentials = TandemCredentials(username: "demo@pumpsync.app", password: "synthetic-only", region: "us")
-        if arguments.contains("--pumpsync-screenshot-legacy-account") {
-          // Older installations saved this payload before direct validation existed.
-          try keychain.writeData(try JSONEncoder().encode(credentials), account: "tandem-source-credentials")
-          store.refreshStatus()
-        } else {
-          try store.saveValidated(credentials)
-        }
+        try store.saveValidated(credentials)
       }
     } catch { preconditionFailure("Could not prepare the isolated test account") }
     let services = AppServices(dataSource: ScreenshotDataSource(state: AppLaunchEnvironment.screenshotPreviewState),
@@ -238,7 +229,6 @@ private struct InstallScopedCredentialStorage: TandemCredentialPersistence {
 
   private func prepare() throws {
     _ = try InstallStateReconciler.reconcile { try keychain.deleteAll() }
-    try LegacyConnectionCleanup.run(in: keychain, defaults: .standard)
   }
 
   func readData(account: String) throws -> Data? {

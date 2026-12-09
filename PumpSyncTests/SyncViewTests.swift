@@ -203,7 +203,6 @@ final class SyncViewTests: XCTestCase {
   func testReadinessMessagePromptsForTandemAccount() {
     XCTAssertEqual(
       SyncView.readinessMessage(
-        needsReconnect: false,
         hasValidatedCredentials: false,
         hasAnyHealthWritePermission: false
       ),
@@ -214,7 +213,6 @@ final class SyncViewTests: XCTestCase {
   func testReadinessMessagePromptsForHealthWriteAccessAfterCredentialsAreValidated() {
     XCTAssertEqual(
       SyncView.readinessMessage(
-        needsReconnect: false,
         hasValidatedCredentials: true,
         hasAnyHealthWritePermission: false
       ),
@@ -222,15 +220,8 @@ final class SyncViewTests: XCTestCase {
     )
   }
 
-  func testLegacyAccountRequiresExplicitReconnectBeforeHealthSetup() {
-    XCTAssertEqual(SyncView.readinessMessage(
-      needsReconnect: true, hasValidatedCredentials: false, hasAnyHealthWritePermission: false
-    ), "Reconnect your saved account to sync directly with Tandem.")
-  }
-
   func testReadinessMessageIsNilWhenReady() {
     XCTAssertNil(SyncView.readinessMessage(
-      needsReconnect: false,
       hasValidatedCredentials: true,
       hasAnyHealthWritePermission: true
     ))

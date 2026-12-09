@@ -187,16 +187,6 @@ final class PumpSyncUITests: XCTestCase {
     navigate(to: "Settings", in: app)
     for title in ["Tandem account", "Apple Health", "Insulin concentration", "Data and privacy", "How PumpSync works", "Support and diagnostics"] {
       tapNavigationLink(title, in: app)
-      var installationIDPrefix: String?
-      if title == "Support and diagnostics" {
-        let row = app.staticTexts["InstallationIDRow"]
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        let label = row.label
-        let identifierRange = try XCTUnwrap(label.range(
-          of: "[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}",
-          options: .regularExpression))
-        installationIDPrefix = String(label[identifierRange].prefix(8))
-      }
       try enableVoiceOver()
       let speech = try recordVoiceOverScreen(title, maximum: 38)
       XCTAssertTrue(speech.contains { $0.contains("Heading") })
@@ -208,12 +198,6 @@ final class PumpSyncUITests: XCTestCase {
       if title == "Insulin concentration" {
         let concentrationSpeech = try XCTUnwrap(speech.first { $0.contains("U-100") })
         XCTAssertEqual(concentrationSpeech.components(separatedBy: "U-100").count - 1, 1)
-      }
-      if let installationIDPrefix {
-        let installationSpeech = try XCTUnwrap(speech.first { $0.hasPrefix("Installation ID") })
-        // Apple's speech snapshot may truncate the second UUID. Its prefix
-        // still detects the duplicated native label/value announcement.
-        XCTAssertEqual(installationSpeech.components(separatedBy: installationIDPrefix).count - 1, 1)
       }
       try voiceOver.disable()
       tapBack(in: app)
@@ -860,26 +844,6 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "review-developer-native-diagnostics", from: app)
   }
 
-  func testInstallationIDCopiesFromExplicitAction() {
-    let app = launchScreenshotFixture()
-    navigate(to: "Settings", in: app)
-    tapNavigationLink("Support and diagnostics", in: app)
-    let row = app.staticTexts["InstallationIDRow"]
-    XCTAssertTrue(row.waitForExistence(timeout: 5))
-    let installationLabel = row.label
-    XCTAssertTrue(installationLabel.contains("Installation ID"))
-    let identifierRange = installationLabel.range(
-      of: "[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}",
-      options: .regularExpression)
-    XCTAssertNotNil(identifierRange, "The native row must include its installation UUID")
-    let copy = app.buttons["Copy installation ID"].firstMatch
-    revealFormControl(copy, in: app)
-    copy.tap()
-    XCTAssertTrue(app.buttons["Installation ID copied"].waitForExistence(timeout: 3))
-    XCTAssertEqual(row.label, installationLabel)
-    attachScreenshot(named: "installation-id-copied", from: app)
-  }
-
   func testDeveloperDiagnosticsActionsUseUniqueAccessibleNames() {
     let app = launchScreenshotFixture()
 
@@ -1099,24 +1063,6 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertFalse(app.descendants(matching: .any)["SyncDependencyChips"].firstMatch.exists)
     XCTAssertFalse(app.buttons["HistoryRangeMenu"].exists)
     attachScreenshot(named: "ready-for-new-records", from: app)
-  }
-
-  func testUpgradedAccountRequiresExplicitReconnect() {
-    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-legacy-account"])
-    let reconnect = app.buttons["Reconnect to Tandem"]
-    XCTAssertFalse(app.buttons["Sync now"].exists)
-    XCTAssertTrue(reconnect.wait(for: \.isHittable, toEqual: true, timeout: 5))
-    attachScreenshot(named: "setup-reconnect", from: app)
-    reconnect.tap()
-    XCTAssertTrue(app.navigationBars["Tandem account"].waitForExistence(timeout: 5))
-    let reconnectSaved = app.buttons["Reconnect to Tandem"]
-    XCTAssertTrue(reconnectSaved.wait(for: \.isHittable, toEqual: true, timeout: 5))
-    reconnectSaved.tap()
-    XCTAssertTrue(reconnectSaved.waitForNonExistence(timeout: 5))
-    XCTAssertTrue(app.staticTexts["Username"].exists)
-    tapBack(in: app)
-    XCTAssertTrue(app.buttons["Start first import"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.buttons["Start first import"].isEnabled)
   }
 
   func testSyncShowsHealthSetupBeforeAnUnavailableImport() {
