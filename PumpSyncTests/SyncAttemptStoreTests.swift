@@ -3,32 +3,6 @@ import XCTest
 
 @MainActor
 final class SyncAttemptStoreTests: XCTestCase {
-  func testLegacyHistoryDecodesAndRequestLinksAreBoundedAndSanitized() throws {
-    let suite = "AttemptLinks.\(UUID())"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let request = UUID().uuidString
-    let link: [String: Any] = ["requestID": request, "endpoint": "sync", "responseReceived": true,
-                               "backendCorrelationID": "private-account", "traceID": "private-token"]
-    let legacy: [String: Any] = [
-      "operationID": UUID().uuidString, "trigger": "background", "startedAt": 0,
-      "stage": "recovering", "outcome": "blocked", "reason": ["recovery": ["_0": "missingEntitlement"]],
-      "backendCorrelationID": "secret@example.com",
-      "requestLinks": Array(repeating: link, count: 34)
-    ]
-    defaults.set(try JSONSerialization.data(withJSONObject: ["history": [legacy]]), forKey: "sync-attempt-history-v1")
-    let store = SyncAttemptStore(defaults: defaults, now: Date(timeIntervalSinceReferenceDate: 0))
-    let attempt = try XCTUnwrap(store.history.first)
-    XCTAssertEqual(attempt.reason, .recovery(.missingEntitlement))
-    XCTAssertEqual(attempt.requestLinks.count, 32)
-    XCTAssertNil(attempt.requestLinks.first?.backendCorrelationID)
-    XCTAssertNil(attempt.requestLinks.first?.traceID)
-    XCTAssertNil(attempt.backendCorrelationID)
-    let description = SyncAttemptStore.description(attempt)
-    XCTAssertTrue(description.contains(request))
-    XCTAssertFalse(description.contains("private-"))
-  }
-
   func testRestartInterruptsActiveAttempt() throws {
     let suite = "AttemptRestart.\(UUID())"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

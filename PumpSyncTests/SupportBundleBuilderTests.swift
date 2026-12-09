@@ -3,7 +3,7 @@ import XCTest
 
 final class SupportBundleBuilderTests: XCTestCase {
   func testAttemptHistoryExplainsEarlyFailuresEvenWhenLogTailIsEmpty() {
-    let attempt = SyncAttempt(operationID: UUID(), trigger: .background, startedAt: Date(timeIntervalSince1970: 0), stage: .validating, outcome: .blocked, reason: .credentials, durationSeconds: 2, backendCorrelationID: nil)
+    let attempt = SyncAttempt(operationID: UUID(), trigger: .background, startedAt: Date(timeIntervalSince1970: 0), stage: .validating, outcome: .blocked, reason: .credentials, durationSeconds: 2)
     let context = SupportBundleContext(bundleInfo: AppBundleInfo(version: "1.0.0", build: "37"), systemVersion: "27", deviceModel: "iPhone", syncMetadata: SyncMetadata(lastAttemptAt: nil, lastSuccessfulSyncAt: nil, lastSampleCount: 0, lastImportedCount: 0, lastErrorMessage: nil), appDiagnostics: [], nativeDiagnostics: [], syncAttempts: [attempt])
     let bundle = SupportBundleBuilder.build(context: context)
     XCTAssertTrue(bundle.contains("## Owned sync attempts"))

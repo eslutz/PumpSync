@@ -31,13 +31,6 @@ enum DeviceCopy {
     }
   }
 
-  static func reconnectSavedSignIn(_ device: Device) -> String {
-    switch device {
-    case .iPhone: String(localized: "Use the sign-in saved on this iPhone to connect directly to Tandem.")
-    case .iPad: String(localized: "Use the sign-in saved on this iPad to connect directly to Tandem.")
-    }
-  }
-
   static func removalExplanation(_ device: Device) -> String {
     switch device {
     case .iPhone:

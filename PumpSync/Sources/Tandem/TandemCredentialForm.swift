@@ -105,20 +105,6 @@ struct TandemCredentialForm: View {
   private var accountScreen: some View {
     if showsSavedAccount {
       Form {
-        if services.credentialStore.needsDirectReconnect {
-          Section {
-            Button {
-              validation.start { await reconnectSavedAccount() }
-            } label: {
-              if isValidating { ProgressView("Connecting to Tandem…") }
-              else { Text("Reconnect to Tandem") }
-            }
-            .disabled(accountActionsDisabled)
-          } footer: {
-            Text(DeviceCopy.reconnectSavedSignIn(DeviceCopy.current))
-              .foregroundStyle(Color.secondaryText)
-          }
-        }
         SavedTandemAccountSummary(
           username: baselineUsername, region: baselineRegion,
           isConnected: services.credentialStore.hasValidatedCredentials,
@@ -313,16 +299,6 @@ struct TandemCredentialForm: View {
 
   private func load() {
     draft.load(credentialStore: services.credentialStore, diagnostics: services.diagnosticsLogStore)
-  }
-
-  private func reconnectSavedAccount() async {
-    do {
-      guard services.credentialStore.needsDirectReconnect,
-            let credentials = try services.credentialStore.load() else { return }
-      await validateAndSave(credentials)
-    } catch {
-      alert = CredentialAlert(title: "Account unavailable", message: "Unlock your device and try again.")
-    }
   }
 
   private func validateAndSave(_ entered: TandemCredentials, detectingRegion: Bool = false) async {

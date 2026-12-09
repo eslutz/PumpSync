@@ -9,10 +9,4 @@ enum AppConstants {
   static let privacyPolicyURL = URL(string: "https://pumpsync.ericslutz.dev/privacy/")!
   /// Opens the Health app, where people change PumpSync's write access.
   static let healthAppURL = URL(string: "x-apple-health://")!
-
-  /// Only upgrades can have an identifier associated with legacy hosted metadata.
-  static func legacyInstallationID(defaults: UserDefaults = .standard) -> String? {
-    guard let value = defaults.string(forKey: InstallStateReconciler.legacyInstallationIdKey), UUID(uuidString: value) != nil else { return nil }
-    return value
-  }
 }
