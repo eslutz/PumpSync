@@ -20,6 +20,18 @@ private struct InsulinConcentrationForm: View {
       Section {
         ForEach(InsulinConcentration.allCases) { choice in
           InsulinConcentrationRow(concentration: choice, isSelected: choice == concentration) { choose(choice) }
+            // Anchored to the row, so in regular width the popover points at the choice being confirmed.
+            .confirmationDialog(
+              InsulinConcentrationPresentation.confirmationTitle(for: choice),
+              isPresented: Binding(get: { pendingConcentration == choice },
+                                   set: { if !$0 { pendingConcentration = nil } }),
+              titleVisibility: .visible
+            ) {
+              Button("Use \(choice.title)") { concentration = choice }
+              Button("Cancel", role: .cancel) {}
+            } message: {
+              Text(InsulinConcentrationPresentation.confirmationMessage(for: choice))
+            }
         }
       } header: {
         SectionHeader("Concentration in your pump")
@@ -30,9 +42,7 @@ private struct InsulinConcentrationForm: View {
       }
 
       Section {
-        NavigationLink {
-          InsulinConversionExplanation()
-        } label: {
+        NavigationLink(value: SettingsStackItem.route(.insulinConversion)) {
           Label {
             Text("How insulin conversion works")
               .fixedSize(horizontal: false, vertical: true)
@@ -44,17 +54,6 @@ private struct InsulinConcentrationForm: View {
     }
     .navigationTitle("Insulin concentration")
     .navigationBarTitleDisplayMode(.inline)
-    .confirmationDialog(
-      pendingConcentration.map { InsulinConcentrationPresentation.confirmationTitle(for: $0) } ?? "",
-      isPresented: Binding(get: { pendingConcentration != nil }, set: { if !$0 { pendingConcentration = nil } }),
-      titleVisibility: .visible,
-      presenting: pendingConcentration
-    ) { choice in
-      Button("Use \(choice.title)") { concentration = choice }
-      Button("Cancel", role: .cancel) {}
-    } message: { choice in
-      Text(InsulinConcentrationPresentation.confirmationMessage(for: choice))
-    }
   }
 
   /// A non-standard value multiplies every dose saved to Apple Health, so it needs a second look.

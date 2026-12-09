@@ -4,11 +4,13 @@ import Accessibility
 struct DeveloperView: View {
   @Environment(AppServices.self) private var services
   @State private var copiedInstallationID = false
+  /// The body text size, for the installation ID's shrunk single line.
+  @ScaledMetric(relativeTo: .body) private var bodySize: CGFloat = 17
 
   var body: some View {
     Form {
       Section {
-        NavigationLink { RealImportPreviewView(services: services) } label: {
+        NavigationLink(value: SettingsStackItem.route(.sourceData)) {
           Label("Inspect source data", systemImage: "doc.text.magnifyingglass")
         }
         .disabled(inspectUnavailableReason != nil)
@@ -40,11 +42,26 @@ struct DeveloperView: View {
           Text(appVersion).foregroundStyle(.primary)
         }
         if let installationID = services.legacyInstallationID {
-          LabeledContent("Installation ID") {
-            Text(installationID)
-              .foregroundStyle(.primary)
-              .fixedSize(horizontal: false, vertical: true)
+          // The ID gets its own line under its label. It stays on one line, shrunk to 80% at most when needed, and
+          // wraps at larger text sizes rather than being cut off.
+          VStack(alignment: .leading, spacing: 4) {
+            Text("Installation ID")
+            ViewThatFits(in: .horizontal) {
+              Text(installationID)
+                .font(.body.monospaced())
+                .lineLimit(1)
+              Text(installationID)
+                .font(.system(size: bodySize * 0.8, design: .monospaced))
+                .lineLimit(1)
+              Text(installationID)
+                .font(.body.monospaced())
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(.primary)
+            .textSelection(.enabled)
           }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .accessibilityElement(children: .combine)
           .accessibilityIdentifier("InstallationIDRow")
           .contextMenu { Button("Copy installation ID", systemImage: "doc.on.doc", action: copyInstallationID) }
           .accessibilityAction(named: "Copy", copyInstallationID)
@@ -56,6 +73,7 @@ struct DeveloperView: View {
       .headerProminence(.increased)
     }
     .navigationTitle("Support and diagnostics")
+    .toolbarTitleDisplayMode(.inline)
   }
 
   private var inspectUnavailableReason: String? {
@@ -71,7 +89,7 @@ struct DeveloperView: View {
   }
 
   private func logLink(_ destination: DiagnosticsLogDestination) -> some View {
-    NavigationLink { DiagnosticsLogView(destination: destination) } label: {
+    NavigationLink(value: SettingsStackItem.route(.log(destination))) {
       Label(destination.title, systemImage: destination.systemImage)
     }
     .accessibilityIdentifier(destination.rawValue + "LogLink")
