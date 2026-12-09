@@ -4,8 +4,6 @@
 
 This repository owns the SwiftUI iOS app, App Store/TestFlight material, and iOS CI. Application code is in `PumpSync/Sources/`, grouped into `App`, `Health`, `Networking`, `Storage`, `Sync`, `Tandem`, and `UI`. Unit tests live in `PumpSyncTests/`. UI and screenshot tests live in `PumpSyncUITests/`. Store submission assets and reference material belong in `Documentation/app-store/`. `project.yml` is the XcodeGen source of truth.
 
-Do not add backend code, Dockerfiles, Bicep, deployment workflows, or backend runbooks here.
-
 ## Build, Test, and Development Commands
 
 ```sh
@@ -43,6 +41,5 @@ Never commit credentials, service tokens, signing material, or live user health 
 
 ## Related Project Guides
 
-- [Backend](../PumpSync.backend/AGENTS.md)
 - [Website](../PumpSync.website/AGENTS.md)
 - [Wiki](../PumpSync.wiki/AGENTS.md)
