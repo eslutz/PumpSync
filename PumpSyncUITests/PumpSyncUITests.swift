@@ -793,6 +793,10 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertEqual(title.label, "Running your first sync")
     XCTAssertFalse(running.buttons["HistoryRange-pastWeek"].exists)
     XCTAssertFalse(running.buttons["SyncNowButton"].isEnabled)
+    if contentWidth(in: running) < 856 {
+      XCTAssertFalse(running.descendants(matching: .any)["EmptyHistory"].firstMatch.exists,
+                     "One column shows no History until the first sync finishes")
+    }
     attachScreenshot(named: "first-import-in-progress", from: running)
   }
 
@@ -1627,6 +1631,22 @@ final class PumpSyncUITests: XCTestCase {
     let window = portrait.windows.firstMatch.frame
     XCTAssertLessThanOrEqual(portraitAction.frame.width, 560 * 1.5, "Portrait keeps one capped column")
     XCTAssertEqual(portraitAction.frame.midX, window.midX, accuracy: 2, "The column is centred")
+  }
+
+  /// In two panes, History shows its placeholder while the first sync runs, so the right pane is never blank.
+  func testIPadTwoPaneFirstSyncShowsHistoryPlaceholder() throws {
+    guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Two panes need an iPad-sized window") }
+    defer { XCUIDevice.shared.orientation = .portrait }
+    let app = launchScreenshotFixture(orientation: .landscapeLeft,
+                                      launchArguments: ["--pumpsync-screenshot-initial-sync", "--pumpsync-screenshot-syncing"])
+    let title = app.staticTexts["SyncProgressTitle"]
+    XCTAssertTrue(title.waitForExistence(timeout: 5))
+    waitForWindowShape(landscape: true, in: app)
+    guard contentWidth(in: app) >= 864 else { throw XCTSkip("This iPad's landscape keeps one column") }
+    let placeholder = app.descendants(matching: .any)["EmptyHistory"].firstMatch
+    XCTAssertTrue(placeholder.waitForExistence(timeout: 5))
+    XCTAssertLessThan(title.frame.maxX, placeholder.frame.minX, "The placeholder sits in the History pane")
+    attachScreenshot(named: "ipad-first-sync-history-placeholder", from: app)
   }
 
   /// Rotating between one column and two panes leaves the Sync home as a fresh launch draws it: the large title opens
