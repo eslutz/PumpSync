@@ -13,7 +13,7 @@ final class DeviceCopyTests: XCTestCase {
   func testIPadNamesTheIPadEverywhere() {
     let sentences = [
       DeviceCopy.signInStaysOnDevice(.iPad), DeviceCopy.healthConfirmation(.iPad),
-      DeviceCopy.removalConfirmation(.iPad), DeviceCopy.reconnectSavedSignIn(.iPad),
+      DeviceCopy.removalConfirmation(.iPad),
       DeviceCopy.removalExplanation(.iPad), DeviceCopy.setupKeychainNote(.iPad),
       DeviceCopy.accountKeychainNote(.iPad)
     ]

@@ -7,22 +7,12 @@ enum SyncImportCheckpoint: String, Codable {
 }
 
 enum SyncAttemptOutcome: String, Codable { case completed, skipped, blocked, deferred, canceled, contextReplaced, failed, interrupted }
-/// The associated value in a persisted recovery reason was a string enum.
-enum LegacyRecoveryReason: String, Codable {
-  case uncertainSubmission, commitPending, invalidationIncomplete, storageUnavailable, networkUnavailable
-  case appAttestUnavailable, appAttestTimedOut, proofOperationInProgress, missingEntitlement
-  case interactiveRecoveryRequired, configurationInvalid, connectionReplaced, authenticationRejected
-  case deviceProofRejected, backendRejected, invalidDeviceKey, unverifiedSource, unavailable
-}
-
 enum SyncAttemptReason: Codable, Equatable {
   case completed, fresh, credentials, healthPermission, unverifiedSource, executionLeaseExpired
-  case rateLimited, canceled, contextReplaced, requestFailed, proofUnavailable, processInterrupted, awaitingSetup
-  case recovery(LegacyRecoveryReason)
+  case rateLimited, canceled, contextReplaced, requestFailed, processInterrupted, awaitingSetup
 
   var description: String {
     switch self {
-    case .recovery(let reason): return reason.rawValue
     case .completed: return "completed"
     case .fresh: return "fresh"
     case .credentials: return "credentials"
@@ -33,7 +23,6 @@ enum SyncAttemptReason: Codable, Equatable {
     case .contextReplaced: return "contextReplaced"
     case .requestFailed: return "requestFailed"
     case .rateLimited: return "rateLimited"
-    case .proofUnavailable: return "proofUnavailable"
     case .processInterrupted: return "processInterrupted"
     case .awaitingSetup: return "awaitingSetup"
     }
@@ -50,9 +39,6 @@ struct SyncAttempt: Codable, Equatable {
   var outcome: SyncAttemptOutcome?
   var reason: SyncAttemptReason?
   var durationSeconds: TimeInterval?
-  var backendCorrelationID: String?
-  var requestLinks: [SyncRequestLink] = []
-  var droppedRequestLinkCount = 0
   var historyScopeID: UUID? = nil
   var completedAt: Date? = nil
   var returnedCount: Int? = nil
@@ -71,7 +57,7 @@ struct SyncAttempt: Codable, Equatable {
 extension SyncAttempt {
   private enum CodingKeys: String, CodingKey {
     case retrievedWindow, duplicateCount, failureKind
-    case operationID, trigger, startedAt, stage, outcome, reason, durationSeconds, backendCorrelationID, requestLinks, droppedRequestLinkCount, historyScopeID, completedAt, returnedCount, importedCount, permissionSkippedCount, importCheckpoint, lastObservedAt, interruptionDetectedAt, protectedDataAvailable
+    case operationID, trigger, startedAt, stage, outcome, reason, durationSeconds, historyScopeID, completedAt, returnedCount, importedCount, permissionSkippedCount, importCheckpoint, lastObservedAt, interruptionDetectedAt, protectedDataAvailable
   }
 
   init(from decoder: Decoder) throws {
@@ -95,16 +81,6 @@ extension SyncAttempt {
     outcome = try values.decodeIfPresent(SyncAttemptOutcome.self, forKey: .outcome)
     reason = try values.decodeIfPresent(SyncAttemptReason.self, forKey: .reason)
     durationSeconds = try values.decodeIfPresent(TimeInterval.self, forKey: .durationSeconds)
-    backendCorrelationID = SyncRequestLink.safeReference(try values.decodeIfPresent(String.self, forKey: .backendCorrelationID))
-    let legacyLinks = try values.decodeIfPresent([SyncRequestLink].self, forKey: .requestLinks) ?? []
-    requestLinks = legacyLinks.prefix(32).compactMap { legacy in
-      guard UUID(uuidString: legacy.requestID) != nil else { return nil }
-      var link = legacy
-      link.backendCorrelationID = SyncRequestLink.safeReference(legacy.backendCorrelationID)
-      link.traceID = SyncRequestLink.safeTrace(legacy.traceID)
-      return link
-    }
-    droppedRequestLinkCount = max(0, try values.decodeIfPresent(Int.self, forKey: .droppedRequestLinkCount) ?? 0)
   }
 }
 
@@ -235,13 +211,7 @@ final class SyncAttemptStore {
     diagnostics?.record(source: .sync, title: "Owned sync attempt", message: Self.description(attempt), syncAttempt: attempt)
   }
   nonisolated static func description(_ attempt: SyncAttempt) -> String {
-    let links = attempt.requestLinks.map {
-      "request=\($0.requestID),endpoint=\($0.endpoint.rawValue),backend=\($0.backendCorrelationID ?? "unavailable"),trace=\($0.traceID ?? "unavailable")"
-    }.joined(separator: ";")
-    var description = "operation=\(attempt.operationID) startedAt=\(ISO8601DateFormatter().string(from: attempt.startedAt)) trigger=\(attempt.trigger.rawValue) stage=\(attempt.stage.rawValue) outcome=\(attempt.outcome?.rawValue ?? "active") reason=\(attempt.reason?.description ?? "inProgress") durationSeconds=\(attempt.durationSeconds.map { String(Int($0)) } ?? (attempt.outcome == .interrupted ? "unknown" : "pending")) protectedDataAvailable=\(attempt.protectedDataAvailable.map(String.init) ?? "unavailable") checkpoint=\(attempt.importCheckpoint?.rawValue ?? "unavailable") lastObservedAt=\(attempt.lastObservedAt.map { ISO8601DateFormatter().string(from: $0) } ?? "unavailable") interruptionDetectedAt=\(attempt.interruptionDetectedAt.map { ISO8601DateFormatter().string(from: $0) } ?? "unavailable") completedAt=\(attempt.completedAt.map { ISO8601DateFormatter().string(from: $0) } ?? "unavailable") scope=\(attempt.historyScopeID?.uuidString ?? "unrecorded") returned=\(attempt.returnedCount.map(String.init) ?? "unavailable") imported=\(attempt.importedCount.map(String.init) ?? "unavailable") permissionSkipped=\(attempt.permissionSkippedCount.map(String.init) ?? "unavailable")"
-    if let reference = attempt.backendCorrelationID { description += " correlation=\(reference)" }
-    if !links.isEmpty { description += " requestLinks=[\(links)]" }
-    if attempt.droppedRequestLinkCount > 0 { description += " droppedRequestLinks=\(attempt.droppedRequestLinkCount)" }
+    let description = "operation=\(attempt.operationID) startedAt=\(ISO8601DateFormatter().string(from: attempt.startedAt)) trigger=\(attempt.trigger.rawValue) stage=\(attempt.stage.rawValue) outcome=\(attempt.outcome?.rawValue ?? "active") reason=\(attempt.reason?.description ?? "inProgress") durationSeconds=\(attempt.durationSeconds.map { String(Int($0)) } ?? (attempt.outcome == .interrupted ? "unknown" : "pending")) protectedDataAvailable=\(attempt.protectedDataAvailable.map(String.init) ?? "unavailable") checkpoint=\(attempt.importCheckpoint?.rawValue ?? "unavailable") lastObservedAt=\(attempt.lastObservedAt.map { ISO8601DateFormatter().string(from: $0) } ?? "unavailable") interruptionDetectedAt=\(attempt.interruptionDetectedAt.map { ISO8601DateFormatter().string(from: $0) } ?? "unavailable") completedAt=\(attempt.completedAt.map { ISO8601DateFormatter().string(from: $0) } ?? "unavailable") scope=\(attempt.historyScopeID?.uuidString ?? "unrecorded") returned=\(attempt.returnedCount.map(String.init) ?? "unavailable") imported=\(attempt.importedCount.map(String.init) ?? "unavailable") permissionSkipped=\(attempt.permissionSkippedCount.map(String.init) ?? "unavailable")"
     return description
   }
 }

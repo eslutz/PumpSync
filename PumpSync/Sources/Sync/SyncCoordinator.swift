@@ -131,7 +131,7 @@ final class SyncCoordinator {
   private(set) var operationState: SyncOperationState = .idle
 
   private var ownsDisplayedHistory: Bool {
-    credentialStore.ownershipAvailable && !credentialStore.needsDirectReconnect
+    credentialStore.ownershipAvailable
       && syncMetadataStore.metadata.owner?.accountId == credentialStore.accountId
   }
 
@@ -247,8 +247,6 @@ final class SyncCoordinator {
 
   private func reconcileHistoryOwner() {
     guard credentialStore.ownershipAvailable else { return }
-    // Wait for foreground confirmation before adopting legacy account history.
-    if credentialStore.needsDirectReconnect { return }
     let owner = credentialStore.accountId.map { TandemSyncOwner(accountId: $0) }
     let previous = syncMetadataStore.metadata.owner
     syncMetadataStore.reconcileOwner(owner)
@@ -259,7 +257,6 @@ final class SyncCoordinator {
     withObservationTracking {
       _ = credentialStore.accountId
       _ = credentialStore.ownershipAvailable
-      _ = credentialStore.needsDirectReconnect
       _ = credentialStore.hasValidatedCredentials
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in

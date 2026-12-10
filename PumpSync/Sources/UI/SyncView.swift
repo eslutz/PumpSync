@@ -14,8 +14,7 @@ struct SyncView: View {
 
   private var coordinator: SyncCoordinator { services.syncCoordinator }
   private var setupMessage: String? {
-    Self.readinessMessage(needsReconnect: services.credentialStore.needsDirectReconnect,
-                          hasValidatedCredentials: services.credentialStore.hasValidatedCredentials,
+    Self.readinessMessage(hasValidatedCredentials: services.credentialStore.hasValidatedCredentials,
                           hasAnyHealthWritePermission: services.healthKitService.hasAnyWritePermission)
   }
 
@@ -324,9 +323,7 @@ struct SyncView: View {
     }
   }
 
-  static func readinessMessage(needsReconnect: Bool, hasValidatedCredentials: Bool,
-                               hasAnyHealthWritePermission: Bool) -> String? {
-    if needsReconnect { return String(localized: "Reconnect your saved account to sync directly with Tandem.") }
+  static func readinessMessage(hasValidatedCredentials: Bool, hasAnyHealthWritePermission: Bool) -> String? {
     if !hasValidatedCredentials { return String(localized: "Sign in to your Tandem account to sync your pump history.") }
     if !hasAnyHealthWritePermission { return String(localized: "Enable at least one Apple Health write permission before syncing.") }
     return nil
@@ -435,7 +432,7 @@ private struct ImportedTypes: View {
   }
 }
 
-/// A saved sign-in from an earlier version must reconnect before setup continues.
+/// A saved sign-in that Tandem no longer accepts must reconnect before setup continues.
 private struct SetupReconnectScreen: View {
   let message: String?
   let reconnect: () -> Void
