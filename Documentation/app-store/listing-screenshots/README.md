@@ -10,19 +10,19 @@ Set `SCREENSHOT_SET=additional` on any capture command to export just the three 
 
 All three scripts find their simulator the same way, through `Scripts/ios/select-listing-simulator.sh`. Set `SIMULATOR_UDID` to use a specific simulator. Otherwise the helper picks the newest installed iOS runtime that supports the device, reuses a simulator of that device and runtime (the stock name first, then a renamed one), and creates one with the stock name only when none exists. It boots the simulator, and the script switches it to light appearance. You don't need to boot anything beforehand.
 
-The iPhone screenshots for the medium Dynamic Island listing slot are captured from the 6.3-inch iPhone 18 Pro simulator at its native `1206 × 2622` resolution.
+The iPhone screenshots for App Store Connect's iPhone with Dynamic Island (medium display) group, named `iphone-dynamic-island-medium-…`, are captured from the iPhone 18 Pro simulator at its native `1206 × 2622` resolution.
 
 ```sh
 Scripts/ios/capture-iphone-app-store-screenshots.sh
 ```
 
-- `iphone-6-3-app-store-listing-01-status-overview.png`: App Store listing screenshot for the initial Sync screen.
-- `iphone-6-3-app-store-listing-02-sync-workflow.png`: App Store listing screenshot for the Sync tab workflow.
-- `iphone-6-3-app-store-listing-03-settings-pumpsync.png`: App Store listing screenshot for account, Apple Health and import settings.
-- `iphone-6-3-app-store-listing-06-tandem-account.png`: App Store listing screenshot for Tandem account setup.
-- `iphone-6-3-app-store-listing-07-apple-health.png`: App Store listing screenshot for Apple Health access.
-- `iphone-6-3-app-store-listing-08-data-handling.png`: App Store listing screenshot for data handling.
-- `iphone-6-3-app-store-listing-09-developer.png`: App Store listing screenshot for diagnostics and support export.
+- `iphone-dynamic-island-medium-app-store-listing-01-status-overview.png`: App Store listing screenshot for the initial Sync screen.
+- `iphone-dynamic-island-medium-app-store-listing-02-sync-workflow.png`: App Store listing screenshot for the Sync tab workflow.
+- `iphone-dynamic-island-medium-app-store-listing-03-settings-pumpsync.png`: App Store listing screenshot for account, Apple Health and import settings.
+- `iphone-dynamic-island-medium-app-store-listing-06-tandem-account.png`: App Store listing screenshot for Tandem account setup.
+- `iphone-dynamic-island-medium-app-store-listing-07-apple-health.png`: App Store listing screenshot for Apple Health access.
+- `iphone-dynamic-island-medium-app-store-listing-08-data-handling.png`: App Store listing screenshot for data handling.
+- `iphone-dynamic-island-medium-app-store-listing-09-developer.png`: App Store listing screenshot for diagnostics and support export.
 
 The iPad screenshots are captured from the iPad Pro 13-inch simulator using the screenshot UI-test fixture. Choose **Full Screen Apps** in Settings under **Multitasking & Gestures**. The default captures portrait at `2064 × 2752`. The landscape run captures `2752 × 2064` and adds `-landscape` to the filename prefix.
 
