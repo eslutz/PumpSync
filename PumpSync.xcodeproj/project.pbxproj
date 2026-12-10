@@ -15,7 +15,6 @@
 		1803E330015DA083BB1F1454 /* SecureKeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFE10C4425E732936246A0BB /* SecureKeychainStore.swift */; };
 		18701BDFE904793BC7E5CEB8 /* AppView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E85545B2A7D3EE4285CD12F /* AppView.swift */; };
 		1C97C3C8175F262987E05D94 /* DiagnosticEventGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 416DAE5CEC232286E3D66D00 /* DiagnosticEventGroup.swift */; };
-		1CF0F20E7EDB38D7224F75F9 /* LegacyConnectionCleanupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E343ABDB04916EED63E4C30 /* LegacyConnectionCleanupTests.swift */; };
 		1F1F4F0E1826A0A2BDB7D4FF /* SyncView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B8ED0AEB98A53C1A0C48F8 /* SyncView.swift */; };
 		2145F793BBE19A1CD44EA655 /* SyncAttemptStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A0E27B90FE998FB59CD321E /* SyncAttemptStore.swift */; };
 		25BDD150C375554F63A18641 /* SyncStatusCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A28D2991D6979633A3BAFE2F /* SyncStatusCard.swift */; };
@@ -46,7 +45,6 @@
 		59F4523649C67CC80D72AFBE /* PrivacyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9BE8DF10D82A15535948164 /* PrivacyView.swift */; };
 		5DEED1D2EB56D00A74A19A0C /* PolicyURLTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E86C5E3A2FF717124BE9EE65 /* PolicyURLTests.swift */; };
 		64F8658EBAE60271076F2524 /* SyncCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F320DEB00E61B6A6E1DA31C /* SyncCoordinator.swift */; };
-		6755364AFD3F30F0B57DAB0A /* SyncDiagnosticContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = EECAFDF2AB209FBE7E83B329 /* SyncDiagnosticContext.swift */; };
 		69089005239FD6F1593C7267 /* ImportPreviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2174C19E918FBCCB77404C9 /* ImportPreviewTests.swift */; };
 		6ED107DF74FEB8E5ED6CD3A4 /* NativeDiagnosticsStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94CE75F06E77B7E64182EFBE /* NativeDiagnosticsStoreTests.swift */; };
 		6F3D8D421B2E7AAE03DA3FA9 /* tandem-expected-samples.json in Resources */ = {isa = PBXBuildFile; fileRef = 6C62A68903257ACDAE51752C /* tandem-expected-samples.json */; };
@@ -100,7 +98,6 @@
 		D331AA2533087A419258E12F /* CredentialRevisionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59E43D2F338FB311761620C6 /* CredentialRevisionTests.swift */; };
 		D37A29BA9341593037F2AF8D /* BackgroundSyncDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8BE669F9BD5A909DA89D61D /* BackgroundSyncDiagnostics.swift */; };
 		D5D79EB27C656B8153418FCC /* DiagnosticDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F38DBB204D073CEF3E544C /* DiagnosticDetailView.swift */; };
-		DA78BF25B68B0B77E6844CAC /* LegacyConnectionCleanup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6D0FBAE17E7256A7E57C209 /* LegacyConnectionCleanup.swift */; };
 		DB5B3E47304BB73A55880A3A /* JSONCodecTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16DD953874B39F8C31C11399 /* JSONCodecTests.swift */; };
 		E0E160FD8E207CCA38EB4C0B /* LayoutMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BE21ED2FB92420549843DF3 /* LayoutMetrics.swift */; };
 		E11C2DA77AA4298DE821984B /* DeviceCopyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5E768806ACB5D8BD1C5316F /* DeviceCopyTests.swift */; };
@@ -181,7 +178,6 @@
 		69F0DA696C3E370C171F9E0F /* TandemCredentialForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TandemCredentialForm.swift; sourceTree = "<group>"; };
 		6A303E33F551A1AE8D00148E /* DiagnosticsLogStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsLogStoreTests.swift; sourceTree = "<group>"; };
 		6C62A68903257ACDAE51752C /* tandem-expected-samples.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "tandem-expected-samples.json"; sourceTree = "<group>"; };
-		6E343ABDB04916EED63E4C30 /* LegacyConnectionCleanupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyConnectionCleanupTests.swift; sourceTree = "<group>"; };
 		6E7808A26B64FF7BCF28E96F /* ForegroundRecoveryController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForegroundRecoveryController.swift; sourceTree = "<group>"; };
 		7ED78C247407CC5D572C1C31 /* AboutPumpSyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutPumpSyncView.swift; sourceTree = "<group>"; };
 		80EDD3B66D0546E16309B454 /* DiagnosticPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticPresentationTests.swift; sourceTree = "<group>"; };
@@ -205,7 +201,6 @@
 		A96EF56F8BF69B975091E1E9 /* JSONCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSONCodec.swift; sourceTree = "<group>"; };
 		B2BE58A53E6A9CAE0104AE0E /* ImportedSampleLedgerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportedSampleLedgerTests.swift; sourceTree = "<group>"; };
 		B33EA113BB223EB24DB915BC /* InstallStateReconcilerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallStateReconcilerTests.swift; sourceTree = "<group>"; };
-		B6D0FBAE17E7256A7E57C209 /* LegacyConnectionCleanup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyConnectionCleanup.swift; sourceTree = "<group>"; };
 		B72AF7D3597103B3C50FA7A9 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		B8540F21579C73D1F5F228AA /* NativePresentationPerformanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePresentationPerformanceTests.swift; sourceTree = "<group>"; };
 		BE98E2759FFDAE64300FA490 /* tandem-pump-events.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "tandem-pump-events.json"; sourceTree = "<group>"; };
@@ -234,7 +229,6 @@
 		E86C5E3A2FF717124BE9EE65 /* PolicyURLTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolicyURLTests.swift; sourceTree = "<group>"; };
 		E9BE8DF10D82A15535948164 /* PrivacyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyView.swift; sourceTree = "<group>"; };
 		EC77F1F0F399B4BC9023F9FE /* AppSystemServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSystemServices.swift; sourceTree = "<group>"; };
-		EECAFDF2AB209FBE7E83B329 /* SyncDiagnosticContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncDiagnosticContext.swift; sourceTree = "<group>"; };
 		F30B5E581A055E04732AFED2 /* DirectTandemDataSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectTandemDataSource.swift; sourceTree = "<group>"; };
 		F57320D50B3E96C71BB07264 /* SyncViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncViewTests.swift; sourceTree = "<group>"; };
 		F6C01E4C3210E91618ED2FE4 /* ImportPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportPreviewView.swift; sourceTree = "<group>"; };
@@ -347,7 +341,6 @@
 			children = (
 				228837A73B88DB4E80B7A957 /* APIModels.swift */,
 				A96EF56F8BF69B975091E1E9 /* JSONCodec.swift */,
-				EECAFDF2AB209FBE7E83B329 /* SyncDiagnosticContext.swift */,
 			);
 			path = Networking;
 			sourceTree = "<group>";
@@ -368,7 +361,6 @@
 			children = (
 				4904087577B0DEE372B1FC99 /* CredentialValidationLifetime.swift */,
 				F30B5E581A055E04732AFED2 /* DirectTandemDataSource.swift */,
-				B6D0FBAE17E7256A7E57C209 /* LegacyConnectionCleanup.swift */,
 				E6BC84C102D78017789C3973 /* TandemAccountDraft.swift */,
 				69F0DA696C3E370C171F9E0F /* TandemCredentialForm.swift */,
 				1542F6BF77ACFAA77DE2EEA9 /* TandemCredentials.swift */,
@@ -426,7 +418,6 @@
 				B33EA113BB223EB24DB915BC /* InstallStateReconcilerTests.swift */,
 				DA58B2C8EB53E5178A8E6AC8 /* JSONCodecDateTests.swift */,
 				16DD953874B39F8C31C11399 /* JSONCodecTests.swift */,
-				6E343ABDB04916EED63E4C30 /* LegacyConnectionCleanupTests.swift */,
 				458171DB11873A759C979626 /* MetricKitAdapterTests.swift */,
 				94CE75F06E77B7E64182EFBE /* NativeDiagnosticsStoreTests.swift */,
 				E86C5E3A2FF717124BE9EE65 /* PolicyURLTests.swift */,
@@ -652,7 +643,6 @@
 				D1A548283C43E9D76D7B4968 /* InsulinConcentrationView.swift in Sources */,
 				39266F387ED6342EA181E6BA /* JSONCodec.swift in Sources */,
 				E0E160FD8E207CCA38EB4C0B /* LayoutMetrics.swift in Sources */,
-				DA78BF25B68B0B77E6844CAC /* LegacyConnectionCleanup.swift in Sources */,
 				562C2A1D6E9BE2F7A5ACFB89 /* MetricKitDiagnosticsCollector.swift in Sources */,
 				99449EBED66D329022275AF1 /* MetricKitReportAdapter.swift in Sources */,
 				994D5DDE8A94A0A9364674AC /* NativeDiagnosticReport.swift in Sources */,
@@ -670,7 +660,6 @@
 				CED29C776F51918B0EE77A47 /* SupportBundleBuilder.swift in Sources */,
 				2145F793BBE19A1CD44EA655 /* SyncAttemptStore.swift in Sources */,
 				64F8658EBAE60271076F2524 /* SyncCoordinator.swift in Sources */,
-				6755364AFD3F30F0B57DAB0A /* SyncDiagnosticContext.swift in Sources */,
 				3E286C4B95AFB3B52EC510A9 /* SyncFeedbackSequenceFixture.swift in Sources */,
 				77968C5AE7D5D9A2FC5760E1 /* SyncIntent.swift in Sources */,
 				7B6C506D9EB097389FE6FD3E /* SyncMessage.swift in Sources */,
@@ -710,7 +699,6 @@
 				C280C4C54379D8443B31C7A9 /* InstallStateReconcilerTests.swift in Sources */,
 				F37CEED0B30BC220760369A2 /* JSONCodecDateTests.swift in Sources */,
 				DB5B3E47304BB73A55880A3A /* JSONCodecTests.swift in Sources */,
-				1CF0F20E7EDB38D7224F75F9 /* LegacyConnectionCleanupTests.swift in Sources */,
 				CE0DA83F49C8BA30FF377BAB /* MetricKitAdapterTests.swift in Sources */,
 				6ED107DF74FEB8E5ED6CD3A4 /* NativeDiagnosticsStoreTests.swift in Sources */,
 				5DEED1D2EB56D00A74A19A0C /* PolicyURLTests.swift in Sources */,

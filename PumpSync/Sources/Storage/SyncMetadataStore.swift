@@ -3,25 +3,10 @@ import Observation
 
 struct TandemSyncOwner: Codable, Equatable {
   let accountId: UUID
-  // Older installs scoped their cursor to a service URL. New records omit this field.
-  let backendIdentity: String?
-  init(accountId: UUID, backendIdentity: String? = nil) {
-    self.accountId = accountId
-    self.backendIdentity = backendIdentity
-  }
-
-  fileprivate var permitsDirectMigration: Bool {
-    switch backendIdentity {
-    case "https://api.pumpsync.ericslutz.dev/api",
-         "https://ca-pumpsync-nonprod-api.gentlesea-b1e8a783.eastus2.azurecontainerapps.io/api":
-      return true
-    default: return false
-    }
-  }
 }
 
 enum SyncCursorResetReason: String, Codable {
-  case legacyUnbound, accountChanged, backendChanged, credentialsDeleted
+  case legacyUnbound, accountChanged, credentialsDeleted
 }
 
 struct SyncMetadata: Codable, Equatable {
@@ -142,15 +127,8 @@ final class SyncMetadataStore {
   /// Called after direct validation, or after an explicit account removal.
   func reconcileOwner(_ owner: TandemSyncOwner?, resetReason: SyncCursorResetReason? = nil) {
     guard metadata.owner != owner else { return }
-    if let previous = metadata.owner, previous.accountId == owner?.accountId,
-       previous.permitsDirectMigration, owner?.backendIdentity == nil {
-      metadata.owner = owner
-      save()
-      return
-    }
-    if let previous = metadata.owner {
-      let reason = resetReason ?? (owner == nil ? SyncCursorResetReason.credentialsDeleted
-        : (previous.accountId == owner?.accountId ? .backendChanged : .accountChanged))
+    if metadata.owner != nil {
+      let reason = resetReason ?? (owner == nil ? SyncCursorResetReason.credentialsDeleted : .accountChanged)
       resetHistory(reason: reason)
     } else if hasAccountHistory {
       resetHistory(reason: .legacyUnbound)

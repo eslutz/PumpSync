@@ -115,37 +115,6 @@ final class SyncHistoryOwnershipTests: XCTestCase {
     XCTAssertEqual(store.metadata.cursorResetReason, .legacyUnbound)
   }
 
-  func testFailedAtomicLegacyMigrationDefersOwnershipWithoutClearingBoundHistory() throws {
-    let persistence = FailingTandemPersistence()
-    defer { try? persistence.keychain.deleteAll() }
-    let credentials = TandemCredentials(username: "legacy", password: "fixture", region: "us")
-    let accountId = UUID()
-    try persistence.writeData(JSONEncoder().encode(credentials), account: "tandem-source-credentials")
-    let validation = try JSONSerialization.data(withJSONObject: ["username": credentials.username, "region": credentials.region, "validatedAt": 100, "status": "validated", "accountId": accountId.uuidString])
-    try persistence.writeData(validation, account: "tandem-source-credential-validation")
-    let suite = "FailedAtomicMigration.\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let owner = TandemSyncOwner(accountId: accountId, backendIdentity: "https://real.example/api")
-    let metadata = SyncMetadataStore(defaults: defaults)
-    metadata.recordSuccess(sampleCount: 4, importedCount: 3, completedAt: Date(), watermark: Date(timeIntervalSince1970: 100), owner: owner)
-    let previous = metadata.metadata
-    persistence.failWriteAccount = "tandem-source-credentials"
-    let failed = TandemCredentialStore(keychain: persistence)
-    XCTAssertFalse(failed.ownershipAvailable)
-    XCTAssertFalse(failed.hasValidatedCredentials)
-    XCTAssertEqual(try persistence.readData(account: "tandem-source-credential-validation"), validation)
-    XCTAssertEqual(SyncMetadataStore(defaults: defaults).metadata, previous)
-    persistence.failWriteAccount = nil
-    let migrated = TandemCredentialStore(keychain: persistence)
-    XCTAssertTrue(migrated.ownershipAvailable)
-    XCTAssertFalse(migrated.hasValidatedCredentials)
-    XCTAssertTrue(migrated.needsDirectReconnect)
-    XCTAssertEqual(migrated.accountId, accountId)
-    metadata.reconcileOwner(TandemSyncOwner(accountId: try XCTUnwrap(migrated.accountId), backendIdentity: owner.backendIdentity))
-    XCTAssertEqual(metadata.metadata, previous)
-  }
-
   func testLegacyCursorMigrationBeforeAndAfterCredentialReplacementPreservesLiveLedgerAndPreferences() throws {
     for replaceBeforeMigration in [false, true] {
       let suite = "HistoryMigration.\(UUID().uuidString)"
@@ -164,7 +133,7 @@ final class SyncHistoryOwnershipTests: XCTestCase {
       defaults.set(Data(#"{"lastAttemptAt":10,"lastSuccessfulSyncAt":20,"lastSampleCount":7,"lastImportedCount":6,"syncWatermark":15,"initialImportRange":"pastTwoWeeks"}"#.utf8), forKey: "sync-metadata")
       if replaceBeforeMigration { try credentials.saveValidated(.init(username: "replacement", password: "fixture", region: "us")) }
       let metadata = SyncMetadataStore(defaults: defaults)
-      let owner = TandemSyncOwner(accountId: try XCTUnwrap(credentials.accountId), backendIdentity: "https://real.example/api")
+      let owner = TandemSyncOwner(accountId: try XCTUnwrap(credentials.accountId))
       metadata.reconcileOwner(owner)
       XCTAssertNil(metadata.metadata.syncWatermark)
       XCTAssertNil(metadata.metadata.lastSuccessfulSyncAt)
@@ -183,7 +152,7 @@ final class SyncHistoryOwnershipTests: XCTestCase {
     let suite = "BoundHistory.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
-    let owner = TandemSyncOwner(accountId: UUID(), backendIdentity: "https://real.example/api")
+    let owner = TandemSyncOwner(accountId: UUID())
     let store = SyncMetadataStore(defaults: defaults)
     store.recordSuccess(sampleCount: 4, importedCount: 3, completedAt: Date(timeIntervalSince1970: 100), watermark: Date(timeIntervalSince1970: 90), owner: owner)
     let persisted = try XCTUnwrap(defaults.data(forKey: "sync-metadata"))
@@ -191,44 +160,5 @@ final class SyncHistoryOwnershipTests: XCTestCase {
     restarted.reconcileOwner(owner)
     XCTAssertEqual(restarted.metadata, store.metadata)
     XCTAssertEqual(defaults.data(forKey: "sync-metadata"), persisted)
-  }
-
-  func testLegacyCursorAdoptedOnlyForSameAccountFromKnownHostedService() throws {
-    for endpoint in ["https://api.pumpsync.ericslutz.dev/api", "https://custom.example/api"] {
-      for sameAccount in [true, false] {
-        let defaults = UserDefaults(suiteName: "DirectUpgrade.\(UUID())")!
-        let store = SyncMetadataStore(defaults: defaults)
-        let account = UUID()
-        let cursor = Date(timeIntervalSince1970: 100)
-        let previous = TandemSyncOwner(accountId: account, backendIdentity: endpoint)
-        store.recordSuccess(sampleCount: 10, importedCount: 4, completedAt: cursor, watermark: cursor, owner: previous)
-        store.setInitialImportRange(.pastTwoDays)
-        let owner = TandemSyncOwner(accountId: sameAccount ? account : UUID())
-        store.reconcileOwner(owner)
-        let expectCursor = sameAccount && endpoint == "https://api.pumpsync.ericslutz.dev/api"
-        XCTAssertEqual(store.metadata.syncWatermark, expectCursor ? cursor : nil)
-        XCTAssertEqual(store.metadata.initialImportRange, .pastTwoDays)
-        let migrated = store.metadata
-        let restarted = SyncMetadataStore(defaults: defaults)
-        restarted.reconcileOwner(owner)
-        XCTAssertEqual(restarted.metadata, migrated)
-      }
-    }
-  }
-
-  func testLegacyValidationMigrationPersistsAccountIdentityWithoutBlessingLegacyCursor() throws {
-    let keychain = SecureKeychainStore(service: "LegacyValidation.\(UUID().uuidString)")
-    defer { try? keychain.deleteAll() }
-    try keychain.writeData(JSONEncoder().encode(TandemCredentials(username: "legacy", password: "fixture", region: "us")), account: "tandem-source-credentials")
-    try keychain.writeData(Data(#"{"username":"legacy","region":"us","validatedAt":100}"#.utf8), account: "tandem-source-credential-validation")
-    let migrated = TandemCredentialStore(keychain: keychain)
-    XCTAssertFalse(migrated.hasValidatedCredentials)
-    XCTAssertTrue(migrated.needsDirectReconnect)
-    let owner = try XCTUnwrap(migrated.accountId)
-    XCTAssertEqual(TandemCredentialStore(keychain: keychain).accountId, owner)
-    migrated.invalidateValidation()
-    let restarted = TandemCredentialStore(keychain: keychain)
-    XCTAssertFalse(restarted.hasValidatedCredentials)
-    XCTAssertEqual(restarted.accountId, owner)
   }
 }

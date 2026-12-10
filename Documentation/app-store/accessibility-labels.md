@@ -23,7 +23,7 @@ Validate each claimed feature against these tasks in the iPhone tab bar layout a
 - **Sync:** choose the initial import range, understand what blocks syncing, start **Sync now**, follow progress, and read the result, including recovery actions such as **Try again** or reconnecting.
 - **Sync history:** review recent syncs, open **Sync details**, and change **Show history for** between 7, 14 and 30 days.
 - **Source data:** open **Inspect source data**, load and refresh records, cancel a refresh, and read record details.
-- **Support and diagnostics:** open the diagnostics log and an event, share an entry or the support bundle, copy the installation ID, and read **Data and privacy** and **How PumpSync works**.
+- **Support and diagnostics:** open the diagnostics log and an event, share an entry or the support bundle, and read **Data and privacy** and **How PumpSync works**.
 
 ## Manual validation
 

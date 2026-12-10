@@ -4,7 +4,7 @@ PumpSync connects directly to the Tandem region found at sign-in, using the sign
 
 ## Recovering an import
 
-- **Reconnect to Tandem** opens the Tandem account screen. An upgrade from a legacy connection requires a foreground reconnection before importing.
+- **Reconnect to Tandem** opens the Tandem account screen.
 - **Review Health Access** opens the per-type Apple Health write permissions. If some types are allowed, **Sync Details → Sync Allowed Types** can continue importing them. Enable the missing permission and sync again to pick up records still available from Tandem.
 - **Try Again** starts a manual sync. When Tandem provides a retry deadline, PumpSync displays it and defers new requests until then.
 - A newer failure or interruption remains visible alongside the last successful time. A gap before the available history window appears in the import result. The number of records received can exceed the number of samples saved, including when samples were imported previously.

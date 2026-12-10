@@ -60,10 +60,7 @@ enum DiagnosticPresentation {
     case .canceled: return String(localized: "The sync was canceled.")
     case .contextReplaced: return String(localized: "The account or connection changed during this sync.")
     case .requestFailed: return String(localized: "The request failed. Open Log details for the retained record.")
-    case .proofUnavailable: return String(localized: "Device verification was unavailable. Open PumpSync to reconnect.")
     case .processInterrupted: return String(localized: "The app stopped before it recorded an outcome. The actual end time is unknown.")
-    case .recovery:
-      return String(localized: "An earlier version recorded a connection recovery issue.")
     }
   }
 
@@ -154,7 +151,6 @@ struct SyncHistoryPresentation {
       switch $0 {
       case .legacyUnbound: "Earlier history could not be matched to this Tandem account."
       case .accountChanged: "History restarted when the Tandem account changed."
-      case .backendChanged: "History restarted when the server changed."
       case .credentialsDeleted: "History restarted when saved credentials were removed."
       }
     }
