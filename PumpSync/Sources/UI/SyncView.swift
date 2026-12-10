@@ -110,7 +110,8 @@ struct SyncView: View {
 
   @ViewBuilder
   private func historyContent(_ runs: [RecentSync], lastSuccess: Date?, nothingSavedYet: Bool, now: Date) -> some View {
-    if nothingSavedYet {
+    // Two panes also show the placeholder before the first sync finishes, so History isn't an empty pane.
+    if nothingSavedYet || (lastSuccess == nil && layout.arrangement == .twoPane) {
       Section {
         EmptyHistory()
       } header: {
