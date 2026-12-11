@@ -14,16 +14,19 @@ value_for() {
 
 [[ "$(value_for codec_name "${video_metadata}")" == "h264" ]] || { echo "Output codec is not H.264" >&2; exit 1; }
 [[ "$(value_for profile "${video_metadata}")" == "High" ]] || { echo "Output profile is not High" >&2; exit 1; }
-[[ "$(value_for width "${video_metadata}")" == "886" && "$(value_for height "${video_metadata}")" == "1920" ]] || {
-  echo "Output resolution is not 886x1920" >&2
-  exit 1
-}
+# Accepted App Preview sizes for the displays PumpSync ships: iPhone and iPhone Duo
+# portrait, iPhone Duo landscape, and 13-inch iPad landscape.
+resolution="$(value_for width "${video_metadata}")x$(value_for height "${video_metadata}")"
+case "${resolution}" in
+  886x1920|1920x886|1600x1200) ;;
+  *) echo "Output resolution ${resolution} is not 886x1920, 1920x886 or 1600x1200" >&2; exit 1 ;;
+esac
 [[ "$(value_for r_frame_rate "${video_metadata}")" == "30/1" ]] || { echo "Output frame rate is not 30 fps" >&2; exit 1; }
 [[ "$(value_for pix_fmt "${video_metadata}")" == "yuv420p" ]] || { echo "Output pixel format is not yuv420p" >&2; exit 1; }
 
 duration="$(value_for duration "${video_metadata}")"
-awk -v duration="${duration}" 'BEGIN { exit !(duration >= 25 && duration <= 30.01) }' || {
-  echo "Output duration ${duration}s is outside 25-30 seconds" >&2
+awk -v duration="${duration}" 'BEGIN { exit !(duration >= 15 && duration <= 30.01) }' || {
+  echo "Output duration ${duration}s is outside 15-30 seconds" >&2
   exit 1
 }
 
@@ -58,4 +61,4 @@ audio_bit_rate="$(value_for bit_rate "${audio_metadata}")"
   exit 1
 }
 
-echo "Verified: H.264 High, 886x1920, 30 fps, ${duration}s, AAC-LC stereo ${sample_rate} Hz at ${audio_bit_rate} bps, ${size} bytes"
+echo "Verified: H.264 High, ${resolution}, 30 fps, ${duration}s, AAC-LC stereo ${sample_rate} Hz at ${audio_bit_rate} bps, ${size} bytes"

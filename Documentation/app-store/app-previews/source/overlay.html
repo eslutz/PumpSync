@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PumpSync preview overlay</title>
+<style>
+  /* SF Pro can't be bundled; Inter stands in, as in the creative assets. */
+  :root {
+    --brand-deep: #003a6b;
+    --brand: #005fa8;
+    --prominent-dark: #0a72c2;
+    --accent-dark: #7eb8ff;
+    --icon-blue: #0099c7;
+    --positive: #1b7f3b;
+    --font-display: "SF Pro Display", "Inter Display", Inter, system-ui, sans-serif;
+    --font-text: "SF Pro Text", Inter, system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: var(--w); height: var(--h); overflow: hidden; background: transparent; }
+  body { position: relative; font-family: var(--font-text); -webkit-font-smoothing: antialiased; }
+
+  .brand-bg {
+    background:
+      radial-gradient(ellipse 70% 60% at 50% 30%, rgba(126,184,255,.35), rgba(126,184,255,0) 70%),
+      linear-gradient(160deg, var(--prominent-dark) 0%, var(--brand) 45%, var(--brand-deep) 100%);
+  }
+  /* Contain layouts: brand background everywhere except a rounded window onto the footage. */
+  .frame { position: absolute; inset: 0; }
+
+  .caption { position: absolute; opacity: 0; will-change: transform, opacity; }
+  .caption.pill { left: 50%; width: max-content; padding: .5em .9em .55em; border-radius: .7em; text-align: center;
+    background: rgba(0, 46, 88, .94); color: #fff;
+    box-shadow: 0 .25em 1em rgba(0, 20, 50, .35), inset 0 0 0 .04em rgba(255,255,255,.18); }
+  .caption.panel { color: #fff; }
+  .caption .title { font-family: var(--font-display); font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+  .caption .sub { font-weight: 500; color: var(--accent-dark); margin-top: .3em; line-height: 1.25; font-size: .58em; }
+  .caption.pill .sub { color: #cfe4ff; }
+
+  .tap { position: absolute; border-radius: 50%; pointer-events: none; opacity: 0; }
+  .tap .dot { position: absolute; inset: 0; border-radius: 50%;
+    background: rgba(255,255,255,.55); box-shadow: 0 0 0 .08em rgba(10,114,194,.95), 0 .1em .5em rgba(0,30,70,.35); }
+  .tap .ring { position: absolute; inset: 0; border-radius: 50%; border: .07em solid rgba(10,114,194,.9); }
+
+  .callout { position: absolute; border-radius: .9em; opacity: 0; pointer-events: none;
+    box-shadow: 0 0 0 .12em var(--prominent-dark), 0 0 1.2em .2em rgba(126,184,255,.65); }
+  .badge { position: absolute; opacity: 0; white-space: nowrap; color: #fff; background: var(--positive);
+    font-family: var(--font-display); font-weight: 700; border-radius: 1em; padding: .25em .7em;
+    box-shadow: 0 .2em .8em rgba(0,40,20,.35); }
+
+  #end { position: absolute; inset: 0; opacity: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center; color: #fff; }
+  #end .icon { position: relative; border-radius: 22.37%; overflow: hidden;
+    background: linear-gradient(180deg, #3fb4e0 0%, var(--icon-blue) 55%, #0086b5 100%);
+    box-shadow: 0 .06em .18em rgba(0,25,60,.35); }
+  #end .icon img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #end .icon img.arrow { opacity: .85; }
+  #end h1 { font-family: var(--font-display); font-weight: 700; letter-spacing: -0.02em; }
+  #end .tag { font-family: var(--font-display); font-weight: 600; color: #fff; }
+  #end .fine { color: var(--accent-dark); font-weight: 500; line-height: 1.45; }
+</style>
+</head>
+<body>
+<div id="frames"></div>
+<div id="layer"></div>
+<div id="end" class="brand-bg">
+  <div class="icon"><img src="ICON/pump.svg"><img class="arrow" src="ICON/arrow-a.svg"><img class="arrow" src="ICON/arrow-b.svg"></div>
+  <h1>PumpSync</h1>
+  <div class="tag"></div>
+  <div class="fine"></div>
+</div>
+<script>
+// compose.js calls setup(config) once, then render(t) for every output frame.
+// Everything is a pure function of t, so any frame renders the same on every run.
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const ease = x => 1 - Math.pow(1 - clamp(x), 3);
+const lerp = (a, b, x) => a + (b - a) * x;
+let C, nodes = [];
+
+function el(cls, parent = document.getElementById("layer")) {
+  const d = document.createElement("div");
+  d.className = cls;
+  parent.appendChild(d);
+  return d;
+}
+
+window.setup = (config) => {
+  C = config;
+  const root = document.documentElement.style;
+  root.setProperty("--w", C.width + "px");
+  root.setProperty("--h", C.height + "px");
+  document.body.style.fontSize = C.unit + "px";
+  for (const img of document.querySelectorAll("#end img")) img.src = img.getAttribute("src").replace("ICON", C.iconPath);
+
+  if (C.layout.mode === "contain") {
+    // Brand background everywhere except a rounded window onto each recording's footage.
+    for (const w of C.layout.windows) {
+      const f = el("frame brand-bg", document.getElementById("frames"));
+      const [x, y, wd, h] = w.footage;
+      const r = C.layout.radius;
+      f.style.webkitMaskImage = f.style.maskImage =
+        `url("data:image/svg+xml;utf8,${encodeURIComponent(
+          `<svg xmlns='http://www.w3.org/2000/svg' width='${C.width}' height='${C.height}'>` +
+          `<path fill-rule='evenodd' d='M0 0H${C.width}V${C.height}H0Z M${x + r} ${y}H${x + wd - r}A${r} ${r} 0 0 1 ${x + wd} ${y + r}` +
+          `V${y + h - r}A${r} ${r} 0 0 1 ${x + wd - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z'/></svg>`)}")`;
+      nodes.push({ kind: "window", w, d: f });
+    }
+  }
+
+  for (const c of C.captions) {
+    const d = el("caption " + (C.layout.mode === "contain" ? "panel" : "pill"));
+    d.innerHTML = `<div class="title"></div>` + (c.sub ? `<div class="sub"></div>` : "");
+    d.querySelector(".title").textContent = c.title;
+    if (c.sub) d.querySelector(".sub").textContent = c.sub;
+    const box = C.layout.caption;
+    d.style.fontSize = box.size + "px";
+    if (C.layout.mode === "contain") {
+      Object.assign(d.style, { left: box.x + "px", top: (c.middle != null ? c.middle : box.y) + "px", width: box.w + "px", textAlign: box.align || "left" });
+    } else {
+      d.style.maxWidth = box.w + "px";
+      d.style.top = (c.position === "top" ? box.top : box.bottom) + "px";
+    }
+    nodes.push({ kind: "caption", c, d });
+  }
+  for (const t of C.taps) {
+    const d = el("tap");
+    d.innerHTML = `<div class="ring"></div><div class="dot"></div>`;
+    const r = C.tapRadius;
+    Object.assign(d.style, { left: (t.x - r) + "px", top: (t.y - r) + "px", width: 2 * r + "px", height: 2 * r + "px", fontSize: r + "px" });
+    nodes.push({ kind: "tap", t, d });
+  }
+  for (const k of C.callouts) {
+    const pad = C.unit * 0.35;
+    const d = el("callout");
+    Object.assign(d.style, { left: (k.x - pad) + "px", top: (k.y - pad) + "px", width: (k.w + 2 * pad) + "px", height: (k.h + 2 * pad) + "px" });
+    let b = null;
+    if (k.label) {
+      b = el("badge");
+      b.style.fontSize = C.unit * 1.05 + "px";
+      // Sits on the callout's top-right corner, inside the frame.
+      b.style.left = (k.x + k.w) + "px";
+      b.style.top = (k.y - pad) + "px";
+      b.textContent = k.label;
+    }
+    nodes.push({ kind: "callout", k, d, b });
+  }
+
+  const end = document.getElementById("end");
+  const E = C.endCard;
+  const icon = end.querySelector(".icon");
+  icon.style.width = icon.style.height = E.icon + "px";
+  end.querySelector("h1").style.cssText = `font-size:${E.title}px;margin-top:${E.icon * 0.22}px`;
+  const tag = end.querySelector(".tag");
+  tag.textContent = E.tagline;
+  tag.style.cssText = `font-size:${E.tagSize}px;margin-top:${E.tagSize * 0.35}px;max-width:${C.width * 0.84}px`;
+  const fine = end.querySelector(".fine");
+  fine.innerHTML = E.lines.map(l => `<div></div>`).join("");
+  E.lines.forEach((l, i) => fine.children[i].textContent = l);
+  fine.style.cssText = `font-size:${E.fineSize}px;margin-top:${E.fineSize * 1.6}px`;
+};
+
+window.render = (t) => {
+  for (const n of nodes) {
+    if (n.kind === "window") {
+      // Fades in and out with its footage at a crossfade; the last window stays up behind the end card.
+      const { start, end, fadeIn, fadeOut } = n.w;
+      const inP = fadeIn ? clamp((t - start) / fadeIn) : t >= start ? 1 : 0;
+      const outP = fadeOut ? clamp((t - (end - fadeOut)) / fadeOut) : 0;
+      n.d.style.opacity = inP * (1 - outP);
+    } else if (n.kind === "caption") {
+      const { start, end } = n.c;
+      const inP = ease((t - start) / 0.4), outP = clamp((t - (end - 0.3)) / 0.3);
+      const o = t < start || t > end ? 0 : inP * (1 - outP);
+      const dy = (1 - inP) * C.unit * 1.2;
+      n.d.style.opacity = o;
+      n.d.style.transform = (C.layout.mode === "contain" ? "" : "translateX(-50%) ") +
+        (n.c.middle != null ? `translateY(calc(-50% + ${dy}px))` : `translateY(${dy}px)`);
+    } else if (n.kind === "tap") {
+      const dt = t - n.t.t;
+      // A tap never outlives its shot, so a ring can't carry across a cut.
+      if (dt < -0.18 || dt > 0.6 || t >= n.t.until) { n.d.style.opacity = 0; continue; }
+      const appear = ease((dt + 0.18) / 0.15);
+      const press = dt < 0 ? 1 : dt < 0.12 ? lerp(1, 0.82, dt / 0.12) : lerp(0.82, 1, clamp((dt - 0.12) / 0.15));
+      const fade = 1 - clamp((dt - 0.25) / 0.35);
+      n.d.style.opacity = appear * fade;
+      n.d.querySelector(".dot").style.transform = `scale(${press})`;
+      const ring = n.d.querySelector(".ring");
+      const rp = clamp(dt / 0.5);
+      ring.style.transform = `scale(${1 + rp * 0.9})`;
+      ring.style.opacity = dt < 0 ? 0 : 1 - rp;
+    } else if (n.kind === "callout") {
+      const { start, end } = n.k;
+      const inP = ease((t - start) / 0.35), outP = clamp((t - (end - 0.3)) / 0.3);
+      const o = t < start || t > end ? 0 : inP * (1 - outP);
+      const pulse = 1 + 0.015 * Math.sin((t - start) * Math.PI * 2 / 1.2);
+      n.d.style.opacity = o;
+      n.d.style.transform = `scale(${pulse})`;
+      if (n.b) {
+        n.b.style.opacity = o;
+        n.b.style.transform = `translate(-100%, -55%) scale(${lerp(0.8, 1, inP)})`;
+      }
+    }
+  }
+  const E = C.endCard;
+  const e = document.getElementById("end");
+  const p = ease((t - E.start) / 0.45);
+  e.style.opacity = t < E.start ? 0 : p;
+  e.querySelector(".icon").style.transform = `scale(${lerp(0.7, 1, ease((t - E.start - 0.1) / 0.5))})`;
+};
+window.__ready = true;
+</script>
+</body>
+</html>

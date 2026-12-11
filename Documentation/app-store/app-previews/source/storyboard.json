@@ -1,0 +1,443 @@
+{
+  "comment": "Each video is a list of shots cut from one or more raw recordings. Times are seconds relative to the named event in that recording's events.json; 'tap:<name>' is the moment of that tap. Shots play at their speed (1 unless set) and crossfade into the next; a shot with join: true continues the previous one with no fade, for footage that is contiguous. A video longer than maxDuration speeds every shot up evenly, by at most maxSpeed.",
+  "maxDuration": 29.5,
+  "maxSpeed": 1.2,
+  "crossfade": 0.4,
+  "stories": {
+    "setup": [
+      {
+        "id": "welcome",
+        "from": [
+          "welcome",
+          0.2
+        ],
+        "to": [
+          "tap:getStarted",
+          0.6
+        ],
+        "caption": {
+          "title": "Your Tandem pump data, in Apple Health"
+        }
+      },
+      {
+        "id": "connect",
+        "from": [
+          "tap:username",
+          -0.5
+        ],
+        "to": [
+          "tap:connectTandem",
+          0.6
+        ],
+        "speed": 1.25,
+        "caption": {
+          "title": "Sign in to Tandem Source",
+          "sub": "Your sign-in stays on your device"
+        }
+      },
+      {
+        "id": "health",
+        "from": [
+          "health",
+          -0.3
+        ],
+        "to": [
+          "tap:allowHealth",
+          0.9
+        ],
+        "caption": {
+          "title": "Allow Apple Health access",
+          "sub": "PumpSync saves insulin and carbs"
+        }
+      },
+      {
+        "id": "confirm",
+        "from": [
+          "tap:confirmConcentration",
+          -1.5
+        ],
+        "to": [
+          "tap:startImport",
+          0.3
+        ],
+        "caption": {
+          "title": "Import up to 14 days of history"
+        }
+      },
+      {
+        "id": "sync",
+        "from": [
+          "tap:startImport",
+          0.3
+        ],
+        "to": [
+          "syncDone",
+          1.8
+        ],
+        "join": true,
+        "caption": {
+          "title": "Insulin and carbs, saved to Apple Health"
+        },
+        "callouts": [
+          {
+            "frame": "firstRow",
+            "from": [
+              "syncDone",
+              0.4
+            ],
+            "to": [
+              "syncDone",
+              1.8
+            ],
+            "countFrom": "firstRow",
+            "noun": [
+              "record",
+              "records"
+            ]
+          }
+        ]
+      }
+    ],
+    "everyday": [
+      {
+        "id": "details",
+        "from": [
+          "syncDone",
+          1.2
+        ],
+        "to": [
+          "tap:detailsBack",
+          0.6
+        ],
+        "caption": {
+          "title": "See what every sync saved"
+        }
+      },
+      {
+        "id": "syncNow",
+        "from": [
+          "tap:detailsBack",
+          0.6
+        ],
+        "to": [
+          "syncNowDone",
+          0.6
+        ],
+        "join": true,
+        "caption": {
+          "title": "Checks for new data in the background",
+          "sub": "Or tap Sync now any time"
+        }
+      },
+      {
+        "id": "settings",
+        "from": [
+          "tap:settingsTab",
+          -0.3
+        ],
+        "to": [
+          "tap:settingsTab",
+          1.6
+        ],
+        "caption": {
+          "title": "No PumpSync account. No PumpSync servers."
+        }
+      },
+      {
+        "id": "appleHealth",
+        "from": [
+          "tap:appleHealth",
+          -0.8
+        ],
+        "to": [
+          "end",
+          1.2
+        ],
+        "caption": {
+          "title": "No PumpSync account. No PumpSync servers."
+        }
+      }
+    ]
+  },
+  "videos": [
+    {
+      "name": "pumpsync-iphone-1-setup",
+      "display": "iphone",
+      "source": "iphone",
+      "shots": "setup"
+    },
+    {
+      "name": "pumpsync-iphone-2-everyday",
+      "display": "iphone",
+      "source": "iphone",
+      "shots": "everyday"
+    },
+    {
+      "name": "pumpsync-duo-1-unfold",
+      "display": "duo-portrait",
+      "source": "duo-outer",
+      "shots": [
+        {
+          "ref": "setup/welcome"
+        },
+        {
+          "ref": "setup/connect",
+          "speed": 1.6
+        },
+        {
+          "ref": "setup/health"
+        },
+        {
+          "ref": "setup/confirm"
+        },
+        {
+          "ref": "setup/sync",
+          "source": "duo-inner-portrait",
+          "join": false,
+          "caption": {
+            "title": "Open it up for more room"
+          }
+        }
+      ]
+    },
+    {
+      "name": "pumpsync-duo-2-everyday-landscape",
+      "display": "duo-landscape",
+      "source": "duo-inner",
+      "shots": "everyday"
+    },
+    {
+      "name": "pumpsync-ipad-1-setup",
+      "display": "ipad",
+      "source": "ipad",
+      "shots": [
+        {
+          "ref": "setup/welcome"
+        },
+        {
+          "ref": "setup/connect",
+          "speed": 1.6
+        },
+        {
+          "ref": "setup/health"
+        },
+        {
+          "ref": "setup/confirm"
+        },
+        {
+          "ref": "setup/sync",
+          "speed": 1.15
+        }
+      ]
+    },
+    {
+      "name": "pumpsync-ipad-2-everyday",
+      "display": "ipad",
+      "source": "ipad",
+      "shots": [
+        {
+          "ref": "everyday/details",
+          "from": [
+            "syncDone",
+            2.0
+          ]
+        },
+        {
+          "ref": "everyday/syncNow"
+        },
+        {
+          "ref": "everyday/settings"
+        },
+        {
+          "ref": "everyday/appleHealth",
+          "to": [
+            "appleHealth",
+            1.6
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pumpsync-ipad-3-any-size",
+      "display": "ipad",
+      "source": "ipad-multitask",
+      "shots": [
+        {
+          "id": "sidebar",
+          "from": [
+            "sidebar",
+            -0.6
+          ],
+          "to": [
+            "tap:showSidebar",
+            1.6
+          ],
+          "caption": {
+            "title": "Works at any size",
+            "sub": "Show or hide the sidebar"
+          }
+        },
+        {
+          "id": "resize",
+          "from": [
+            "resize",
+            -0.2
+          ],
+          "to": [
+            "resizeNarrow",
+            0.8
+          ],
+          "caption": {
+            "title": "Resize the window",
+            "sub": "The layout adapts as it changes"
+          }
+        },
+        {
+          "id": "slideOver",
+          "from": [
+            "slideOver",
+            -3.4
+          ],
+          "to": [
+            "slideOver",
+            2.0
+          ],
+          "caption": {
+            "title": "Keep it in Slide Over"
+          }
+        },
+        {
+          "id": "slideOverFill",
+          "from": [
+            "slideOverDone",
+            -3.8
+          ],
+          "to": [
+            "slideOverDone",
+            0.6
+          ],
+          "caption": {
+            "title": "Keep it in Slide Over"
+          }
+        },
+        {
+          "id": "portrait",
+          "source": "ipad-multitask-portrait",
+          "from": [
+            "portrait",
+            -0.6
+          ],
+          "to": [
+            "end",
+            0.0
+          ],
+          "caption": {
+            "title": "Turn it any way"
+          }
+        }
+      ]
+    }
+  ],
+  "endCard": {
+    "duration": 3.0,
+    "tagline": "Sync your Tandem pump to Apple Health",
+    "lines": [
+      "Requires a Tandem Source account.",
+      "One-time purchase. No subscription."
+    ]
+  },
+  "displays": {
+    "iphone": {
+      "width": 886,
+      "height": 1920,
+      "mode": "contain",
+      "footageWidth": 680,
+      "footageBottom": 56,
+      "radius": 56,
+      "unit": 30,
+      "caption": {
+        "size": 56,
+        "x": 60,
+        "y": 96,
+        "w": 766,
+        "align": "center",
+        "centered": true
+      },
+      "endCard": {
+        "icon": 230,
+        "title": 92,
+        "tagSize": 44,
+        "fineSize": 32
+      }
+    },
+    "ipad": {
+      "width": 1600,
+      "height": 1200,
+      "mode": "contain",
+      "footageWidth": 1300,
+      "footageBottom": 36,
+      "radius": 30,
+      "unit": 26,
+      "caption": {
+        "size": 46,
+        "x": 100,
+        "y": 34,
+        "w": 1400,
+        "align": "center",
+        "centered": true
+      },
+      "endCard": {
+        "icon": 200,
+        "title": 84,
+        "tagSize": 42,
+        "fineSize": 30
+      },
+      "footageMaxHeight": 1040
+    },
+    "duo-portrait": {
+      "width": 886,
+      "height": 1920,
+      "mode": "contain",
+      "footageWidth": 806,
+      "footageBottom": 70,
+      "radius": 44,
+      "unit": 30,
+      "caption": {
+        "size": 60,
+        "x": 60,
+        "y": 90,
+        "w": 766,
+        "align": "center",
+        "centered": true
+      },
+      "endCard": {
+        "icon": 230,
+        "title": 92,
+        "tagSize": 44,
+        "fineSize": 32
+      }
+    },
+    "duo-landscape": {
+      "width": 1920,
+      "height": 886,
+      "mode": "contain",
+      "footageHeight": 826,
+      "footageRight": 30,
+      "radius": 36,
+      "unit": 24,
+      "caption": {
+        "size": 60,
+        "x": 64,
+        "y": 300,
+        "w": 590,
+        "align": "left"
+      },
+      "endCard": {
+        "icon": 190,
+        "title": 80,
+        "tagSize": 40,
+        "fineSize": 28
+      }
+    }
+  }
+}

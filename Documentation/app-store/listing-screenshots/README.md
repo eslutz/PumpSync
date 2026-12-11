@@ -8,7 +8,7 @@ Set `SCREENSHOT_SET=additional` on any capture command to export just the three 
 - `02a-sync-result-details.png` shows records received and saved from a successful sync.
 - `10-source-data.png` shows the source-data inspector populated with fixture records.
 
-All three scripts find their simulator the same way, through `Scripts/ios/select-listing-simulator.sh`. Set `SIMULATOR_UDID` to use a specific simulator. Otherwise the helper picks the newest installed iOS runtime that supports the device, reuses a simulator of that device and runtime (the stock name first, then a renamed one), and creates one with the stock name only when none exists. It boots the simulator, and the script switches it to light appearance. You don't need to boot anything beforehand.
+All three scripts find their simulator the same way, through `Scripts/ios/select-listing-simulator.sh`. Set `SIMULATOR_UDID` to use a specific simulator. Otherwise the helper picks the newest installed iOS runtime that supports the device, reuses a simulator of that device and runtime (the stock name first, then a renamed one), and creates one with the stock name only when no eligible match exists. The dedicated multitasking preview iPad requires an explicit `SIMULATOR_UDID`. The helper boots the simulator, and the capture script switches it to light appearance.
 
 The iPhone screenshots for the medium Dynamic Island listing slot are captured from the 6.3-inch iPhone 18 Pro simulator at its native `1206 × 2622` resolution.
 

@@ -257,6 +257,12 @@ private struct ScreenshotDataSource: TandemDataSource {
   func load(_ request: TandemSyncRequest) async throws -> TandemSyncResponse {
     if request.tandem.password == Self.rejectedPassword { throw DirectTandemError.credentialsRejected }
     if state == "loading" { try await Task.sleep(for: .seconds(120)) }
+    if AppPreviewDemo.isEnabled {
+      let end = request.maxDate ?? Date()
+      let start = request.minDate ?? end.addingTimeInterval(-86_400)
+      return .init(samples: AppPreviewDemo.samples(from: start, to: end), effectiveMinDate: start, effectiveMaxDate: end,
+                   dataSourceMode: .syntheticDemo)
+    }
     let start = Date(timeIntervalSince1970: 1_791_158_400)
     let end = start.addingTimeInterval(30 * 60)
     let source = SourceDTO(deviceId: "Synthetic pump", eventIds: [])
