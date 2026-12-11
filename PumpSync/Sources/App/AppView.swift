@@ -4,6 +4,7 @@ import Accessibility
 struct AppView: View {
   @Environment(AppServices.self) private var services
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @ScaledMetric(relativeTo: .body) private var columnMax = LayoutMetrics.columnMax
   @ScaledMetric(relativeTo: .body) private var paneMax = LayoutMetrics.paneMax
   /// The app's content size, inside the safe area, so the Duo rail and the iPad sidebar are not counted, and the
@@ -19,13 +20,15 @@ struct AppView: View {
   @State private var tandemAccountDraft = TandemAccountDraft()
   @State private var editingScreenDepartureID = UUID()
 
-  #if DEBUG
-  @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-  private var settingsAuditTabVisibility: Visibility {
+  private var usesAffectedIPadTabs: Bool {
     let version = ProcessInfo.processInfo.operatingSystemVersion
-    let isAffectedLayout = AppSystemServices.isIPad && horizontalSizeClass == .regular
+    return AppSystemServices.isIPad && horizontalSizeClass == .regular
       && version.majorVersion == 27 && version.minorVersion == 2
-    return isAffectedLayout && AppLaunchEnvironment.isScreenshotMode
+  }
+
+  #if DEBUG
+  private var settingsAuditTabVisibility: Visibility {
+    return usesAffectedIPadTabs && AppLaunchEnvironment.isScreenshotMode
       && ProcessInfo.processInfo.arguments.contains("--pumpsync-audit-without-system-tabs") ? .hidden : .automatic
   }
   #endif
@@ -51,13 +54,15 @@ struct AppView: View {
     // size-class transitions.
     TabView(selection: $selectedTab) {
       ForEach(AppTab.allCases) { tab in
-        Tab(tab.title, systemImage: tab.systemImage, value: tab) {
+        let showsAttention = tab == .sync && needsAttention
+        // iPadOS 27.2 omits the native badge from its floating tab strip.
+        let showsAttentionInTitle = showsAttention && usesAffectedIPadTabs
+        Tab(showsAttentionInTitle ? String(localized: "Sync !") : tab.title, systemImage: tab.systemImage, value: tab) {
           Group {
             if tab == .sync {
               NavigationStack(path: $syncPath) {
-                SyncView(navigate: { syncPath.append($0) })
-                  // `.large`, not `.automatic`: after `.inline`, `.automatic` keeps the inline title even when pulled down.
-                  .toolbarTitleDisplayMode(layout.arrangement == .twoPane ? .inline : .large)
+                SyncView(pinsSyncAction: contentGeometry != nil && AppSystemServices.usesOuterPhoneDisplay,
+                         navigate: { syncPath.append($0) })
               }
             } else {
               SettingsView(selection: $settingsSelection, routes: $settingsRoutes)
@@ -86,7 +91,9 @@ struct AppView: View {
               .ignoresSafeArea(.keyboard)
           }
         }
-        .badge(tab == .sync && needsAttention ? Text("!") : nil)
+        .badge(showsAttention && !showsAttentionInTitle ? Text("!") : nil)
+        .accessibilityLabel(Text(tab.title), isEnabled: showsAttentionInTitle)
+        .accessibilityValue(Text("Needs attention"), isEnabled: showsAttention)
       }
     }
     .environment(\.editingScreenDepartureID, editingScreenDepartureID)

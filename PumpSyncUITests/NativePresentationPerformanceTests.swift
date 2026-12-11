@@ -17,7 +17,7 @@ final class NativePresentationPerformanceTests: XCTestCase {
     func testSettingsScrollingPerformance() {
         let app = fixture()
         app.launch()
-        app.tabBars.buttons["Settings"].tap()
+        app.tabDestination("Settings").tap()
         let options = XCTMeasureOptions()
         options.iterationCount = 5
         measure(metrics: [XCTClockMetric(), XCTCPUMetric(application: app), XCTMemoryMetric(application: app),

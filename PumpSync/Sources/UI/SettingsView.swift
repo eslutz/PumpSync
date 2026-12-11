@@ -52,7 +52,7 @@ private struct SettingsSplitView: View {
           pageChoices += 1
         }
       )) {
-        SettingsList.Rows()
+        SettingsList.Rows(selectedPage: selection)
       }
       .environment(\.settingsRowsSelectPages, true)
       .listStyle(.insetGrouped)
@@ -147,18 +147,19 @@ private struct SettingsList: View {
   }
 
   struct Rows: View {
+    var selectedPage: SettingsPage?
     @Environment(AppServices.self) private var services
     @AppStorage(SyncHistoryRange.preferenceKey) private var syncHistoryRange = SyncHistoryRange.defaultRange
 
     var body: some View {
       Section {
         PageLink(page: .tandemAccount) {
-          SettingsRow(title: "Tandem account", systemImage: "key", value: tandemValue)
+          SettingsRow(title: "Tandem account", systemImage: "key", value: tandemValue, isSelected: selectedPage == .tandemAccount)
         }
         .accessibilityIdentifier("TandemAccountLink")
 
         PageLink(page: .health) {
-          SettingsRow(title: "Apple Health", systemImage: "heart", value: healthValue)
+          SettingsRow(title: "Apple Health", systemImage: "heart", value: healthValue, isSelected: selectedPage == .health)
         }
         .accessibilityIdentifier("AppleHealthLink")
       } header: {
@@ -265,15 +266,18 @@ private struct SettingsRow: View {
   let title: LocalizedStringKey
   let systemImage: String
   var value: String?
+  var isSelected = false
 
   var body: some View {
     Label {
       VStack(alignment: .leading, spacing: 2) {
         Text(title)
         if let value {
-          Text(value)
-            .font(.subheadline)
-            .foregroundStyle(Color.secondaryText)
+          Group {
+            // Match the title's native foreground on both active and inactive selections.
+            if isSelected { Text(value) } else { Text(value).foregroundStyle(Color.secondaryText) }
+          }
+          .font(.subheadline)
         }
       }
       .fixedSize(horizontal: false, vertical: true)

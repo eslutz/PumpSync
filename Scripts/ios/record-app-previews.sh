@@ -29,7 +29,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORK_DIR="${WORK_DIR:-/tmp/PumpSync-App-Previews}"
 OUTPUT_DIR="${OUTPUT_DIR:-${ROOT_DIR}/TestResults/app-previews/raw}"
 DERIVED_DATA="${WORK_DIR}/DerivedData"
-TEST_CLASS="PumpSyncUITests/AppPreviewRecordingTests"
+TEST_CLASS="PumpSyncPreviewRecording/AppPreviewRecordingTests"
 PREVIEW_IPAD="iPad Pro 13-inch (M5) App Previews"
 IPAD_WINDOWING_KEYS=(SBMedusaMultitaskingEnabled SBChamoisWindowingEnabled)
 restore_ipad_udid=""
@@ -65,7 +65,7 @@ arrange_preview_ipad() {
   fi
   xcrun simctl uninstall "${udid}" dev.ericslutz.PumpSync >/dev/null 2>&1 || true
   xcrun simctl install "${udid}" "${products}/PumpSync.app"
-  xcrun simctl install "${udid}" "${products}/PumpSyncUITests-Runner.app"
+  xcrun simctl install "${udid}" "${products}/PumpSyncPreviewRecording-Runner.app"
   xcrun simctl shutdown "${udid}"
   for state in IconState DesiredIconState; do
     [[ -f "${folder}/${state}.plist" ]] || continue
@@ -197,7 +197,7 @@ for display in "$@"; do
 
   if [[ "${built_for}" != "${device}:${udid}" ]]; then
     xcodebuild build-for-testing -quiet \
-      -project "${ROOT_DIR}/PumpSync.xcodeproj" -scheme PumpSync \
+      -project "${ROOT_DIR}/PumpSync.xcodeproj" -scheme "PumpSync App Previews" \
       -destination "id=${udid}" -derivedDataPath "${DERIVED_DATA}"
     built_for="${device}:${udid}"
   fi
@@ -235,7 +235,7 @@ for display in "$@"; do
   TEST_RUNNER_PUMPSYNC_APP_PREVIEW_ORIENTATION="${orientation}" \
   TEST_RUNNER_PUMPSYNC_APP_PREVIEW_ROTATED_SCREEN="${rotated_screen:-0}" \
     xcodebuild test-without-building -quiet \
-      -project "${ROOT_DIR}/PumpSync.xcodeproj" -scheme PumpSync \
+      -project "${ROOT_DIR}/PumpSync.xcodeproj" -scheme "PumpSync App Previews" \
       -destination "id=${udid}" -derivedDataPath "${DERIVED_DATA}" \
       -only-testing:"${TEST_CLASS}/$([[ "${story}" == multitasking ]] && echo testRecordMultitaskingStory || echo testRecordAppPreviewStory)" \
       -resultBundlePath "${WORK_DIR}/${display}-$(date +%s).xcresult"

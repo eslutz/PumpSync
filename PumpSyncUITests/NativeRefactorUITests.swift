@@ -99,8 +99,8 @@ final class NativeRefactorUITests: XCTestCase {
         revealEnd(of: lastRun, in: app, minimumVisibleHeight: bodyLineHeight)
         XCTAssertTrue(lastRun.label.contains("Sync failed"))
         XCTAssertFalse(lastRun.label.contains("Background"))
-        XCTAssertTrue(app.buttons["SyncNowButton"].isHittable)
         capture("native-typography-timeline-final-row", app: app)
+        XCTAssertTrue(app.syncNowAction.wait(for: \.isHittable, toEqual: true, timeout: 5))
 
         settings(app)
         // Follow the Settings row order. At maximum text size, revealing a
@@ -206,6 +206,8 @@ final class NativeRefactorUITests: XCTestCase {
                         systemTabFindings += 1
                         return systemTabFindings <= 2
                     }
+                    if issue.auditType == .contrast, let element,
+                        self.verifyRenderedSettingsSidebarContrast(element, in: app) { return true }
                     let version = ProcessInfo.processInfo.operatingSystemVersion
                     if version.majorVersion == 26, version.minorVersion == 5,
                         screen == "Performance", issue.auditType == .contrast,
@@ -260,14 +262,9 @@ final class NativeRefactorUITests: XCTestCase {
     }
 
     private func settings(_ app: XCUIApplication) {
-        let tab = app.tabBars.buttons["Settings"]
-        if tab.exists { tab.tap(); return }
-        let button = app.buttons["Settings"].firstMatch
-        if button.waitForExistence(timeout: 2) { button.tap(); return }
-        // The iPad sidebar lists tabs as cells.
-        let cell = app.cells.containing(.staticText, identifier: "Settings").firstMatch
-        XCTAssertTrue(cell.waitForExistence(timeout: 5), "Could not find the Settings tab")
-        cell.tap()
+        let destination = app.tabDestination("Settings")
+        XCTAssertTrue(destination.waitForExistence(timeout: 5), "Could not find the Settings tab")
+        destination.tap()
     }
 
     private func developer(_ app: XCUIApplication) {
@@ -296,7 +293,7 @@ final class NativeRefactorUITests: XCTestCase {
     }
 
     private func back(_ app: XCUIApplication) {
-        let button = app.navigationBars.buttons.matching(identifier: "BackButton").firstMatch
+        let button = app.descendants(matching: .any).matching(identifier: "BackButton").firstMatch
         // In the iPad split view the Settings list stays beside the page, so there is no Back to tap.
         if !button.waitForExistence(timeout: 3), app.buttons["TandemAccountLink"].isHittable { return }
         XCTAssertTrue(button.exists)

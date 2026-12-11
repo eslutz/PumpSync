@@ -5,6 +5,16 @@ import UniformTypeIdentifiers
 @MainActor
 enum AppSystemServices {
   static var isIPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+  /// The shorter outer phone display uses a system rail with a scroll-away toolbar.
+  static var usesOuterPhoneDisplay: Bool {
+    guard !isIPad, let scene = UIApplication.shared.connectedScenes
+      .compactMap({ $0 as? UIWindowScene })
+      .first(where: { $0.keyWindow != nil }) else { return false }
+    let size = scene.screen.bounds.size
+    let shortSide = min(size.width, size.height)
+    let longSide = max(size.width, size.height)
+    return shortSide <= 500 && shortSide >= 0.65 * longSide
+  }
   static var systemVersion: String { UIDevice.current.systemVersion }
   static var deviceModel: String { UIDevice.current.model }
   static var isProtectedDataAvailable: Bool { UIApplication.shared.isProtectedDataAvailable }
