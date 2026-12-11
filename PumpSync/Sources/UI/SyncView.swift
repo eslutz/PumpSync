@@ -10,6 +10,8 @@ struct SyncView: View {
   @Environment(\.adaptiveLayout) private var layout
   @State private var navigationBarReset = NavigationBarReset.idle
   @State private var navigationBarResetID = 0
+  let pinsSyncAction: Bool
+  private var usesInlineTitle: Bool { pinsSyncAction || layout.arrangement == .twoPane }
   let navigate: (SyncDestination) -> Void
 
   private var coordinator: SyncCoordinator { services.syncCoordinator }
@@ -51,6 +53,10 @@ struct SyncView: View {
     let nothingSavedYet = lastSuccess != nil && !services.syncMetadataStore.metadata.hasSavedRecords
     let status = SyncHomeStatus.make(state: state, lastSuccess: lastSuccess, health: health, now: now, calendar: localCalendar,
                                      nothingSavedYet: nothingSavedYet ? services.syncMetadataStore.metadata.initialImportRange : nil)
+    let historyForm = Form {
+      statusSection(status, health: health)
+      historyContent(runs, lastSuccess: lastSuccess, nothingSavedYet: nothingSavedYet, now: now)
+    }
     return Group {
       if navigationBarReset != .idle {
         Color.groupedBackground.ignoresSafeArea()
@@ -60,20 +66,30 @@ struct SyncView: View {
         } trailing: {
           Form { historyContent(runs, lastSuccess: lastSuccess, nothingSavedYet: nothingSavedYet, now: now) }
         }
-      } else {
-        Form {
-          statusSection(status, health: health)
-          historyContent(runs, lastSuccess: lastSuccess, nothingSavedYet: nothingSavedYet, now: now)
+      } else if pinsSyncAction {
+        VStack(spacing: 0) {
+          HStack {
+            Spacer()
+            syncNowButton(now: now, state: state)
+          }
+          .padding(.horizontal, LayoutMetrics.gutter)
+          .padding(.vertical, 4)
+          .background(.bar)
+          historyForm
         }
+      } else {
+        historyForm
       }
     }
     .navigationTitle("Sync")
+    .toolbarTitleDisplayMode(usesInlineTitle ? .inline : .large)
     .toolbar {
-      ToolbarItem(placement: .topBarTrailing) { syncNowButton(now: now, state: state) }
+      if !pinsSyncAction {
+        ToolbarItem(placement: .topBarTrailing) { syncNowButton(now: now, state: state) }
+      }
     }
     .toolbarVisibility(navigationBarReset == .hidden ? .hidden : .automatic, for: .navigationBar)
-    .onChange(of: layout.arrangement) { oldArrangement, arrangement in
-      guard (oldArrangement == .twoPane) != (arrangement == .twoPane) else { return }
+    .onChange(of: usesInlineTitle) { _, _ in
       navigationBarReset = .hidden
       navigationBarResetID += 1
     }
@@ -86,7 +102,7 @@ struct SyncView: View {
     }
   }
 
-  /// Puts the navigation bar back in step with the title mode when the home enters or leaves two panes.
+  /// Puts the navigation bar back in step when the home changes its title mode.
   ///
   /// The bar keeps the height it had when the mode changed: leaving two panes, the large title stays collapsed until
   /// the list is pulled down, and entering two panes, the left pane keeps the large title's top inset. So the bar is

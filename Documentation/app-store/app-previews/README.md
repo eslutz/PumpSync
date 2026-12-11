@@ -24,7 +24,7 @@ At release time, attach the seven verified MP4s and their SHA-256 checksums to t
    bash Scripts/ios/record-app-previews.sh iphone ipad ipad-multitask duo-outer duo-inner duo-inner-portrait
    ```
 
-   `AppPreviewRecordingTests` drives the story with `--pumpsync-app-preview`, a debug-only demo mode that never reaches Tandem, HealthKit or the import ledger. The script writes `<display>.mov` and `<display>.events.json` (beats, taps and element frames) to the git-ignored `TestResults/app-previews/raw/`. The Duo takes pause for you to set the fold state in Device Hub.
+   The dedicated `PumpSync App Previews` scheme drives the story with `--pumpsync-app-preview`, a debug-only demo mode that never reaches Tandem, HealthKit or the import ledger. The script writes `<display>.mov` and `<display>.events.json` (beats, taps and element frames) to the git-ignored `TestResults/app-previews/raw/`. The Duo takes pause for you to set the fold state in Device Hub.
 
    For `ipad`, the script switches the shared iPad simulator to Full Screen Apps so no resize corner shows. It restores the original windowing settings after the take, including on recording failure, and reboots when the settings change. A resized or Slide Over window shows the Home Screen and Dock, so `ipad-multitask` runs in Windowed Apps on its own simulator, `iPad Pro 13-inch (M5) App Previews`, which the script creates when it is missing. Before each multitasking take, the script reinstalls PumpSync and leaves only PumpSync on that simulator's Home Screen and in its Dock. Capture stops if both SpringBoard icon layout files are missing. The iPad's 13-inch simulator types and syncs more slowly than the iPhone's, so the iPad setup preview speeds up its sign-in and first sync in the storyboard.
 

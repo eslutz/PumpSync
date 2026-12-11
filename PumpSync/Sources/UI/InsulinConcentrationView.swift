@@ -14,12 +14,14 @@ struct InsulinConcentrationView: View {
 private struct InsulinConcentrationForm: View {
   @Binding var concentration: InsulinConcentration
   @State private var pendingConcentration: InsulinConcentration?
+  @AccessibilityFocusState(for: .voiceOver) private var focusedChoice: InsulinConcentration?
 
   var body: some View {
     Form {
       Section {
         ForEach(InsulinConcentration.allCases) { choice in
           InsulinConcentrationRow(concentration: choice, isSelected: choice == concentration) { choose(choice) }
+            .accessibilityFocused($focusedChoice, equals: choice)
             // Anchored to the row, so in regular width the popover points at the choice being confirmed.
             .confirmationDialog(
               InsulinConcentrationPresentation.confirmationTitle(for: choice),
@@ -52,6 +54,10 @@ private struct InsulinConcentrationForm: View {
         }
       }
     }
+    .onChange(of: pendingConcentration) { previous, pending in
+      // The regular-width confirmation popover can leave VoiceOver on its dismissed button.
+      if pending == nil { focusedChoice = previous }
+    }
     .navigationTitle("Insulin concentration")
     .navigationBarTitleDisplayMode(.inline)
   }
@@ -59,7 +65,10 @@ private struct InsulinConcentrationForm: View {
   /// A non-standard value multiplies every dose saved to Apple Health, so it needs a second look.
   private func choose(_ choice: InsulinConcentration) {
     guard choice != concentration else { return }
-    if choice == .u100 { concentration = choice } else { pendingConcentration = choice }
+    if choice == .u100 { concentration = choice } else {
+      focusedChoice = nil
+      pendingConcentration = choice
+    }
   }
 }
 

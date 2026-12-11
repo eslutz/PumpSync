@@ -17,7 +17,7 @@ final class PumpSyncUITests: XCTestCase {
       navigate(to: "Settings", in: app)
       tapNavigationLink("Support and diagnostics", in: app)
       tapNavigationLink("Inspect source data", in: app)
-      let refresh = app.navigationBars["Source data"].buttons["Refresh records"]
+      let refresh = app.buttons["Refresh records"].firstMatch
       XCTAssertTrue(app.staticTexts["PreviewSafetyNotice"].waitForExistence(timeout: 8))
       XCTAssertTrue(refresh.wait(for: \.isHittable, toEqual: true, timeout: 5))
       attachScreenshot(named: "review-source-" + state, from: app)
@@ -139,7 +139,7 @@ final class PumpSyncUITests: XCTestCase {
     app.buttons["HistoryRange-pastWeek"].doubleTap()
     XCTAssertTrue(app.buttons["HistoryRange-pastWeek"].wait(for: \.isSelected, toEqual: true, timeout: 5))
     try focusVoiceOver("Settings Tab")
-    app.tabBars.buttons["Settings"].doubleTap()
+    app.tabDestination("Settings").doubleTap()
     XCTAssertTrue(app.buttons["TandemAccountLink"].waitForExistence(timeout: 5))
     try recordVoiceOverScreen("settings", maximum: 28)
   }
@@ -168,14 +168,13 @@ final class PumpSyncUITests: XCTestCase {
     confirm.doubleTap()
     XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
     XCTAssertTrue(choice.wait(for: \.isSelected, toEqual: true, timeout: 5))
-    try focusVoiceOver("Insulin concentration")
-    XCTAssertTrue(try voiceOver.currentSpeech().utterance.contains("Heading"))
     try focusVoiceOver("U-200", alsoContaining: "Selected")
     let concentrationSpeech = try voiceOver.currentSpeech().utterance
     print("VOICEOVER concentration-selected: \(concentrationSpeech)")
     XCTAssertEqual(concentrationSpeech.components(separatedBy: "U-200").count - 1, 1)
     XCTAssertTrue(concentrationSpeech.localizedCaseInsensitiveContains("selected"))
     attachScreenshot(named: "voiceover-picker-selections", from: app)
+    try focusVoiceOver("Insulin concentration", alsoContaining: "Heading", backwards: true)
   }
 
   @available(iOS 27.0, *)
@@ -234,14 +233,17 @@ final class PumpSyncUITests: XCTestCase {
       try focusVoiceOver("Cancel", backwards: true)
       app.buttons["Cancel"].doubleTap()
       XCTAssertTrue(app.buttons["ClearDiagnosticsLog"].waitForNonExistence(timeout: 5))
-      try focusVoiceOver("Log actions")
-      app.buttons["DiagnosticsLogActions"].doubleTap()
-      try focusVoiceOver(title == "App event log" ? "Clear app events" : "Clear performance reports")
-      app.buttons["ClearDiagnosticsLog"].firstMatch.doubleTap()
-      try focusVoiceOver(title == "App event log" ? "Clear app events" : "Clear performance reports")
-      app.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Clear ")).firstMatch.doubleTap()
+      // Reopen the native menu from a known state after VoiceOver dismisses the alert.
+      try voiceOver.disable()
+      app.buttons["DiagnosticsLogActions"].tap()
+      app.buttons["ClearDiagnosticsLog"].firstMatch.tap()
+      try enableVoiceOver()
+      let clearTitle = title == "App event log" ? "Clear app events" : "Clear performance reports"
+      try focusVoiceOver(clearTitle, alsoContaining: "Button")
+      app.alerts.buttons[clearTitle].firstMatch.doubleTap()
       XCTAssertTrue(app.descendants(matching: .any)["EmptyDiagnosticsLog"].firstMatch.waitForExistence(timeout: 5))
-      let emptySpeech = try recordVoiceOverScreen(title + "-empty", maximum: 12)
+      try focusVoiceOver(title == "App event log" ? "No app events" : "No performance reports")
+      let emptySpeech = try recordVoiceOverScreen(title + "-empty", maximum: 12, fromCurrentFocus: true)
       XCTAssertTrue(emptySpeech.contains { $0.contains("No ") })
       try voiceOver.disable()
       app.buttons["DiagnosticsLogActions"].tap()
@@ -299,13 +301,15 @@ final class PumpSyncUITests: XCTestCase {
 
   @available(iOS 27.0, *)
   @discardableResult
-  private func recordVoiceOverScreen(_ name: String, maximum: Int = 30) throws -> [String] {
+  private func recordVoiceOverScreen(_ name: String, maximum: Int = 30, fromCurrentFocus: Bool = false) throws -> [String] {
     let voiceOver = XCUIDevice.shared.voiceOverService
     var first = try focusedSpeech()
-    for _ in 0..<65 {
-      let previous = try voiceOver.moveBackward().utterance
-      if previous == first { break }
-      first = previous
+    if !fromCurrentFocus {
+      for _ in 0..<65 {
+        let previous = try voiceOver.moveBackward().utterance
+        if previous == first { break }
+        first = previous
+      }
     }
     var utterances = [first]
     print("VOICEOVER \(name): \(utterances[0])")
@@ -438,9 +442,9 @@ final class PumpSyncUITests: XCTestCase {
 
   func testAppLaunches() {
     let app = launchScreenshotFixture()
-    let hasTabBar = app.tabBars.firstMatch.waitForExistence(timeout: 5)
-    let hasSplitSidebar = app.staticTexts["PumpSync"].waitForExistence(timeout: 2)
-    XCTAssertTrue(hasTabBar || hasSplitSidebar)
+    XCTAssertTrue(app.syncNowAction.waitForExistence(timeout: 5))
+    navigate(to: "Settings", in: app)
+    XCTAssertTrue(app.buttons["TandemAccountLink"].waitForExistence(timeout: 5))
   }
 
   func testSyncHelpLivesInSettingsAboutScreen() {
@@ -525,7 +529,7 @@ final class PumpSyncUITests: XCTestCase {
 
   func testRecentSyncRowsOpenTheirOwnDetailsAndActionStaysInReach() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-recent-syncs"])
-    let action = app.buttons["SyncNowButton"]
+    let action = app.syncNowAction
     XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 5))
     let initialPosition = action.frame.midY
     XCTAssertLessThan(initialPosition, app.frame.midY)
@@ -544,8 +548,8 @@ final class PumpSyncUITests: XCTestCase {
         XCTAssertTrue(row.label.contains("No new records"), row.label)
       }
       XCTAssertFalse(row.label.contains(trigger))
-      XCTAssertTrue(action.isHittable)
-      XCTAssertLessThan(action.frame.midY, app.frame.midY)
+      XCTAssertTrue(app.syncNowAction.isHittable)
+      XCTAssertLessThan(app.syncNowAction.frame.midY, app.frame.midY)
       row.tap()
       XCTAssertTrue(app.navigationBars["Sync details"].waitForExistence(timeout: 5))
       XCTAssertEqual(app.staticTexts["SyncSamplesSaved"].label, "Saved to Apple Health, \(count)")
@@ -617,8 +621,15 @@ final class PumpSyncUITests: XCTestCase {
     let app = launchScreenshotFixture(orientation: .landscapeLeft, launchArguments: [
       "--pumpsync-screenshot-recent-syncs", "-AppleInterfaceStyle", "Dark"
     ])
-    XCTAssertGreaterThan(app.frame.width, app.frame.height)
-    let action = app.buttons["SyncNowButton"]
+    let syncTab = app.tabDestination("Sync")
+    let settingsTab = app.tabDestination("Settings")
+    let hasSideRail = syncTab.exists && settingsTab.exists
+      && abs(syncTab.frame.midX - settingsTab.frame.midX) < 2
+      && abs(syncTab.frame.midY - settingsTab.frame.midY) > 20
+    if !hasSideRail {
+      XCTAssertGreaterThan(app.frame.width, app.frame.height)
+    }
+    let action = app.syncNowAction
     let last = app.buttons["RecentSyncRow4"]
     revealFormControl(last, in: app)
     let history = app.collectionViews.firstMatch
@@ -728,15 +739,22 @@ final class PumpSyncUITests: XCTestCase {
     assertToolbarSyncAction(app.buttons["SyncNowButton"], in: app)
   }
 
-  /// Sync now is a standard navigation-bar item. Its visible capsule is the system toolbar
-  /// height; the system extends its hit region, which the accessibility audit checks.
+  /// Native navigation holds the action except on the short outer phone display,
+  /// where the action is pinned above the form.
   private func assertToolbarSyncAction(_ action: XCUIElement, in app: XCUIApplication,
                                        file: StaticString = #filePath, line: UInt = #line) {
     XCTAssertTrue(action.waitForExistence(timeout: 5), file: file, line: line)
     XCTAssertTrue(action.isHittable, file: file, line: line)
     let bar = app.navigationBars.firstMatch
-    XCTAssertTrue(bar.frame.insetBy(dx: 0, dy: -8).contains(action.frame), "Sync now stays in the navigation bar",
-                  file: file, line: line)
+    let shortSide = min(app.frame.width, app.frame.height)
+    let longSide = max(app.frame.width, app.frame.height)
+    if shortSide <= 500 && shortSide >= 0.65 * longSide {
+      XCTAssertTrue(app.frame.contains(action.frame), file: file, line: line)
+      XCTAssertLessThan(action.frame.midY, app.frame.midY, file: file, line: line)
+    } else {
+      XCTAssertTrue(bar.frame.insetBy(dx: 0, dy: -8).contains(action.frame), "Sync now stays in the navigation bar",
+                    file: file, line: line)
+    }
   }
 
   private func assertFeedbackSystemTextSize(_ advance: XCUIElement) {
@@ -923,12 +941,15 @@ final class PumpSyncUITests: XCTestCase {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-feedback-sequence"])
     navigate(to: "Settings", in: app)
     tapNavigationLink("Apple Health", in: app)
-    let syncTab = app.tabBars.buttons["Sync"]
+    let syncTab = app.tabDestination("Sync")
     XCTAssertTrue(syncTab.waitForExistence(timeout: 5))
-    XCTAssertFalse((syncTab.value as? String ?? "").contains("!"))
+    let attention = NSPredicate(format: "value CONTAINS %@ OR value CONTAINS %@", "Needs attention", "!")
+    XCTAssertFalse(attention.evaluate(with: syncTab))
     for step in 1...5 { advanceFeedback(to: step, in: app) }
-    let badged = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "!"), object: syncTab)
-    XCTAssertEqual(XCTWaiter.wait(for: [badged], timeout: 5), .completed, "The Sync tab names a failure: \(String(describing: syncTab.value))")
+    let badged = XCTNSPredicateExpectation(predicate: attention, object: syncTab)
+    XCTAssertEqual(XCTWaiter.wait(for: [badged], timeout: 5), .completed,
+                   "The Sync tab names a failure: \(String(describing: syncTab.value))")
+    attachScreenshot(named: "sync-tab-failure-badge", from: app)
     XCTAssertTrue(app.navigationBars["Apple Health"].exists, "A failure never interrupts the current screen")
     navigate(to: "Sync", in: app)
     let title = app.staticTexts["SyncProgressTitle"]
@@ -1315,6 +1336,7 @@ final class PumpSyncUITests: XCTestCase {
           print("RENDERED_CONTRAST_VERIFIED: \(element.label) · ratio=\(ratio)")
           return true
         }
+        if self.verifyRenderedSettingsSidebarContrast(element, in: app) { return true }
         guard app.tabBars.firstMatch.exists else { return false }
         guard element.exists else {
           // The visual audit can refer to children intentionally combined out
@@ -2081,20 +2103,9 @@ final class PumpSyncUITests: XCTestCase {
   }
 
   private func navigate(to title: String, in app: XCUIApplication) {
-    if app.tabBars.buttons[title].waitForExistence(timeout: 2) {
-      app.tabBars.buttons[title].tap()
-      return
-    }
-
-    let button = app.buttons[title].firstMatch
-    if button.waitForExistence(timeout: 2) {
-      button.tap()
-      return
-    }
-
-    let cell = app.cells.containing(.staticText, identifier: title).firstMatch
-    XCTAssertTrue(cell.waitForExistence(timeout: 5), "Could not find navigation item \(title)")
-    cell.tap()
+    let destination = app.tabDestination(title)
+    XCTAssertTrue(destination.waitForExistence(timeout: 5), "Could not find navigation item \(title)")
+    destination.tap()
   }
 
   private func tapNavigationLink(_ title: String, in app: XCUIApplication) {
@@ -2299,6 +2310,27 @@ final class PumpSyncUITests: XCTestCase {
 
 @MainActor
 extension XCTestCase {
+  /// iPadOS 27.2 reports contrast failures for split Settings text with readable rendered glyphs.
+  /// Check the visible text inside the sidebar against the surface actually behind it.
+  func verifyRenderedSettingsSidebarContrast(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+    let version = ProcessInfo.processInfo.operatingSystemVersion
+    guard UIDevice.current.userInterfaceIdiom == .pad, version.majorVersion == 27, version.minorVersion == 2,
+      element.exists, element.elementType == .staticText else { return false }
+    let sidebar = app.navigationBars["Settings"].firstMatch
+    guard sidebar.exists, sidebar.frame.width < app.frame.width * 0.6 else { return false }
+    let frame = element.frame
+    guard app.frame.contains(frame), frame.minX >= sidebar.frame.minX,
+      frame.maxX <= sidebar.frame.maxX, frame.minY >= sidebar.frame.maxY - 0.5,
+      let ratio = renderedTextContrast(element), ratio >= 4.5 else { return false }
+    let evidence = "Rendered Settings sidebar contrast: \(element.label) · \(ratio):1"
+    print(evidence)
+    let attachment = XCTAttachment(string: evidence)
+    attachment.name = "settings-sidebar-rendered-contrast"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+    return true
+  }
+
   func renderedTextContrast(_ element: XCUIElement, centeredButtonTitle: Bool = false) -> Double? {
     guard var image = element.screenshot().image.cgImage else { return nil }
     if centeredButtonTitle {

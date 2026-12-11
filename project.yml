@@ -58,6 +58,16 @@ schemes:
           selectedTests:
             - PumpSyncUITests/testAppLaunches()
             - PumpSyncUITests/testConnectionRecoveryOpensTandemAccount()
+  PumpSync App Previews:
+    build:
+      targets:
+        PumpSync: all
+        PumpSyncPreviewRecording: [test]
+    test:
+      config: Debug
+      debugEnabled: false
+      targets:
+        - PumpSyncPreviewRecording
   PumpSync Beta:
     build:
       targets:
@@ -148,3 +158,16 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: dev.ericslutz.PumpSyncUITests
+
+  PumpSyncPreviewRecording:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: PumpSyncPreviewRecording
+    dependencies:
+      - target: PumpSync
+      - sdk: AppIntents.framework
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: dev.ericslutz.PumpSyncPreviewRecording

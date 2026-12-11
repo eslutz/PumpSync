@@ -11,26 +11,12 @@ fi
 
 device_id=""
 original_content_size=""
-# Capture the reportable commit before testing, so results never land on a later HEAD.
-report_sha="$(bash Scripts/ios/report-test-status.sh --eligible)"
-report() {
-  if [[ -n "$report_sha" ]]; then
-    bash Scripts/ios/report-test-status.sh "$report_sha" "$@"
-  fi
-}
-finish() {
-  local status=$?
+restore_text_size() {
   if [[ -n "$device_id" && -n "$original_content_size" ]]; then
     xcrun simctl ui "$device_id" content_size "$original_content_size" >/dev/null 2>&1 || true
   fi
-  if (( status == 0 )); then
-    report success "Full suite and Dynamic Type checks passed (iPhone SE 3rd gen, iOS 27.0)"
-  else
-    report failure "Full suite or Dynamic Type checks failed (exit $status)"
-  fi
 }
-trap finish EXIT
-report pending "Full suite running locally (iPhone SE 3rd gen, iOS 27.0)"
+trap restore_text_size EXIT
 
 minimum_xcode_version="27.2"
 runtime="com.apple.CoreSimulator.SimRuntime.iOS-27-0"
@@ -67,7 +53,7 @@ xcrun simctl ui "$device_id" content_size large
   echo "Commit: $(git rev-parse HEAD)"
   git status --short
 } | tee -a "$results_dir/environment.txt"
-git ls-files -z --cached --others --exclude-standard -- PumpSync PumpSyncTests PumpSyncUITests project.yml PumpSync.xcodeproj Scripts/ios/run-full-tests.sh Scripts/ios/report-test-status.sh Scripts/ios/select-compact-simulator.sh Scripts/ios/run-tests.sh Scripts/validate-swift.sh \
+git ls-files -z --cached --others --exclude-standard -- PumpSync PumpSyncTests PumpSyncUITests project.yml PumpSync.xcodeproj Scripts/ios/run-full-tests.sh Scripts/ios/select-compact-simulator.sh Scripts/ios/run-tests.sh Scripts/validate-swift.sh \
   | xargs -0 shasum -a 256 > "$results_dir/source-hashes.txt"
 export PUMPSYNC_TEST_DESTINATION="platform=iOS Simulator,id=$device_id"
 

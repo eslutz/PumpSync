@@ -27,7 +27,6 @@ jobs:
         run: |
           ruby Scripts/tests/validate-ci-workflow-tests.rb
           python3 Scripts/tests/validate-test-runner-tests.py
-          python3 Scripts/tests/validate-report-status-tests.py
           python3 Scripts/tests/validate-test-allocation.py
           python3 Scripts/tests/validate-swiftui-boundary.py
 
@@ -97,7 +96,7 @@ jobs:
           git diff --exit-code -- PumpSync.xcodeproj
 
       # Unit tests only. UI tests and Dynamic Type checks run locally with
-      # Scripts/ios/run-full-tests.sh (reported as "UI Tests (local)") or in Xcode Cloud.
+      # Scripts/ios/run-full-tests.sh or in Xcode Cloud.
       - name: Run unit tests
         env:
           PUMPSYNC_TEST_LOG: TestResults/ci/unit.log

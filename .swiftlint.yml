@@ -2,6 +2,7 @@ included:
   - PumpSync/Sources
   - PumpSyncTests
   - PumpSyncUITests
+  - PumpSyncPreviewRecording
 only_rules:
   - duplicate_imports
   - force_try
