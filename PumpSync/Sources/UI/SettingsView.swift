@@ -169,11 +169,20 @@ private struct SettingsList: View {
 
       Section {
         PageLink(page: .concentration) {
-          LabeledContent {
-            Text(services.insulinConcentrationStore.concentration.title)
-              .foregroundStyle(.primary)
-          } label: {
-            SettingsRow(title: "Insulin concentration", systemImage: "drop")
+          let title = services.insulinConcentrationStore.concentration.title
+          if selectedPage == .concentration {
+            // Inherit the native row foreground for both the label and value.
+            HStack {
+              SettingsRow(title: "Insulin concentration", systemImage: "drop")
+              Spacer()
+              Text(title).fixedSize()
+            }
+          } else {
+            LabeledContent {
+              Text(title).foregroundStyle(.primary)
+            } label: {
+              SettingsRow(title: "Insulin concentration", systemImage: "drop")
+            }
           }
         }
         .accessibilityIdentifier("InsulinConcentrationLink")
