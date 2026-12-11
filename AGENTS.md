@@ -19,7 +19,7 @@ GitHub Actions PR Checks runs SwiftLint for formatting and code quality, Semgrep
 
 ### Local simulator selection
 
-Do not create project-, app-, run-, or test-specific simulators. For local iPhone and iPad tests, accessibility checks, and screenshots, reuse an available simulator matching the required device type and OS runtime. Prefer the stock model name. If the only match has been renamed, reuse it. Create a simulator only when that device type and runtime combination is missing, and use the stock model name.
+Do not create project-, app-, run-, or test-specific simulators. For local iPhone and iPad tests, accessibility checks, and screenshots, reuse an available simulator matching the required device type and OS runtime. Prefer the stock model name. If the only match has been renamed, reuse it. Create a simulator only when that device type and runtime combination is missing, and use the stock model name. The one exception is `iPad Pro 13-inch (M5) App Previews`, which `Scripts/ios/record-app-previews.sh` creates and rearranges for the multitasking App Store preview; see [App Store previews](Documentation/app-store/app-previews/README.md).
 
 ## Coding Style & Naming Conventions
 

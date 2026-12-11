@@ -390,6 +390,9 @@ final class SyncCoordinator {
 
   private func makeSyncTask(reason: SyncTriggerReason) -> Task<SyncRunOutcome, Never>? {
     guard syncTask == nil, !isSyncing else { return nil }
+#if DEBUG
+    if AppPreviewDemo.isEnabled { return makePreviewDemoTask(reason: reason) }
+#endif
     reconcileHistoryOwner()
     guard !isRateLimited, !isAwaitingSetup else { return nil }
     let metadata = syncMetadataStore.metadata
@@ -651,3 +654,56 @@ final class SyncCoordinator {
   }
 
 }
+
+#if DEBUG
+extension SyncCoordinator {
+  /// App Store preview recordings: walks the real status card through each stage and
+  /// records the attempt history, without Tandem, HealthKit or the import ledger.
+  fileprivate func makePreviewDemoTask(reason: SyncTriggerReason) -> Task<SyncRunOutcome, Never>? {
+    let metadata = syncMetadataStore.metadata
+    let isFirstImport = metadata.lastSuccessfulSyncAt == nil
+    let range = metadata.initialImportRange
+    activeInitialImportRange = isFirstImport ? range : nil
+    let startedAt = Date()
+    syncPreparation = SyncProgress(phase: .preparing, trigger: reason, startedAt: startedAt)
+    showSyncProgress()
+    let operationID = UUID()
+    attemptStore.begin(operationID: operationID, trigger: reason, at: startedAt, historyScopeID: metadata.historyScopeID)
+    let count = isFirstImport ? AppPreviewDemo.firstImportCount(range: range, now: startedAt)
+                              : AppPreviewDemo.followUpRecordCount
+    let windowStart = isFirstImport ? range.minimumDate(relativeTo: startedAt)
+                                    : (metadata.lastSuccessfulSyncAt ?? startedAt)
+    let task = Task { @MainActor [weak self] in
+      guard let self else { return SyncRunOutcome.canceled }
+      try? await Task.sleep(for: .seconds(AppPreviewDemo.preparingSeconds))
+      self.operationState = .running(SyncProgress(phase: .downloading, trigger: reason, startedAt: startedAt))
+      self.attemptStore.advance(operationID: operationID, stage: .downloading)
+      try? await Task.sleep(for: .seconds(AppPreviewDemo.downloadingSeconds))
+      self.syncMetadataStore.recordAttempt()
+      self.attemptStore.recordRetrieval(operationID: operationID,
+                                        window: DateInterval(start: min(windowStart, startedAt), end: startedAt),
+                                        returned: count, duplicates: 0)
+      self.operationState = .running(SyncProgress(phase: .updatingHealth, trigger: reason, startedAt: startedAt))
+      self.attemptStore.advance(operationID: operationID, stage: .updatingHealth)
+      try? await Task.sleep(for: .seconds(AppPreviewDemo.savingSeconds))
+      self.attemptStore.recordCounts(operationID: operationID, returned: count, imported: count, permissionSkipped: 0)
+      let completedAt = Date()
+      if count > 0 { self.syncMetadataStore.recordSavedRecords() }
+      if let accountId = self.credentialStore.accountId {
+        self.syncMetadataStore.recordSuccess(sampleCount: count, importedCount: count, completedAt: completedAt,
+                                             watermark: completedAt, owner: TandemSyncOwner(accountId: accountId))
+      }
+      self.attemptStore.finish(operationID: operationID, outcome: .completed, reason: .completed, at: completedAt)
+      self.operationState = .succeeded(SyncCompletion(received: count, saved: count, completedAt: completedAt))
+      self.syncTask = nil
+      self.syncOperationID = nil
+      self.syncPreparation = nil
+      self.activeInitialImportRange = nil
+      return .completed
+    }
+    syncOperationID = operationID
+    syncTask = task
+    return task
+  }
+}
+#endif
