@@ -165,7 +165,9 @@ function overlayConfig(story, display, sources, timeline) {
     if (last && last.source === shot.source) last.end = shot.outEnd;
     else windows.push({ source: shot.source, footage: src.layout.footage, start: shot.outStart, end: shot.outEnd,
       fadeIn: shot.fadeIn ? X : 0 });
-    if (next && next.fadeIn && windows.length) windows[windows.length - 1].fadeOut = X;
+    // Only a change of recording fades the window; same-recording shots share it, so a crossfade
+    // between them must not leave a fade-out that would land at the end of the merged window.
+    if (next && next.fadeIn && next.source !== shot.source) windows[windows.length - 1].fadeOut = X;
 
     if (shot.caption) {
       const prev = captions[captions.length - 1];
