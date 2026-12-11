@@ -69,7 +69,26 @@ archive_existing_screenshots() {
 
 # All listing capture scripts select, boot and style simulators the same way.
 UDID="$(bash "${ROOT_DIR}/Scripts/ios/select-listing-simulator.sh" "${DEVICE_NAME}")"
+# Listing images need Full Screen Apps. Windowed Apps, the iPadOS default, draws a
+# resize corner on the app. SpringBoard reads the setting at boot, so reboot when it changes.
+springboard_flag() {
+  xcrun simctl spawn "${UDID}" defaults read com.apple.springboard "$1" 2>/dev/null || echo unset
+}
+if [[ "$(springboard_flag SBMedusaMultitaskingEnabled)" != 0 || "$(springboard_flag SBChamoisWindowingEnabled)" != 0 ]]; then
+  xcrun simctl spawn "${UDID}" defaults write com.apple.springboard SBMedusaMultitaskingEnabled -bool false
+  xcrun simctl spawn "${UDID}" defaults write com.apple.springboard SBChamoisWindowingEnabled -bool false
+  xcrun simctl shutdown "${UDID}"
+  xcrun simctl bootstatus "${UDID}" -b >&2
+  echo "Switched ${DEVICE_NAME} to Full Screen Apps."
+fi
 xcrun simctl ui "${UDID}" appearance light
+# A fixed status bar keeps every listing image at 9:41 with full indicators.
+# An ISO time also fixes the date that iPad shows beside the clock. simctl takes it in
+# UTC and shows it in the Mac's time zone, so convert local 9:41 to UTC.
+status_time="$(date -u -r "$(date -j -f "%Y-%m-%d %H:%M:%S" "2007-01-09 09:41:00" +%s)" +"%Y-%m-%dT%H:%M:%S.000Z")"
+xcrun simctl status_bar "${UDID}" override --time "${status_time}" --batteryState charged --batteryLevel 100 \
+  --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4
+trap 'xcrun simctl status_bar "${UDID}" clear >/dev/null 2>&1 || true' EXIT
 
 rm -rf "${RESULT_BUNDLE}" "${ATTACHMENTS_DIR}"
 mkdir -p "${ATTACHMENTS_DIR}" "${OUTPUT_DIR}"

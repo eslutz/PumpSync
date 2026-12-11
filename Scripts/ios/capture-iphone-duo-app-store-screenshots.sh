@@ -20,11 +20,10 @@ OUTPUT_DIR="${OUTPUT_DIR:-${ROOT_DIR}/Documentation/app-store/listing-screenshot
 DUO_DISPLAY="${DUO_DISPLAY:-}"
 SCREENSHOT_ORIENTATION="${SCREENSHOT_ORIENTATION:-portrait}"
 
-# The iPhone screenshot test drives the same seven screens on any iPhone. Its
-# attachment names keep the historical iphone-6-7 prefix; this script renames
-# them per display.
+# The iPhone screenshot test drives the same screens on any iPhone. Its
+# attachment names use the iphone prefix; this script renames them per display.
 TEST_ID="PumpSyncUITests/PumpSyncUITests/testIPhoneAppStoreScreenshots"
-SOURCE_PREFIX="iphone-6-7"
+SOURCE_PREFIX="iphone"
 SCREENS=(
   "app-store-listing-01-status-overview.png"
   "app-store-listing-02-sync-workflow.png"

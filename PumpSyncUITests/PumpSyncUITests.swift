@@ -1450,7 +1450,7 @@ final class PumpSyncUITests: XCTestCase {
     let orientation: UIDeviceOrientation = capturesInnerDisplay && !capturesListingLandscape ? .landscapeLeft : .portrait
     if capturesOnlyAdditionalListingScreenshots {
       try await captureAdditionalListingScreenshots(
-        prefix: "iphone-6-7", orientation: orientation, verifyInnerDisplay: capturesInnerDisplay
+        prefix: "iphone", orientation: orientation, verifyInnerDisplay: capturesInnerDisplay
       )
       return
     }
@@ -1462,26 +1462,26 @@ final class PumpSyncUITests: XCTestCase {
     if capturesInnerDisplay {
       try assertListingOnInnerDisplay(initialApp)
     }
-    try await attachListingScreenshot(named: "iphone-6-7-app-store-listing-01-status-overview.png", from: initialApp)
+    try await attachListingScreenshot(named: "iphone-app-store-listing-01-status-overview.png", from: initialApp)
     initialApp.terminate()
 
     let app = launchScreenshotFixture(orientation: orientation)
     XCTAssertTrue(app.buttons["RecentSyncRow0"].waitForExistence(timeout: 5))
-    try await attachListingScreenshot(named: "iphone-6-7-app-store-listing-02-sync-workflow.png", from: app)
+    try await attachListingScreenshot(named: "iphone-app-store-listing-02-sync-workflow.png", from: app)
 
     navigate(to: "Settings", in: app)
     XCTAssertTrue(app.buttons["TandemAccountLink"].waitForExistence(timeout: 5))
     showImportSettingsBesideListIfSplit(in: app)
-    try await attachListingScreenshot(named: "iphone-6-7-app-store-listing-03-settings-pumpsync.png", from: app)
+    try await attachListingScreenshot(named: "iphone-app-store-listing-03-settings-pumpsync.png", from: app)
 
     tapNavigationLink("Tandem account", in: app)
     XCTAssertTrue(app.staticTexts["Username"].waitForExistence(timeout: 5))
-    try await attachListingScreenshot(named: "iphone-6-7-app-store-listing-06-tandem-account.png", from: app)
+    try await attachListingScreenshot(named: "iphone-app-store-listing-06-tandem-account.png", from: app)
     tapBack(in: app)
 
     tapNavigationLink("Apple Health", in: app)
     XCTAssertTrue(app.staticTexts["PumpSync can write"].waitForExistence(timeout: 5))
-    try await attachListingScreenshot(named: "iphone-6-7-app-store-listing-07-apple-health.png", from: app)
+    try await attachListingScreenshot(named: "iphone-app-store-listing-07-apple-health.png", from: app)
     tapBack(in: app)
 
     tapNavigationLink("Insulin concentration", in: app)
@@ -1491,14 +1491,14 @@ final class PumpSyncUITests: XCTestCase {
 
     tapNavigationLink("Data and privacy", in: app)
     XCTAssertTrue(app.staticTexts["Pump data"].waitForExistence(timeout: 5))
-    try await attachListingScreenshot(named: "iphone-6-7-app-store-listing-08-data-handling.png", from: app)
+    try await attachListingScreenshot(named: "iphone-app-store-listing-08-data-handling.png", from: app)
     tapBack(in: app)
 
     tapNavigationLink("Support and diagnostics", in: app)
     revealDeveloperDiagnosticsSection(in: app)
-    try await attachListingScreenshot(named: "iphone-6-7-app-store-listing-09-developer.png", from: app)
+    try await attachListingScreenshot(named: "iphone-app-store-listing-09-developer.png", from: app)
     app.terminate()
-    try await captureAdditionalListingScreenshots(prefix: "iphone-6-7", orientation: orientation)
+    try await captureAdditionalListingScreenshots(prefix: "iphone", orientation: orientation)
   }
 
   private func captureAdditionalListingScreenshots(
