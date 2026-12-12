@@ -368,14 +368,14 @@ private struct SetupWelcomeScreen: View {
           .font(.largeTitle.bold())
           .accessibilityAddTraits(.isHeader)
           .accessibilityIdentifier("SetupTitle")
-        Text("Copy your Tandem pump’s records into Apple Health, so they sit beside the rest of your health data.")
+        Text("Sync your Tandem pump records to Apple Health.")
           .foregroundStyle(Color.secondaryText)
       }
       .fixedSize(horizontal: false, vertical: true)
     } content: {
       Section {
         VStack(alignment: .leading, spacing: 12) {
-          bareHeader("What comes across")
+          bareHeader("What syncs")
           ImportedTypes()
         }
         .setupBareRow()
@@ -400,7 +400,7 @@ private struct SetupWelcomeScreen: View {
   }
 
   private var privacyNote: some View {
-    Label(DeviceCopy.signInStaysOnDevice(DeviceCopy.current), systemImage: "lock")
+    Label("PumpSync saves your Tandem login in Keychain and sends it only to Tandem.", systemImage: "lock")
       .font(.footnote)
       .foregroundStyle(Color.secondaryText)
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -415,7 +415,7 @@ private struct SetupWelcomeScreen: View {
   }
 }
 
-/// What PumpSync copies, side by side, or stacked at accessibility text sizes.
+/// Record types that PumpSync syncs, stacked at accessibility text sizes.
 private struct ImportedTypes: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 40
@@ -425,8 +425,8 @@ private struct ImportedTypes: View {
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
       : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
     layout {
-      item("Insulin", detail: "Basal and bolus, as Insulin Delivery", systemImage: "syringe")
-      item("Carbohydrates", detail: "Saved in grams", systemImage: "fork.knife")
+      item("Insulin", detail: "Basal and bolus doses", systemImage: "syringe")
+      item("Carbohydrates", detail: "Logged carb amounts", systemImage: "fork.knife")
     }
     .padding(.vertical, 4)
   }

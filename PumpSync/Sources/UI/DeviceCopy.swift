@@ -8,13 +8,6 @@ enum DeviceCopy {
 
   @MainActor static var current: Device { AppSystemServices.isIPad ? .iPad : .iPhone }
 
-  static func signInStaysOnDevice(_ device: Device) -> String {
-    switch device {
-    case .iPhone: String(localized: "Your Tandem sign-in stays on this iPhone and is sent only to Tandem.")
-    case .iPad: String(localized: "Your Tandem sign-in stays on this iPad and is sent only to Tandem.")
-    }
-  }
-
   static func healthConfirmation(_ device: Device) -> String {
     switch device {
     case .iPhone: String(localized: "iPhone will ask you to confirm. You can change this later in the Health app.")
