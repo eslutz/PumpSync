@@ -1671,12 +1671,11 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(action.waitForExistence(timeout: 5))
     let last = app.buttons["HistoryRange-pastTwoWeeks"]
     revealFormControl(last, in: app, above: action)
-    let list = app.collectionViews.firstMatch
-    for _ in 0..<3 { list.swipeUp(velocity: .slow) }
     XCTAssertTrue(last.isHittable)
     XCTAssertTrue(last.label.contains("Past 14 days"))
     XCTAssertLessThanOrEqual(last.frame.maxY, action.frame.minY - 8, "The last range must end above the action bar")
     let footer = app.staticTexts["SetupHistoryFooter"]
+    revealFormControl(footer, in: app, above: action)
     XCTAssertTrue(footer.exists, "The last line must be reachable")
     XCTAssertTrue(footer.isHittable)
     XCTAssertLessThanOrEqual(footer.frame.maxY, action.frame.minY - 8, "The footer ends above the action bar")
