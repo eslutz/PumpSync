@@ -175,6 +175,9 @@ struct TandemCredentialForm: View {
         savedAccountSummary
         NavigationLink(value: SettingsStackItem.route(.manageTandemConnection)) {
           Text("Manage connection")
+            .font(.body)
+            .lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityIdentifier("ManageTandemConnection")
       } footer: {
@@ -477,16 +480,16 @@ private struct SavedTandemAccountSummary: View {
   var isConnected = true
 
   var body: some View {
-    Label {
-      Text(isConnected ? "Connected to Tandem" : "Sign-in needed")
-        .fontWeight(.semibold)
-        .fixedSize(horizontal: false, vertical: true)
-    } icon: {
+    HStack(alignment: .firstTextBaseline, spacing: 12) {
       Image(systemName: isConnected ? "checkmark.circle.fill" : "exclamationmark.triangle")
         .foregroundStyle(isConnected ? Color.statusPositive : Color.statusWarning)
         .accessibilityHidden(true)
+      Text(isConnected ? "Connected to Tandem" : "Sign-in needed")
+        .font(.body.weight(.semibold))
+        .lineLimit(nil)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("TandemConnectionStatus")
     }
-    .accessibilityIdentifier("TandemConnectionStatus")
     TandemAccountEmail(username: username)
     LabeledContent("Region") {
       Text(region.title)
