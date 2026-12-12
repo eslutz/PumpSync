@@ -49,19 +49,35 @@ struct ImportPlan: Equatable {
     }
 
     func selectingSamples(_ originals: [SampleDTO]) -> ImportPlan {
-        let selected = samples.filter { originals.contains($0.original) }
+        // Preserve plan order and full sample equality without rescanning the
+        // ledger result for every record in a multi-day import.
+        let allowed = Set(originals)
+        let selected = samples.filter { allowed.contains($0.original) }
         return ImportPlan(context: context, concentration: concentration, effectiveMinDate: effectiveMinDate, effectiveMaxDate: effectiveMaxDate, samples: selected, downloadedRecordCount: downloadedRecordCount)
     }
 }
 
 enum ImportPlanner {
+    /// Both the read-only inspector and the importer can process 14 days of records.
+    /// Keep validation, conversion and sorting off the main actor.
+    @concurrent
+    static func prepare(response: TandemSyncResponse, context: ImportSessionSnapshot,
+                        concentration: InsulinConcentration) async throws -> ImportPlan {
+        try Task.checkCancellation()
+        return try NativePerformance.measure("Import conversion") {
+            try makePlan(response: response, context: context, concentration: concentration)
+        }
+    }
+
     static func makePlan(response: TandemSyncResponse, context: ImportSessionSnapshot, concentration: InsulinConcentration) throws -> ImportPlan {
         guard response.dataSourceMode != .unknown, context.dataSourceMode != .unknown else { throw HealthImportError.unverifiedSource }
         guard response.dataSourceMode == context.dataSourceMode else { throw HealthImportError.sourceMismatch }
         guard response.effectiveMinDate.timeIntervalSince1970.isFinite, response.effectiveMaxDate.timeIntervalSince1970.isFinite, response.effectiveMinDate <= response.effectiveMaxDate else { throw HealthImportError.invalidWindow }
         var samples: [PlannedImportSample] = []
         var identities: [String: SampleDTO] = [:]
+        samples.reserveCapacity(response.samples.count)
         for sample in response.samples {
+            try Task.checkCancellation()
             let insulin = sample.type == "insulin.bolus" || sample.type == "insulin.basal"
             guard insulin || sample.type == "nutrition.carbohydrates" else { throw HealthImportError.invalidSample }
             guard sample.unit == (insulin ? "IU" : "g"), !sample.externalId.isEmpty,

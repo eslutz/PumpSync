@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 
+@MainActor
 final class ImportedSampleLedger {
   private static let hmacKeyAccount = "imported-sample-ledger-hmac-key"
   private static let defaultsKey = "imported-sample-ledger"
@@ -20,25 +21,25 @@ final class ImportedSampleLedger {
     self.defaults = defaults
   }
 
-  func filterUnseen(_ samples: [SampleDTO]) throws -> [SampleDTO] {
+  func filterUnseen(_ samples: [SampleDTO]) async throws -> [SampleDTO] {
+    guard !samples.isEmpty else { return [] }
+    let digests = await Self.digests(for: samples, key: try hmacKey())
+    try Task.checkCancellation()
     let ledger = loadLedger()
-    return try samples.filter { sample in
-      !ledger.keys.contains(try digest(for: sample.externalId))
+    return zip(samples, digests).compactMap { sample, digest in
+      ledger[digest] == nil ? sample : nil
     }
   }
 
-  func recordImported(_ samples: [SampleDTO], importedAt: Date = Date()) throws {
+  func recordImported(_ samples: [SampleDTO], importedAt: Date = Date()) async throws {
+    guard !samples.isEmpty else { return }
+    // A confirmed HealthKit write must be ledgered even if the task has since
+    // been cancelled. Read and commit together after the asynchronous work.
+    let digests = await Self.digests(for: samples, key: try hmacKey())
     var ledger = loadLedger()
     let timestamp = importedAt.timeIntervalSince1970
-    var batchDigests = Set<String>()
-
-    for sample in samples {
-      let sampleDigest = try digest(for: sample.externalId)
-      ledger[sampleDigest] = timestamp
-      batchDigests.insert(sampleDigest)
-    }
-
-    defaults.set(prune(ledger, now: importedAt, protecting: batchDigests), forKey: Self.defaultsKey)
+    for digest in digests { ledger[digest] = timestamp }
+    defaults.set(prune(ledger, now: importedAt, protecting: Set(digests)), forKey: Self.defaultsKey)
   }
 
   /// Upgrades only a ledger key created before background Keychain access was
@@ -82,10 +83,21 @@ final class ImportedSampleLedger {
     return result
   }
 
-  private func digest(for externalId: String) throws -> String {
-    let key = try hmacKey()
-    let authenticationCode = HMAC<SHA256>.authenticationCode(for: Data(externalId.utf8), using: key)
-    return Data(authenticationCode).map { String(format: "%02x", $0) }.joined()
+  /// Keep the original lowercase hex representation so an upgrade can read
+  /// the existing ledger. Avoid allocating a formatted string for every byte.
+  @concurrent
+  private static func digests(for samples: [SampleDTO], key: SymmetricKey) async -> [String] {
+    let digits = Array("0123456789abcdef".utf8)
+    return samples.map { sample in
+      let code = HMAC<SHA256>.authenticationCode(for: Data(sample.externalId.utf8), using: key)
+      var hex = [UInt8]()
+      hex.reserveCapacity(64)
+      for byte in code {
+        hex.append(digits[Int(byte >> 4)])
+        hex.append(digits[Int(byte & 0x0f)])
+      }
+      return String(decoding: hex, as: UTF8.self)
+    }
   }
 
   private func hmacKey() throws -> SymmetricKey {

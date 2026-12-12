@@ -32,7 +32,7 @@ struct TandemSyncResponse: Decodable, Sendable {
   }
 }
 
-struct SampleDTO: Codable, Equatable, Sendable {
+struct SampleDTO: Codable, Hashable, Sendable {
   let externalId: String
   let type: String
   let value: Decimal
@@ -100,7 +100,7 @@ struct SampleDTO: Codable, Equatable, Sendable {
   }
 }
 
-struct SourceDTO: Codable, Equatable, Sendable {
+struct SourceDTO: Codable, Hashable, Sendable {
   let deviceId: String
   let eventIds: [String]
 

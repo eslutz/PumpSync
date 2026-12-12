@@ -220,7 +220,8 @@ final class SyncCoordinatorTests: XCTestCase {
     let result = await running.value
 
     XCTAssertEqual(result, .contextReplaced)
-    XCTAssertTrue(try ledger.filterUnseen([sample("old-account")]).isEmpty)
+    let unseen = try await ledger.filterUnseen([sample("old-account")])
+    XCTAssertTrue(unseen.isEmpty)
     XCTAssertFalse(metadata.metadata.hasSavedRecords)
     XCTAssertNil(metadata.metadata.lastSuccessfulSyncAt)
     XCTAssertNil(metadata.metadata.syncWatermark)
@@ -309,7 +310,8 @@ final class SyncCoordinatorTests: XCTestCase {
     let partial = await coordinator.run(reason: .manual)
     XCTAssertEqual(partial, .completed)
     XCTAssertEqual(metadata.metadata.lastPermissionSkippedCount, 1)
-    XCTAssertEqual(try ledger.filterUnseen([sample("a"), sample("b")]), [sample("b")])
+    let unseen = try await ledger.filterUnseen([sample("a"), sample("b")])
+    XCTAssertEqual(unseen, [sample("b")])
     health.droppedExternalIds = []
     let retry = await coordinator.run(reason: .manual)
     XCTAssertEqual(retry, .completed)
@@ -413,7 +415,8 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(result, .failed)
     XCTAssertTrue(health.savedSamples.isEmpty)
     XCTAssertNil(metadata.metadata.lastSuccessfulSyncAt)
-    XCTAssertEqual(try ledger.filterUnseen([sample("fixture")]).count, 1)
+    let unseen = try await ledger.filterUnseen([sample("fixture")])
+    XCTAssertEqual(unseen.count, 1)
   }
 
   func testReplacedCredentialRevisionDiscardsLateDataAndLateCredentialRejection() async throws {
@@ -488,7 +491,8 @@ final class SyncCoordinatorTests: XCTestCase {
     health.resumeSave()
     let result = await running.value
     XCTAssertEqual(result, .canceled)
-    XCTAssertTrue(try ledger.filterUnseen([sample("submitted")]).isEmpty)
+    let unseen = try await ledger.filterUnseen([sample("submitted")])
+    XCTAssertTrue(unseen.isEmpty)
     XCTAssertNil(metadata.metadata.lastSuccessfulSyncAt)
     XCTAssertEqual(coordinator.attemptStore.history.first?.importCheckpoint, .ledgerCommitCompleted)
   }

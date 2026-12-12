@@ -37,10 +37,9 @@ final class ImportPreviewController {
     private(set) var isRefreshing = false
     private(set) var refreshError: String?
 
-    var recordsNewestFirst: [PlannedImportSample] {
-        guard case .ready(let plan) = state else { return [] }
-        // ImportPlanner keeps a deterministic ascending order for import work.
-        return Array(plan.samples.reversed())
+    var recordsNewestFirst: ReversedCollection<[PlannedImportSample]> {
+        guard case .ready(let plan) = state else { return [].reversed() }
+        return plan.samples.reversed()
     }
 
     init(dataSource: any TandemDataSource, diagnostics: DiagnosticsLogStore? = nil, currentContext: @escaping () -> ImportSessionSnapshot?) {
@@ -67,7 +66,9 @@ final class ImportPreviewController {
                 let response = try await dataSource.load(request)
                 guard !Task.isCancelled, id == operationID else { return }
                 guard context == currentContext() else { fail("Your Tandem account changed. Load the records again."); return }
-                let plan = try ImportPlanner.makePlan(response: response, context: context, concentration: concentration)
+                let plan = try await ImportPlanner.prepare(response: response, context: context, concentration: concentration)
+                guard !Task.isCancelled, id == operationID else { return }
+                guard context == currentContext() else { fail("Your Tandem account changed. Load the records again."); return }
                 loadedAt = Date()
                 state = .ready(plan)
             } catch {

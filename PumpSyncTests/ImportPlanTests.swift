@@ -30,6 +30,18 @@ final class ImportPlanTests: XCTestCase {
         XCTAssertEqual(deduplicated.downloadedRecordCount, 2)
         XCTAssertEqual(deduplicated.selectingSamples([]).downloadedRecordCount, 2)
     }
+    func testSelectionPreservesPlanOrderAndRejectsMismatchedContents() throws {
+        let first = sample(id: "a")
+        let second = sample(id: "b")
+        let third = sample(id: "c")
+        let plan = try ImportPlanner.makePlan(response: response([third, second, first]),
+                                              context: context, concentration: .u200)
+        let filtered = plan.selectingSamples([third, sample(id: "b", value: 2), first, first])
+        XCTAssertEqual(filtered.samples.map(\.original), [first, third])
+        XCTAssertEqual(filtered.samples.map(\.convertedValue), [2, 2])
+        XCTAssertEqual(filtered.downloadedRecordCount, 3)
+    }
+
     func testSyntheticPlanRemainsDisplayableButCannotAuthorizeHealth() throws {
         let synthetic = ImportSessionSnapshot(accountId: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!, credentialRevision: 2, dataSourceMode: .syntheticDemo)
         let plan = try ImportPlanner.makePlan(response: response([sample()], source: .syntheticDemo), context: synthetic, concentration: .u100)

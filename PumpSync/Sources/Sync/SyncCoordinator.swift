@@ -97,9 +97,10 @@ protocol SyncHealthWriting {
 
 extension HealthKitService: SyncHealthWriting {}
 
+@MainActor
 protocol SyncSampleLedger {
-  func filterUnseen(_ samples: [SampleDTO]) throws -> [SampleDTO]
-  func recordImported(_ samples: [SampleDTO], importedAt: Date) throws
+  func filterUnseen(_ samples: [SampleDTO]) async throws -> [SampleDTO]
+  func recordImported(_ samples: [SampleDTO], importedAt: Date) async throws
 }
 
 extension ImportedSampleLedger: SyncSampleLedger {}
@@ -494,13 +495,15 @@ final class SyncCoordinator {
       }
       let response = try await dataSource.load(request)
       try checkExecution(intent)
+      guard context == credentialStore.currentImportSnapshot else { throw HealthImportError.staleContext }
+      let plan = try await ImportPlanner.prepare(response: response, context: context, concentration: concentration)
+      try checkExecution(intent)
       guard let current = credentialStore.currentImportSnapshot else { throw HealthImportError.staleContext }
-      let plan = try NativePerformance.measure("Import conversion") {
-        try ImportPlanner.makePlan(response: response, context: context, concentration: concentration)
-      }
       _ = try HealthImportPolicy.authorize(plan: plan, current: current)
       syncMetadataStore.recordAttempt()
-      let unseenSamples = try importedSampleLedger.filterUnseen(plan.samples.map(\.original))
+      let unseenSamples = try await importedSampleLedger.filterUnseen(plan.samples.map(\.original))
+      try checkExecution(intent)
+      guard context == credentialStore.currentImportSnapshot else { throw HealthImportError.staleContext }
       // Includes repeats within this response and records already in the ledger.
       attemptStore.recordRetrieval(
         operationID: intent.operationID,
@@ -530,7 +533,7 @@ final class SyncCoordinator {
       }
       attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .healthSaveCompleted)
       attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .ledgerCommitStarted)
-      try importedSampleLedger.recordImported(writtenSamples, importedAt: Date())
+      try await importedSampleLedger.recordImported(writtenSamples, importedAt: Date())
       attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .ledgerCommitCompleted)
       let importedCount = writtenSamples.count
       let permissionSkippedCount = unseenSamples.count - writtenSamples.count
