@@ -252,12 +252,14 @@ private struct SetupActionBar<Actions: View>: ViewModifier {
             }
           }
           .background(alignment: .top) {
-            LinearGradient(colors: [Color.groupedBackground.opacity(0), Color.groupedBackground],
-                           startPoint: .top, endPoint: .bottom)
-              .frame(height: LayoutMetrics.actionBarFade)
-              .offset(y: -LayoutMetrics.actionBarFade)
-              .allowsHitTesting(false)
-              .accessibilityHidden(true)
+            if isContentUnderBar {
+              LinearGradient(colors: [Color.groupedBackground.opacity(0), Color.groupedBackground],
+                             startPoint: .top, endPoint: .bottom)
+                .frame(height: LayoutMetrics.actionBarFade)
+                .offset(y: -LayoutMetrics.actionBarFade)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
           }
       }
   }

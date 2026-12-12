@@ -1666,7 +1666,7 @@ final class PumpSyncUITests: XCTestCase {
     let footer = app.staticTexts["SetupHistoryFooter"]
     XCTAssertTrue(footer.exists, "The last line must be reachable")
     XCTAssertTrue(footer.isHittable)
-    XCTAssertLessThanOrEqual(footer.frame.maxY, action.frame.minY - 32, "The footer clears the bar and its fade")
+    XCTAssertLessThanOrEqual(footer.frame.maxY, action.frame.minY - 8, "The footer ends above the action bar")
     attachScreenshot(named: "setup-action-bar-scrolled-to-end", from: app)
   }
 
