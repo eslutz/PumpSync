@@ -2,7 +2,7 @@
 
 PumpSync is the iOS app that syncs Tandem Source insulin and carbohydrate data into Apple Health.
 
-The direct-client candidate connects the iPhone to Tandem Source. The app handles authentication, reads pump logs, and converts them to HealthKit samples. The app has no PumpSync server dependency.
+PumpSync runs on iPhone and iPad. It signs in to Tandem Source, reads pump logs and converts them to HealthKit samples on the device. It has no PumpSync server dependency.
 
 ## Repository Layout
 
@@ -16,9 +16,11 @@ The direct-client candidate connects the iPhone to Tandem Source. The app handle
 
 ## Direct sync
 
-On the Sync tab, choose **Connect to Tandem** to sign in with a Tandem Source account. PumpSync finds the account’s region (United States or Europe) by trying the regional service that matches the device first and the other only if Tandem rejects the sign-in, then keeps that region until the account is removed. An upgrade with saved credentials offers **Reconnect to Tandem**. The Sync tab also links to Apple Health setup when write access is needed. Set the insulin concentration in Settings and choose the history range on Sync before the first import. Later manual syncs, app-open catch-up and iOS background refresh use the same importer. Automatic sync waits one hour after the last successful sync. Sync now bypasses that local window, subject to Tandem’s rate limits. iOS schedules background refresh.
+On the Sync tab, tap **Get started** and sign in with Tandem Source. PumpSync tries the regional service that matches the device first and the other only if Tandem rejects sign-in. Allow Apple Health write access, confirm the insulin concentration, choose a history range and tap **Start first import**. Switching accounts or disconnecting clears the concentration confirmation and resets the first import range. Updating the password for the same account preserves both settings.
 
-Sync lists recent outcomes and shows how many records were retrieved, skipped as duplicates, and saved when those counts are available. Settings → Show sync history filters the activity feed to 7, 14, or 30 days, with 7 as the default and up to 30 days retained locally. Open **Sync details** for the trigger, import counts, and the Tandem retrieval window when recorded. **Settings → Support & diagnostics** contains source record inspection, event logs, and the support bundle.
+After the first successful import, manual sync, app-open catch-up and background refresh use the same importer. Automatic sync waits one hour after the last successful sync. **Sync now** bypasses that local window, subject to Tandem’s rate limits. iOS schedules background refresh.
+
+Sync lists recent outcomes and shows how many records were retrieved, skipped as duplicates, and saved when those counts are available. Settings → Show sync history filters the activity feed to 7, 14, or 30 days, with 7 as the default and up to 30 days retained locally. Open **Sync details** for the trigger, import counts, and the Tandem retrieval window when recorded. **Settings → Support and diagnostics** contains source record inspection, event logs, and the support bundle.
 
 The app keeps credentials in device-only Keychain. Only Tandem’s regional services receive them: during account setup both may, and afterwards only the region the account was found in. Tandem sessions and downloaded records are processed in memory. HealthKit stores the permitted samples. A device-local ledger of keyed identifiers prevents repeats.
 

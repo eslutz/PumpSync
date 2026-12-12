@@ -39,7 +39,7 @@ enum SyncBlockReason: Equatable {
 enum SyncDeferralReason: Equatable {
   case executionLeaseExpired
   case rateLimited
-  /// Setup hasn't confirmed the insulin concentration, so the first import waits.
+  /// The first import needs confirmation of concentration and an explicit start.
   case awaitingSetup
 }
 

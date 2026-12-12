@@ -90,6 +90,7 @@ protocol SyncHealthWriting {
   var concentration: InsulinConcentration { get }
   /// False until someone chooses the concentration; the first import waits for it.
   var isConcentrationConfirmed: Bool { get }
+  func resetConcentrationForAccountChange()
   /// Returns the subset of samples actually written to Apple Health.
   func save(batch: HealthImportBatch) async throws -> [SampleDTO]
 }
@@ -249,6 +250,11 @@ final class SyncCoordinator {
     guard credentialStore.ownershipAvailable else { return }
     let owner = credentialStore.accountId.map { TandemSyncOwner(accountId: $0) }
     let previous = syncMetadataStore.metadata.owner
+    if previous != nil, previous != owner {
+      // A different pump account must confirm its own concentration. Keep
+      // the choice across password changes and temporary Keychain lockout.
+      healthKitService.resetConcentrationForAccountChange()
+    }
     syncMetadataStore.reconcileOwner(owner)
     if previous != owner, !isSyncing { operationState = .idle }
   }
@@ -280,7 +286,7 @@ final class SyncCoordinator {
       guard !existing.isCancelled else { return }
       task = existing
     } else {
-      guard !isAwaitingSetup, let created = makeSyncTask(reason: .manual) else { return }
+      guard let created = makeSyncTask(reason: .manual) else { return }
       task = created
     }
     guard let operationID = syncOperationID else { return }
@@ -335,8 +341,8 @@ final class SyncCoordinator {
     }
     if let syncTask { return await awaitSyncTask(syncTask, lease: lease, trigger: reason) }
     reconcileHistoryOwner()
-    if isAwaitingSetup { return .deferred(.awaitingSetup) }
     if isRateLimited { return .deferred(.rateLimited) }
+    if isAwaitingSetup(for: reason) { return .deferred(.awaitingSetup) }
     if reason != .manual, ownsDisplayedHistory,
        let success = syncMetadataStore.metadata.lastSuccessfulSyncAt,
        (0..<AppConstants.automaticSyncInterval).contains(Date().timeIntervalSince(success)) {
@@ -377,10 +383,11 @@ final class SyncCoordinator {
     if syncWaiters[operationID]?.isEmpty == true { syncWaiters[operationID] = nil }
   }
 
-  /// A first import scales every insulin amount by the concentration, so no trigger
-  /// (app open, background or Sync now) may start one before it is confirmed in setup.
-  private var isAwaitingSetup: Bool {
-    syncMetadataStore.metadata.lastSuccessfulSyncAt == nil && !healthKitService.isConcentrationConfirmed
+  /// Choosing a concentration or history range is not consent to start the first import.
+  /// An automatic caller can still join an import the person has already started.
+  private func isAwaitingSetup(for reason: SyncTriggerReason) -> Bool {
+    guard syncMetadataStore.metadata.lastSuccessfulSyncAt == nil else { return false }
+    return reason != .manual || !healthKitService.isConcentrationConfirmed
   }
 
   private var isRateLimited: Bool {
@@ -394,7 +401,7 @@ final class SyncCoordinator {
     if AppPreviewDemo.isEnabled { return makePreviewDemoTask(reason: reason) }
 #endif
     reconcileHistoryOwner()
-    guard !isRateLimited, !isAwaitingSetup else { return nil }
+    guard !isRateLimited, !isAwaitingSetup(for: reason) else { return nil }
     let metadata = syncMetadataStore.metadata
     let range = metadata.initialImportRange
     activeInitialImportRange = metadata.lastSuccessfulSyncAt == nil ? range : nil
@@ -516,7 +523,11 @@ final class SyncCoordinator {
       attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .healthSaveStarted)
       let writtenSamples = try await healthKitService.save(batch: batch)
       attemptStore.recordCounts(operationID: intent.operationID, returned: response.samples.count, imported: writtenSamples.count, permissionSkipped: unseenSamples.count - writtenSamples.count)
-      if !writtenSamples.isEmpty { syncMetadataStore.recordSavedRecords() }
+      // HealthKit may finish after a disconnect or account change. The ledger must
+      // retain confirmed writes, but the new account must not inherit that history.
+      if !writtenSamples.isEmpty, syncMetadataStore.metadata.owner == historyOwner {
+        syncMetadataStore.recordSavedRecords()
+      }
       attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .healthSaveCompleted)
       attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .ledgerCommitStarted)
       try importedSampleLedger.recordImported(writtenSamples, importedAt: Date())

@@ -130,6 +130,7 @@ final class SyncMetadataStore {
     if metadata.owner != nil {
       let reason = resetReason ?? (owner == nil ? SyncCursorResetReason.credentialsDeleted : .accountChanged)
       resetHistory(reason: reason)
+      metadata.initialImportRange = .default
     } else if hasAccountHistory {
       resetHistory(reason: .legacyUnbound)
     } else {

@@ -47,30 +47,25 @@ final class InsulinConcentrationStore {
 
   private let defaults: UserDefaults
 
-  var concentration: InsulinConcentration {
-    didSet {
-      defaults.set(concentration.rawValue, forKey: Self.defaultsKey)
-      isConfirmed = true
-    }
+  private var selection: InsulinConcentration? {
+    didSet { defaults.set(selection?.rawValue, forKey: Self.defaultsKey) }
   }
 
-  /// Whether someone has chosen the concentration, in setup or in Settings. Setup asks for it before
-  /// the first import, because the default U-100 would be wrong for every dose of U-200 or U-500.
-  private(set) var isConfirmed: Bool
+  var concentration: InsulinConcentration {
+    get { selection ?? .u100 }
+    set { selection = newValue }
+  }
+
+  /// Setup must explicitly confirm even the default value before the first import.
+  var isConfirmed: Bool { selection != nil }
 
   init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
+    selection = defaults.string(forKey: Self.defaultsKey).flatMap(InsulinConcentration.init(rawValue:))
+  }
 
-    if
-      let rawValue = defaults.string(forKey: Self.defaultsKey),
-      let concentration = InsulinConcentration(rawValue: rawValue)
-    {
-      self.concentration = concentration
-      isConfirmed = true
-    } else {
-      self.concentration = .u100
-      isConfirmed = false
-    }
+  func resetForAccountChange() {
+    selection = nil
   }
 
   /// Saves the choice made in setup, the standard U-100 included.
@@ -212,7 +207,14 @@ final class HealthKitService {
     }
   }
 
-  /// Returns the subset of `samples` actually written to Apple Health.
+  var concentration: InsulinConcentration { insulinConcentrationStore.concentration }
+  var isConcentrationConfirmed: Bool { insulinConcentrationStore.isConfirmed }
+
+  func resetConcentrationForAccountChange() {
+    insulinConcentrationStore.resetForAccountChange()
+  }
+
+  /// Returns the subset of samples actually written to Apple Health.
   /// Samples skipped for a missing per-type permission (or an unknown type)
   /// are NOT in the returned array, so callers must not mark them imported —
   /// they need to remain importable after the user later grants that
@@ -220,9 +222,6 @@ final class HealthKitService {
   /// this runs inside the sync path, including background syncs where system
   /// UI cannot be presented; prompting belongs to the explicit
   /// HealthAccessView flow.
-  var concentration: InsulinConcentration { insulinConcentrationStore.concentration }
-  var isConcentrationConfirmed: Bool { insulinConcentrationStore.isConfirmed }
-
   func save(batch: HealthImportBatch) async throws -> [SampleDTO] {
     let interval = NativePerformance.begin("Health submission")
     defer { NativePerformance.end("Health submission", interval) }

@@ -89,8 +89,10 @@ final class SyncHistoryOwnershipTests: XCTestCase {
     // Later syncs that save nothing, and the attempts expiring, don't undo it.
     store.recordSuccess(sampleCount: 0, importedCount: 0, completedAt: Date(), watermark: Date(), owner: owner)
     XCTAssertTrue(SyncMetadataStore(defaults: defaults).metadata.hasSavedRecords)
+    store.setInitialImportRange(.pastTwoWeeks)
     store.reconcileOwner(TandemSyncOwner(accountId: UUID()))
     XCTAssertFalse(store.metadata.hasSavedRecords)
+    XCTAssertEqual(store.metadata.initialImportRange, .startFromNow)
   }
 
   func testInstallsFromBeforeSavedRecordsWasStoredKeepShowingHistory() {

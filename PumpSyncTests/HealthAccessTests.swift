@@ -67,6 +67,19 @@ final class HealthAccessTests: XCTestCase {
     XCTAssertEqual(reloaded.concentration, .u200)
   }
 
+  func testAccountChangeClearsConcentrationConfirmationAcrossRelaunch() {
+    let name = "InsulinConcentrationTests-\(UUID())"
+    let defaults = UserDefaults(suiteName: name)!
+    defer { defaults.removePersistentDomain(forName: name) }
+    let store = InsulinConcentrationStore(defaults: defaults)
+    store.confirm(.u500)
+    store.resetForAccountChange()
+    XCTAssertFalse(store.isConfirmed)
+    let reopened = InsulinConcentrationStore(defaults: defaults)
+    XCTAssertFalse(reopened.isConfirmed)
+    XCTAssertEqual(reopened.concentration, .u100)
+  }
+
   func testWritePermissionRowsDescribeAccess() {
     let permissions = HealthWritePermission.defaultWritePermissions(
       statuses: [

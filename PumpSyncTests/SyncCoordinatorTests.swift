@@ -8,6 +8,7 @@ private final class FakeHealthKitService: SyncHealthWriting {
   var saveError: Error?
   var concentration: InsulinConcentration = .u100
   var isConcentrationConfirmed = true
+  func resetConcentrationForAccountChange() { isConcentrationConfirmed = false }
   private(set) var savedConcentrations: [InsulinConcentration] = []
   /// External ids save() should silently drop, mirroring HealthKitService
   /// skipping samples whose per-type permission is missing.
@@ -142,7 +143,7 @@ final class SyncCoordinatorTests: XCTestCase {
 
   func testRecentSuccessSkipsAutomaticSyncAcrossLaunchButAllowsSyncNow() async throws {
     try prepare()
-    let initial = await coordinator.reconcileForegroundRecovery()
+    let initial = await coordinator.run(reason: .manual)
     XCTAssertEqual(initial, .completed)
 
     metadata = SyncMetadataStore(defaults: defaults)
@@ -153,11 +154,11 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertTrue(background)
     let before = await source.callCount
     XCTAssertEqual(before, 1)
-    XCTAssertEqual(coordinator.attemptStore.history.map(\.trigger), [.appOpen])
+    XCTAssertEqual(coordinator.attemptStore.history.map(\.trigger), [.manual])
 
     coordinator.startManualSync()
     try await until { !self.coordinator.hasActiveSyncExecution }
-    XCTAssertEqual(coordinator.attemptStore.history.map(\.trigger), [.manual, .appOpen])
+    XCTAssertEqual(coordinator.attemptStore.history.map(\.trigger), [.manual, .manual])
     let after = await source.callCount
     XCTAssertEqual(after, 2)
   }
@@ -179,8 +180,51 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertTrue(coordinator.attemptStore.history.isEmpty, "Waiting for setup is not a failed sync")
 
     health.isConcentrationConfirmed = true
-    let confirmed = await coordinator.reconcileForegroundRecovery()
+    let confirmed = await coordinator.run(reason: .manual)
     XCTAssertEqual(confirmed, .completed)
+  }
+
+  func testFirstImportWaitsForExplicitStartEvenAfterHistorySelectionAndRelaunch() async throws {
+    try prepare(samples: [sample("first")])
+    metadata.setInitialImportRange(.pastWeek)
+    metadata = SyncMetadataStore(defaults: defaults)
+    coordinator = makeCoordinator(health: health, ledger: ledger)
+
+    let foreground = await coordinator.reconcileForegroundRecovery()
+    let background = await coordinator.run(reason: .background, lease: grant())
+    XCTAssertEqual(foreground, .deferred(.awaitingSetup))
+    XCTAssertEqual(background, .deferred(.awaitingSetup))
+    let calls = await source.callCount
+    XCTAssertEqual(calls, 0)
+    XCTAssertTrue(health.savedSamples.isEmpty)
+    XCTAssertTrue(coordinator.attemptStore.history.isEmpty)
+    XCTAssertNil(metadata.metadata.syncWatermark)
+
+    coordinator.startManualSync()
+    try await until { !self.coordinator.hasActiveSyncExecution }
+    XCTAssertEqual(health.savedSamples, [sample("first")])
+    XCTAssertEqual(coordinator.attemptStore.history.first?.trigger, .manual)
+    let afterFirstImport = await coordinator.reconcileForegroundRecovery()
+    XCTAssertEqual(afterFirstImport, .skippedFresh)
+  }
+
+  func testAccountChangeDuringHealthSaveDoesNotPublishSavedRecordsForReplacement() async throws {
+    try prepare(samples: [sample("old-account")])
+    health.suspendsSave = true
+    let running = Task { await coordinator.run(reason: .manual) }
+    try await until { !self.health.savedSamples.isEmpty }
+    let previousScope = metadata.metadata.historyScopeID
+    try account.saveValidated(.init(username: "replacement", password: "fixture", region: "us"))
+    try await until { self.metadata.metadata.historyScopeID != previousScope }
+    health.resumeSave()
+    let result = await running.value
+
+    XCTAssertEqual(result, .contextReplaced)
+    XCTAssertTrue(try ledger.filterUnseen([sample("old-account")]).isEmpty)
+    XCTAssertFalse(metadata.metadata.hasSavedRecords)
+    XCTAssertNil(metadata.metadata.lastSuccessfulSyncAt)
+    XCTAssertNil(metadata.metadata.syncWatermark)
+    XCTAssertTrue(coordinator.recentSyncs.isEmpty)
   }
 
   func testSyncsAfterTheFirstImportDoNotWaitForConcentration() async throws {
@@ -320,6 +364,10 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(coordinator.dashboardState, .idle)
     XCTAssertNil(coordinator.dashboardHistory)
     await source.setResult(.success(.init(samples: [], effectiveMinDate: boundary, effectiveMaxDate: boundary, dataSourceMode: .tandemSource)))
+    let replacement = await coordinator.run(reason: .manual)
+    XCTAssertEqual(replacement, .deferred(.awaitingSetup))
+    XCTAssertFalse(health.isConcentrationConfirmed)
+    health.isConcentrationConfirmed = true
     let nextAccount = await coordinator.run(reason: .manual)
     XCTAssertEqual(nextAccount, .completed)
   }
@@ -381,6 +429,7 @@ final class SyncCoordinatorTests: XCTestCase {
 
     source = DirectImportTestSource(.failure(.credentialsRejected), held: true)
     coordinator = makeCoordinator(health: health, ledger: ledger)
+    health.isConcentrationConfirmed = true
     let lateRejection = Task { await coordinator.run(reason: .manual) }
     try await until { await self.source.callCount > 0 }
     try account.saveValidated(credentials)
@@ -410,6 +459,9 @@ final class SyncCoordinatorTests: XCTestCase {
   func testRealAdapterChecksExecutionLeaseAtFinalHealthSubmission() async throws {
     try prepare(samples: [sample("late")])
     let lease = grant()
+    let old = Date().addingTimeInterval(-AppConstants.automaticSyncInterval - 1)
+    let owner = TandemSyncOwner(accountId: try XCTUnwrap(account.accountId))
+    metadata.recordSuccess(sampleCount: 0, importedCount: 0, completedAt: old, watermark: old, owner: owner)
     let recording = SubmissionRecordingHealthPersistence()
     var checks = 0
     let concentration = InsulinConcentrationStore(defaults: defaults)
@@ -424,7 +476,7 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(result, .deferred(.executionLeaseExpired))
     XCTAssertEqual(checks, 2)
     XCTAssertTrue(recording.saved.isEmpty)
-    XCTAssertNil(metadata.metadata.syncWatermark)
+    XCTAssertEqual(metadata.metadata.syncWatermark, old)
   }
 
   func testCancellationAfterHealthSubmissionLedgersConfirmedWritesWithoutAdvancingHistory() async throws {
