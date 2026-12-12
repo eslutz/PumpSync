@@ -190,8 +190,8 @@ final class PumpSyncUITests: XCTestCase {
       let speech = try recordVoiceOverScreen(title, maximum: 38)
       XCTAssertTrue(speech.contains { $0.contains("Heading") })
       if title == "Tandem account" {
-        XCTAssertTrue(speech.contains { $0.localizedCaseInsensitiveContains("username") })
-        XCTAssertTrue(speech.contains { $0.contains("Change sign-in") })
+        XCTAssertTrue(speech.contains { $0.localizedCaseInsensitiveContains("Tandem email") })
+        XCTAssertTrue(speech.contains { $0.contains("Manage connection") && $0.contains("Button") })
         XCTAssertFalse(speech.contains { $0.contains("Secure Text Field") })
       }
       if title == "Insulin concentration" {
