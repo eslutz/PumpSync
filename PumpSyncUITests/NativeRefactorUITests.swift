@@ -108,6 +108,8 @@ final class NativeRefactorUITests: XCTestCase {
         open("TandemAccountLink", app: app)
         XCTAssertTrue(app.navigationBars["Tandem account"].waitForExistence(timeout: 5))
         capture("native-typography-tandem-edit", app: app)
+        assertReadableText("Manage connection", app: app, bodyLineHeight: bodyLineHeight,
+            evidenceName: "native-typography-manage-connection")
         open("ManageTandemConnection", app: app)
         open("EditSavedTandemAccount", app: app)
         XCTAssertTrue(app.secureTextFields["Tandem password"].waitForExistence(timeout: 5))

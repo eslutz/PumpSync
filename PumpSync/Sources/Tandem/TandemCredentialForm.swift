@@ -14,6 +14,7 @@ struct TandemCredentialForm: View {
   @Environment(\.tandemAccountDraft) private var sharedDraft
   @State private var ownDraft = TandemAccountDraft()
   @State private var isConfirmingDisconnect = false
+  @ScaledMetric(relativeTo: .body) private var manageLabelPointSize: CGFloat = 17
   private var draft: TandemAccountDraft { sharedDraft ?? ownDraft }
 
   private var validation: CredentialValidationLifetime { draft.validation }
@@ -179,7 +180,7 @@ struct TandemCredentialForm: View {
         } label: {
           HStack {
             Text("Manage connection")
-              .font(.body)
+              .font(.system(size: manageLabelPointSize))
               .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Image(systemName: "chevron.right")
