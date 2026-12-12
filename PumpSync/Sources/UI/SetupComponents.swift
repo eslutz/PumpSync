@@ -2,79 +2,92 @@ import SwiftUI
 
 /// The four setup steps, shown across the top of each setup screen.
 struct SetupStepIndicator: View {
-  /// The step in progress, from 1 to 4. Nil shows the steps as an overview on the welcome screen.
-  let current: Int?
+  let current: SyncView.SetupStep
+  let available: SyncView.SetupStep
+  let onSelect: (SyncView.SetupStep) -> Void
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @ScaledMetric(relativeTo: .footnote) private var markerSize: CGFloat = 28
 
-  static let titles: [LocalizedStringKey] = ["Connect Tandem", "Allow Apple Health", "Confirm insulin", "Choose history"]
-  private static let spokenTitles = [
-    String(localized: "Connect Tandem"), String(localized: "Allow Apple Health"), String(localized: "Confirm insulin"),
-    String(localized: "Choose history")
-  ]
+  private static let titles: [LocalizedStringResource] = ["Connect Tandem", "Allow Apple Health",
+                                                          "Confirm insulin", "Choose history"]
 
   var body: some View {
     Group {
       if dynamicTypeSize.isAccessibilitySize {
         VStack(alignment: .leading, spacing: 10) {
-          ForEach(1...Self.titles.count, id: \.self) { step in
-            HStack(spacing: 12) {
-              marker(step)
-              title(step)
+          ForEach(SyncView.SetupStep.allCases, id: \.self) { step in
+            stepControl(step) {
+              HStack(spacing: 12) {
+                marker(step)
+                title(step)
+              }
+              .frame(maxWidth: .infinity, alignment: .leading)
             }
           }
         }
       } else {
         HStack(alignment: .top, spacing: 0) {
-          ForEach(1...Self.titles.count, id: \.self) { step in
-            VStack(spacing: 6) {
-              HStack(spacing: 0) {
-                connector(complete: step <= (current ?? 0)).opacity(step == 1 ? 0 : 1)
-                marker(step)
-                connector(complete: step < (current ?? 0)).opacity(step == Self.titles.count ? 0 : 1)
+          ForEach(SyncView.SetupStep.allCases, id: \.self) { step in
+            stepControl(step) {
+              VStack(spacing: 6) {
+                HStack(spacing: 0) {
+                  connector(complete: step.rawValue <= available.rawValue).opacity(step == .tandem ? 0 : 1)
+                  marker(step)
+                  connector(complete: step.rawValue < available.rawValue).opacity(step == .history ? 0 : 1)
+                }
+                title(step)
+                  .multilineTextAlignment(.center)
+                  .padding(.horizontal, 2)
               }
-              title(step)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 2)
+              .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
           }
         }
       }
     }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(accessibilityLabel)
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(Text("Step \(current.rawValue) of \(Self.titles.count), \(String(localized: Self.titles[current.rawValue - 1]))"))
     .accessibilityIdentifier("SetupProgress")
   }
 
-  private var accessibilityLabel: Text {
-    guard let current else { return Text(Self.spokenTitles.joined(separator: ", ")) }
-    return Text("Step \(current) of \(Self.titles.count), \(Self.spokenTitles[current - 1])")
+  @ViewBuilder
+  private func stepControl<Label: View>(_ step: SyncView.SetupStep, @ViewBuilder label: () -> Label) -> some View {
+    if step != current && step.rawValue <= available.rawValue {
+      Button { onSelect(step) } label: {
+        label()
+          .frame(minHeight: 44)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(Text(Self.titles[step.rawValue - 1]))
+      .accessibilityIdentifier("SetupStep-\(step.rawValue)")
+    } else {
+      label().accessibilityHidden(true)
+    }
   }
 
-  private func state(_ step: Int) -> SetupStepState {
-    guard let current else { return .overview }
-    if step < current { return .done }
-    return step == current ? .current : .upcoming
+  private func state(_ step: SyncView.SetupStep) -> SetupStepState {
+    if step == current { return .current }
+    return step.rawValue < available.rawValue ? .done : .upcoming
   }
 
-  private func title(_ step: Int) -> some View {
+  private func title(_ step: SyncView.SetupStep) -> some View {
     let state = state(step)
-    return Text(Self.titles[step - 1])
+    return Text(Self.titles[step.rawValue - 1])
       .font(.footnote.weight(state == .current ? .semibold : .regular))
-      .foregroundStyle(state == .current || state == .overview ? Color.primary : Color.secondaryText)
+      .foregroundStyle(state == .current ? Color.primary : Color.secondaryText)
       .fixedSize(horizontal: false, vertical: true)
   }
 
   private func connector(complete: Bool) -> some View {
     Rectangle()
-      .fill(current == nil ? Color.accentColor.opacity(0.35) : complete ? Color.statusPositive : Color.secondaryText.opacity(0.6))
+      .fill(complete ? Color.statusPositive : Color.secondaryText.opacity(0.6))
       .frame(height: 2)
       .frame(maxWidth: .infinity)
   }
 
   @ViewBuilder
-  private func marker(_ step: Int) -> some View {
+  private func marker(_ step: SyncView.SetupStep) -> some View {
     let state = state(step)
     ZStack {
       switch state {
@@ -83,20 +96,17 @@ struct SetupStepIndicator: View {
         Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(Color.onStatusPositive)
       case .current:
         Circle().fill(Color("ProminentActionColor"))
-        Text(step.formatted()).font(.subheadline.weight(.bold)).foregroundStyle(.white)
+        Text(step.rawValue.formatted()).font(.subheadline.weight(.bold)).foregroundStyle(.white)
       case .upcoming:
         Circle().strokeBorder(Color.secondaryText, lineWidth: 2)
-        Text(step.formatted()).font(.subheadline.weight(.bold)).foregroundStyle(Color.secondaryText)
-      case .overview:
-        Circle().fill(Color.accentColor.opacity(0.14))
-        Text(step.formatted()).font(.subheadline.weight(.bold)).foregroundStyle(.tint)
+        Text(step.rawValue.formatted()).font(.subheadline.weight(.bold)).foregroundStyle(Color.secondaryText)
       }
     }
     .frame(width: markerSize, height: markerSize)
   }
 }
 
-private enum SetupStepState { case done, current, upcoming, overview }
+private enum SetupStepState { case done, current, upcoming }
 
 /// The icon, title and explanation at the top of a setup screen.
 struct SetupHeader: View {
@@ -242,12 +252,14 @@ private struct SetupActionBar<Actions: View>: ViewModifier {
             }
           }
           .background(alignment: .top) {
-            LinearGradient(colors: [Color.groupedBackground.opacity(0), Color.groupedBackground],
-                           startPoint: .top, endPoint: .bottom)
-              .frame(height: LayoutMetrics.actionBarFade)
-              .offset(y: -LayoutMetrics.actionBarFade)
-              .allowsHitTesting(false)
-              .accessibilityHidden(true)
+            if isContentUnderBar {
+              LinearGradient(colors: [Color.groupedBackground.opacity(0), Color.groupedBackground],
+                             startPoint: .top, endPoint: .bottom)
+                .frame(height: LayoutMetrics.actionBarFade)
+                .offset(y: -LayoutMetrics.actionBarFade)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
           }
       }
   }

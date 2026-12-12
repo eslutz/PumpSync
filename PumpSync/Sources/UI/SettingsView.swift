@@ -11,6 +11,10 @@ struct SettingsView: View {
   @Binding var routes: [SettingsRoute]
 
   var body: some View {
+    pages.environment(\.settingsPageRoutes, $routes)
+  }
+
+  @ViewBuilder private var pages: some View {
     if layout.showsSettingsSplit {
       SettingsSplitView(selection: $selection, routes: $routes)
     } else {
@@ -266,6 +270,7 @@ private struct PageLink<Label: View>: View {
 }
 
 extension EnvironmentValues {
+  @Entry var settingsPageRoutes: Binding<[SettingsRoute]> = .constant([])
   /// True in the split view's list, where Settings rows select a page rather than push one.
   @Entry fileprivate var settingsRowsSelectPages = false
 }

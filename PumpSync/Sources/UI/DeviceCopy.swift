@@ -8,35 +8,10 @@ enum DeviceCopy {
 
   @MainActor static var current: Device { AppSystemServices.isIPad ? .iPad : .iPhone }
 
-  static func signInStaysOnDevice(_ device: Device) -> String {
-    switch device {
-    case .iPhone: String(localized: "Your Tandem sign-in stays on this iPhone and is sent only to Tandem.")
-    case .iPad: String(localized: "Your Tandem sign-in stays on this iPad and is sent only to Tandem.")
-    }
-  }
-
   static func healthConfirmation(_ device: Device) -> String {
     switch device {
     case .iPhone: String(localized: "iPhone will ask you to confirm. You can change this later in the Health app.")
     case .iPad: String(localized: "iPad will ask you to confirm. You can change this later in the Health app.")
-    }
-  }
-
-  static func removalConfirmation(_ device: Device) -> String {
-    switch device {
-    case .iPhone:
-      String(localized: "PumpSync stops syncing and deletes the saved sign-in from this iPhone. Records already in Apple Health stay there.")
-    case .iPad:
-      String(localized: "PumpSync stops syncing and deletes the saved sign-in from this iPad. Records already in Apple Health stay there.")
-    }
-  }
-
-  static func removalExplanation(_ device: Device) -> String {
-    switch device {
-    case .iPhone:
-      String(localized: "Removes the sign-in from this iPhone and stops syncing. Records already in Apple Health stay there.")
-    case .iPad:
-      String(localized: "Removes the sign-in from this iPad and stops syncing. Records already in Apple Health stay there.")
     }
   }
 

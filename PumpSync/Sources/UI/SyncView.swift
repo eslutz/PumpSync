@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum SyncDestination: Hashable { case account, connect, health, insulinConversion, details(RecentSync.ID) }
+enum SyncDestination: Hashable { case reconnect, connect, health, insulinConversion, details(RecentSync.ID) }
 
 struct SyncView: View {
   @Environment(AppServices.self) private var services
@@ -10,6 +10,7 @@ struct SyncView: View {
   @Environment(\.adaptiveLayout) private var layout
   @State private var navigationBarReset = NavigationBarReset.idle
   @State private var navigationBarResetID = 0
+  @State private var reviewedSetupStep: SetupStep?
   let pinsSyncAction: Bool
   private var usesInlineTitle: Bool { pinsSyncAction || layout.arrangement == .twoPane }
   let navigate: (SyncDestination) -> Void
@@ -36,8 +37,10 @@ struct SyncView: View {
     }
     .navigationDestination(for: SyncDestination.self) { destination in
       switch destination {
-      case .account: TandemCredentialForm()
-      case .connect: TandemCredentialForm(isSetup: true)
+      case .reconnect: TandemCredentialForm(screen: .syncRecovery)
+      case .connect:
+        let available = setupStep(lastSuccess: lastSuccess, state: state) ?? .tandem
+        TandemCredentialForm(setupProgress: setupProgress(for: .tandem, available: available))
       case .health: HealthAccessView()
       case .insulinConversion: InsulinConversionExplanation()
       case .details(let id): SyncDetailsView(id: id)
@@ -246,7 +249,7 @@ struct SyncView: View {
 
   // MARK: Setup
 
-  enum SetupStep: Int { case tandem = 1, health, concentration, history }
+  enum SetupStep: Int, CaseIterable { case tandem = 1, health, concentration, history }
 
   private func setupStep(lastSuccess: Date?, state: SyncOperationState) -> SetupStep? {
     if case .running = state { return nil }
@@ -268,26 +271,40 @@ struct SyncView: View {
   }
 
   @ViewBuilder
-  private func setupScreen(_ step: SetupStep, state: SyncOperationState, now: Date) -> some View {
+  private func setupScreen(_ available: SetupStep, state: SyncOperationState, now: Date) -> some View {
+    let step = reviewedSetupStep.flatMap { $0.rawValue <= available.rawValue ? $0 : nil } ?? available
+    let progress = setupProgress(for: step, available: available)
     Group {
       switch step {
       case .tandem:
         if services.credentialStore.hasStoredCredentials {
-          SetupReconnectScreen(message: setupMessage) { navigate(.account) }
+          SetupReconnectScreen(progress: progress, message: setupMessage) { navigate(.reconnect) }
         } else {
           SetupWelcomeScreen { navigate(.connect) }
         }
       case .health:
-        SetupHealthScreen()
+        SetupHealthScreen(progress: progress)
       case .concentration:
-        SetupConcentrationScreen { navigate(.insulinConversion) }
+        SetupConcentrationScreen(progress: progress, showConversion: { navigate(.insulinConversion) },
+                                 finish: { reviewedSetupStep = nil })
       case .history:
-        SetupHistoryScreen(state: state, now: now, isStartDisabled: isSyncDisabled(state: state, now: now))
+        SetupHistoryScreen(progress: progress, state: state, now: now,
+                           isStartDisabled: isSyncDisabled(state: state, now: now))
       }
     }
     // Each setup screen leads with its own step indicator and title. The tab bar stays so the
     // privacy policy and diagnostics in Settings remain reachable before setup finishes.
     .toolbar(.hidden, for: .navigationBar)
+  }
+
+  private func setupProgress(for step: SetupStep, available: SetupStep) -> SetupStepIndicator {
+    SetupStepIndicator(current: step, available: available) { selected in
+      if selected == .tandem {
+        navigate(.connect)
+      } else {
+        reviewedSetupStep = selected == available ? nil : selected
+      }
+    }
   }
 
   // MARK: Shared
@@ -335,7 +352,7 @@ struct SyncView: View {
 
   private func perform(_ action: SyncHomeStatus.Action) {
     switch action {
-    case .reconnect: navigate(.account)
+    case .reconnect: navigate(.reconnect)
     case .reviewHealth: navigate(.health)
     }
   }
@@ -368,22 +385,15 @@ private struct SetupWelcomeScreen: View {
           .font(.largeTitle.bold())
           .accessibilityAddTraits(.isHeader)
           .accessibilityIdentifier("SetupTitle")
-        Text("Copy your Tandem pump’s records into Apple Health, so they sit beside the rest of your health data.")
+        Text("Sync your Tandem pump records to Apple Health.")
           .foregroundStyle(Color.secondaryText)
       }
       .fixedSize(horizontal: false, vertical: true)
     } content: {
       Section {
         VStack(alignment: .leading, spacing: 12) {
-          bareHeader("What comes across")
+          bareHeader("What syncs")
           ImportedTypes()
-        }
-        .setupBareRow()
-      }
-      Section {
-        VStack(alignment: .leading, spacing: 12) {
-          bareHeader("Setup takes four steps")
-          SetupStepIndicator(current: nil)
         }
         .setupBareRow()
       }
@@ -400,7 +410,7 @@ private struct SetupWelcomeScreen: View {
   }
 
   private var privacyNote: some View {
-    Label(DeviceCopy.signInStaysOnDevice(DeviceCopy.current), systemImage: "lock")
+    Label("PumpSync saves your Tandem login in Keychain and sends it only to Tandem.", systemImage: "lock")
       .font(.footnote)
       .foregroundStyle(Color.secondaryText)
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -415,7 +425,7 @@ private struct SetupWelcomeScreen: View {
   }
 }
 
-/// What PumpSync copies, side by side, or stacked at accessibility text sizes.
+/// Record types that PumpSync syncs, stacked at accessibility text sizes.
 private struct ImportedTypes: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 40
@@ -425,8 +435,8 @@ private struct ImportedTypes: View {
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
       : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
     layout {
-      item("Insulin", detail: "Basal and bolus, as Insulin Delivery", systemImage: "syringe")
-      item("Carbohydrates", detail: "Saved in grams", systemImage: "fork.knife")
+      item("Insulin", detail: "Basal and bolus doses", systemImage: "syringe")
+      item("Carbohydrates", detail: "Logged carb amounts", systemImage: "fork.knife")
     }
     .padding(.vertical, 4)
   }
@@ -451,13 +461,14 @@ private struct ImportedTypes: View {
 
 /// A saved sign-in that Tandem no longer accepts must reconnect before setup continues.
 private struct SetupReconnectScreen: View {
+  let progress: SetupStepIndicator
   let message: String?
   let reconnect: () -> Void
 
   var body: some View {
     SetupStepLayout {
       VStack(alignment: .leading, spacing: 24) {
-        SetupStepIndicator(current: 1)
+        progress
         SetupHeader(systemImage: "person", title: String(localized: "Reconnect your Tandem account"),
                     subtitle: message ?? String(localized: "Sign in with the account you use for Tandem Source."))
       }
@@ -474,6 +485,9 @@ private struct SetupHealthScreen: View {
   @Environment(\.openURL) private var openURL
   @Environment(\.scenePhase) private var scenePhase
   @State private var isRequestingAccess = false
+  let progress: SetupStepIndicator
+
+  private var hasAccess: Bool { services.healthKitService.hasAnyWritePermission }
 
   /// iOS asks once; after a decision only the Health app can change access.
   private var canAsk: Bool {
@@ -489,12 +503,22 @@ private struct SetupHealthScreen: View {
   var body: some View {
     SetupStepLayout {
       VStack(alignment: .leading, spacing: 24) {
-        SetupStepIndicator(current: 2)
+        progress.disabled(isRequestingAccess)
         SetupHeader(systemImage: "heart", title: String(localized: "Allow Apple Health"),
                     subtitle: String(localized: "PumpSync needs permission to save your pump records in Apple Health."))
       }
     } content: {
-      if canAsk {
+      if hasAccess {
+        Section {
+          ForEach(services.healthKitService.writePermissions) { permission in
+            LabeledContent(permission.title, value: permission.statusDescription)
+          }
+          Button("Open Health app") { openURL(AppConstants.healthAppURL) }
+            .accessibilityIdentifier("OpenHealthApp")
+        } header: {
+          SectionHeader("Apple Health access")
+        }
+      } else if canAsk {
         if let username = services.credentialStore.redactedUsername {
           Section {
             Label {
@@ -549,7 +573,10 @@ private struct SetupHealthScreen: View {
         .listSectionSpacing(.compact)
       }
     } actions: {
-      if canAsk {
+      if hasAccess {
+        SetupPrimaryButton(title: String(localized: "Continue")) { progress.onSelect(.concentration) }
+          .accessibilityIdentifier("ContinueFromHealthButton")
+      } else if canAsk {
         SetupPrimaryButton(title: String(localized: "Allow Apple Health access"), isWorking: isRequestingAccess) {
           isRequestingAccess = true
           Task {
@@ -574,14 +601,16 @@ private struct SetupConcentrationScreen: View {
   @Environment(AppServices.self) private var services
   @State private var selection: InsulinConcentration?
   @State private var pendingConcentration: InsulinConcentration?
+  let progress: SetupStepIndicator
   let showConversion: () -> Void
+  let finish: () -> Void
 
   private var current: InsulinConcentration { selection ?? services.insulinConcentrationStore.concentration }
 
   var body: some View {
     SetupStepLayout {
       VStack(alignment: .leading, spacing: 24) {
-        SetupStepIndicator(current: 3)
+        progress
         SetupHeader(systemImage: "drop", title: String(localized: "Insulin concentration"),
                     subtitle: String(localized: "Choose the insulin in your pump, so the amounts saved in Apple Health are right."))
       }
@@ -589,18 +618,6 @@ private struct SetupConcentrationScreen: View {
       Section {
         ForEach(InsulinConcentration.allCases) { choice in
           InsulinConcentrationRow(concentration: choice, isSelected: choice == current) { choose(choice) }
-            // Anchored to the row, so in regular width the popover points at the choice being confirmed.
-            .confirmationDialog(
-              InsulinConcentrationPresentation.setupConfirmationTitle(for: choice),
-              isPresented: Binding(get: { pendingConcentration == choice },
-                                   set: { if !$0 { pendingConcentration = nil } }),
-              titleVisibility: .visible
-            ) {
-              Button("Use \(choice.title)") { selection = choice }
-              Button("Cancel", role: .cancel) {}
-            } message: {
-              Text(InsulinConcentrationPresentation.confirmationMessage(for: choice))
-            }
         }
       } header: {
         SectionHeader("Concentration in your pump")
@@ -624,8 +641,22 @@ private struct SetupConcentrationScreen: View {
       }
       .listSectionSpacing(.compact)
     } actions: {
-      SetupPrimaryButton(title: String(localized: "Continue")) { services.insulinConcentrationStore.confirm(current) }
-        .accessibilityIdentifier("ConfirmConcentrationButton")
+      SetupPrimaryButton(title: String(localized: "Continue")) {
+        services.insulinConcentrationStore.confirm(current)
+        finish()
+      }
+      .accessibilityIdentifier("ConfirmConcentrationButton")
+    }
+    .alert(
+      pendingConcentration.map(InsulinConcentrationPresentation.setupConfirmationTitle(for:)) ?? "",
+      isPresented: Binding(get: { pendingConcentration != nil },
+                           set: { if !$0 { pendingConcentration = nil } }),
+      presenting: pendingConcentration
+    ) { choice in
+      Button("Use \(choice.title)") { selection = choice }
+      Button("Cancel", role: .cancel) {}
+    } message: { choice in
+      Text(InsulinConcentrationPresentation.confirmationMessage(for: choice))
     }
   }
 
@@ -638,6 +669,7 @@ private struct SetupConcentrationScreen: View {
 
 private struct SetupHistoryScreen: View {
   @Environment(AppServices.self) private var services
+  let progress: SetupStepIndicator
   let state: SyncOperationState
   let now: Date
   let isStartDisabled: Bool
@@ -645,7 +677,7 @@ private struct SetupHistoryScreen: View {
   var body: some View {
     SetupStepLayout {
       VStack(alignment: .leading, spacing: 24) {
-        SetupStepIndicator(current: 4)
+        progress.disabled(services.syncCoordinator.hasActiveSyncExecution)
         SetupHeader(systemImage: "clock", title: String(localized: "Choose how far back to import"),
                     subtitle: String(localized: "Your first import can include up to 14 days of pump history."))
       }
@@ -661,10 +693,17 @@ private struct SetupHistoryScreen: View {
           }
           .disabled(services.syncCoordinator.hasActiveSyncExecution)
         }
-      } footer: {
-        Text("You choose this once. Later syncs bring in new records only.")
-          .foregroundStyle(Color.secondaryText)
       }
+      Section {
+        Text("You choose this once. Later syncs bring in new records only.")
+          .font(.footnote)
+          .foregroundStyle(Color.secondaryText)
+          .fixedSize(horizontal: false, vertical: true)
+          .setupBareRow()
+          .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: LayoutMetrics.actionBarFade + 8, trailing: 20))
+          .accessibilityIdentifier("SetupHistoryFooter")
+      }
+      .listSectionSpacing(.compact)
     } actions: {
       SetupPrimaryButton(title: String(localized: "Start first import")) { services.syncCoordinator.startManualSync() }
         .disabled(isStartDisabled)

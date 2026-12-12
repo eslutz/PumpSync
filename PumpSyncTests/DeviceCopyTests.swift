@@ -3,8 +3,6 @@ import XCTest
 
 final class DeviceCopyTests: XCTestCase {
   func testIPhoneKeepsItsExistingWording() {
-    XCTAssertEqual(DeviceCopy.signInStaysOnDevice(.iPhone),
-                   "Your Tandem sign-in stays on this iPhone and is sent only to Tandem.")
     XCTAssertEqual(DeviceCopy.healthConfirmation(.iPhone),
                    "iPhone will ask you to confirm. You can change this later in the Health app.")
     XCTAssertTrue(DeviceCopy.accountKeychainNote(.iPhone).contains("this iPhone’s Keychain"))
@@ -12,9 +10,8 @@ final class DeviceCopyTests: XCTestCase {
 
   func testIPadNamesTheIPadEverywhere() {
     let sentences = [
-      DeviceCopy.signInStaysOnDevice(.iPad), DeviceCopy.healthConfirmation(.iPad),
-      DeviceCopy.removalConfirmation(.iPad),
-      DeviceCopy.removalExplanation(.iPad), DeviceCopy.setupKeychainNote(.iPad),
+      DeviceCopy.healthConfirmation(.iPad),
+      DeviceCopy.setupKeychainNote(.iPad),
       DeviceCopy.accountKeychainNote(.iPad)
     ]
     for sentence in sentences {

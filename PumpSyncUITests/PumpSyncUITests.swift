@@ -190,8 +190,8 @@ final class PumpSyncUITests: XCTestCase {
       let speech = try recordVoiceOverScreen(title, maximum: 38)
       XCTAssertTrue(speech.contains { $0.contains("Heading") })
       if title == "Tandem account" {
-        XCTAssertTrue(speech.contains { $0.localizedCaseInsensitiveContains("username") })
-        XCTAssertTrue(speech.contains { $0.contains("Change sign-in") })
+        XCTAssertTrue(speech.contains { $0.localizedCaseInsensitiveContains("Tandem email") })
+        XCTAssertTrue(speech.contains { $0.contains("Manage connection") && $0.contains("Button") })
         XCTAssertFalse(speech.contains { $0.contains("Secure Text Field") })
       }
       if title == "Insulin concentration" {
@@ -295,18 +295,17 @@ final class PumpSyncUITests: XCTestCase {
     } catch let error as XCUIVoiceOverService.Error where error.code == .noSpeech {
       // Enabling the service does not guarantee an element has focus yet.
       // A VoiceOver navigation gesture establishes focus and returns its speech.
-      return try service.moveForward().utterance
+      return try moveVoiceOver()
     }
   }
 
   @available(iOS 27.0, *)
   @discardableResult
   private func recordVoiceOverScreen(_ name: String, maximum: Int = 30, fromCurrentFocus: Bool = false) throws -> [String] {
-    let voiceOver = XCUIDevice.shared.voiceOverService
     var first = try focusedSpeech()
     if !fromCurrentFocus {
       for _ in 0..<65 {
-        let previous = try voiceOver.moveBackward().utterance
+        let previous = try moveVoiceOver(backwards: true)
         if previous == first { break }
         first = previous
       }
@@ -314,7 +313,7 @@ final class PumpSyncUITests: XCTestCase {
     var utterances = [first]
     print("VOICEOVER \(name): \(utterances[0])")
     for _ in 0..<maximum {
-      let speech = try voiceOver.moveForward().utterance
+      let speech = try moveVoiceOver()
       print("VOICEOVER \(name): \(speech)")
       if speech == utterances.last { break }
       utterances.append(speech)
@@ -329,9 +328,23 @@ final class PumpSyncUITests: XCTestCase {
   }
 
   @available(iOS 27.0, *)
+  private func moveVoiceOver(backwards: Bool = false) throws -> String {
+    let service = XCUIDevice.shared.voiceOverService
+    func move() throws -> String {
+      try backwards ? service.moveBackward().utterance : service.moveForward().utterance
+    }
+    do {
+      return try move()
+    } catch let error as NSError where error.domain == "AXVoiceOverAutomationErrorDomain" && error.code == 3 {
+      // A navigation transition can briefly leave the automation service unable to send a gesture.
+      RunLoop.current.run(until: Date.now.addingTimeInterval(1))
+      return try move()
+    }
+  }
+
+  @available(iOS 27.0, *)
   private func focusVoiceOver(_ text: String, alsoContaining additionalText: String? = nil,
                              backwards: Bool = false) throws {
-    let voiceOver = XCUIDevice.shared.voiceOverService
     var speech = try focusedSpeech()
     var reverse = backwards
     var reachedBoundary = false
@@ -340,7 +353,7 @@ final class PumpSyncUITests: XCTestCase {
         if additionalText != nil { print("VOICEOVER matching \(text): \(speech)") }
         if additionalText.map({ speech.localizedCaseInsensitiveContains($0) }) ?? true { return }
       }
-      let next = try reverse ? voiceOver.moveBackward().utterance : voiceOver.moveForward().utterance
+      let next = try moveVoiceOver(backwards: reverse)
       if next == speech {
         if reachedBoundary { break }
         reachedBoundary = true
@@ -367,7 +380,7 @@ final class PumpSyncUITests: XCTestCase {
     navigate(to: "Settings", in: app)
     let support = app.buttons["DeveloperLink"]
     XCTAssertTrue(support.waitForExistence(timeout: 5))
-    guard app.staticTexts["Username"].waitForExistence(timeout: 5) else {
+    guard savedTandemEmail(in: app).waitForExistence(timeout: 5) else {
       throw XCTSkip("This window shows Settings as one stack in portrait")
     }
     try enableVoiceOver()
@@ -433,11 +446,43 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(meetsMinimumHitTargetDimension(recovery.frame.height))
     attachScreenshot(named: "connection-recovery", from: app)
     recovery.tap()
-    XCTAssertTrue(app.navigationBars["Tandem account"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.navigationBars["Sign in again"].waitForExistence(timeout: 5))
+    XCTAssertTrue(savedTandemEmail(in: app).exists)
+    XCTAssertFalse(app.textFields["Tandem username"].exists)
+    let password = app.secureTextFields["Tandem password"]
+    revealFormControl(password, in: app, above: app.buttons["ConnectTandemButton"])
+    XCTAssertTrue(password.isHittable)
+  }
+
+  func testTandemManagementReauthenticatesTheSavedAccount() {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-connection-failure"])
+    navigate(to: "Settings", in: app)
+    tapNavigationLink("Tandem account", in: app)
+    XCTAssertTrue(app.staticTexts["Sign-in needed"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Syncing is paused."].exists)
+    XCTAssertFalse(app.buttons["Reconnect to Tandem"].exists)
+    XCTAssertFalse(app.buttons["DisconnectTandemAccount"].exists)
+    let email = savedTandemEmail(in: app).value as? String
+    attachScreenshot(named: "tandem-account-sign-in-needed", from: app)
+    openManageTandemConnection(in: app)
     let edit = app.buttons["EditSavedTandemAccount"]
-    revealFormControl(edit, in: app)
-    XCTAssertTrue(edit.isHittable)
-    XCTAssertTrue(edit.isEnabled)
+    XCTAssertEqual(edit.label, "Sign in again")
+    attachScreenshot(named: "tandem-manage-reconnect", from: app)
+    edit.tap()
+    let password = app.secureTextFields["Tandem password"]
+    let save = app.buttons["ConnectTandemButton"]
+    revealFormControl(password, in: app, above: save)
+    XCTAssertEqual(savedTandemEmail(in: app).value as? String, email)
+    XCTAssertFalse(app.textFields["Tandem username"].exists)
+    password.tap()
+    password.typeText("synthetic-only\n")
+    revealFormControl(save, in: app, dismissingPasswordPrompt: true)
+    save.tap()
+    revealFormControl(edit, in: app, dismissingPasswordPrompt: true)
+    XCTAssertEqual(edit.label, "Update saved password")
+    tapBack(in: app)
+    XCTAssertTrue(app.staticTexts["Connected to Tandem"].waitForExistence(timeout: 5))
+    XCTAssertEqual(savedTandemEmail(in: app).value as? String, email)
   }
 
   func testAppLaunches() {
@@ -846,7 +891,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(app.buttons["TandemAccountLink"].waitForExistence(timeout: 5))
 
     tapNavigationLink("Tandem account", in: app)
-    XCTAssertTrue(app.staticTexts["Username"].waitForExistence(timeout: 5))
+    XCTAssertTrue(savedTandemEmail(in: app).waitForExistence(timeout: 5))
     tapBack(in: app)
 
     tapNavigationLink("Apple Health", in: app)
@@ -919,7 +964,7 @@ final class PumpSyncUITests: XCTestCase {
     let app = launchScreenshotFixture()
     navigate(to: "Settings", in: app)
     tapNavigationLink("Tandem account", in: app)
-    XCTAssertTrue(app.staticTexts["Username"].exists)
+    XCTAssertTrue(savedTandemEmail(in: app).exists)
     XCTAssertFalse(app.secureTextFields["Tandem password"].exists)
     tapEditTandemAccount(in: app)
     let password = app.secureTextFields["Tandem password"]
@@ -930,9 +975,9 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertFalse(app.navigationBars.descendants(matching: .any).matching(identifier: "BackButton").firstMatch.exists,
                    "Cancel is the only way out of editing")
     cancelTandemEditing(in: app)
-    XCTAssertTrue(app.staticTexts["Username"].waitForExistence(timeout: 3))
+    XCTAssertTrue(savedTandemEmail(in: app).waitForExistence(timeout: 3))
     XCTAssertFalse(password.exists)
-    XCTAssertTrue(app.buttons["EditSavedTandemAccount"].exists)
+    XCTAssertTrue(app.buttons["ManageTandemConnection"].exists)
     tapEditTandemAccount(in: app)
     assertEmptyField(password)
   }
@@ -964,6 +1009,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(account.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertEqual(account.label, "Get started")
     XCTAssertTrue(app.staticTexts["Welcome to PumpSync"].exists)
+    XCTAssertFalse(app.descendants(matching: .any)["SetupProgress"].exists)
     XCTAssertFalse(app.buttons["Sync now"].exists)
     XCTAssertGreaterThan(account.frame.midY, app.frame.midY)
     XCTAssertFalse(app.navigationBars.buttons["SyncNowButton"].exists)
@@ -979,6 +1025,7 @@ final class PumpSyncUITests: XCTestCase {
     let progress = app.descendants(matching: .any)["SetupProgress"].firstMatch
     XCTAssertTrue(progress.waitForExistence(timeout: 5))
     XCTAssertEqual(progress.label, "Step 1 of 4, Connect Tandem")
+    XCTAssertFalse(app.buttons["SetupStep-4"].exists, "Setup cannot skip ahead to an unreached step")
     let save = app.buttons["ConnectTandemButton"]
     // The pinned bar is opaque, so a field scrolled under it must be revealed before it can be tapped.
     let username = app.textFields["Tandem username"]
@@ -1038,12 +1085,13 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(conversion.isHittable)
     revealFormControl(concentrated, in: app, above: continueButton, searchingUp: true)
     concentrated.tap()
-    let use = app.buttons["Use U-500"].firstMatch
+    let confirmation = app.alerts["Use U-500?"]
+    let use = confirmation.buttons["Use U-500"]
     XCTAssertTrue(use.waitForExistence(timeout: 5), "A non-standard concentration asks for confirmation")
     XCTAssertTrue(app.staticTexts["Use U-500?"].exists, "Setup asks without mentioning future imports")
     XCTAssertFalse(app.staticTexts["Use U-500 for future imports?"].exists)
     attachScreenshot(named: "setup-concentration-confirm", from: app)
-    dismissConfirmation(in: app)
+    confirmation.buttons["Cancel"].tap()
     XCTAssertTrue(use.waitForNonExistence(timeout: 5))
     revealFormControl(standard, in: app, above: continueButton, searchingUp: true)
     XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5), "Cancel keeps the standard choice")
@@ -1110,15 +1158,40 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertEqual(progress.label, "Step 4 of 4, Choose history")
   }
 
+  func testSetupProgressRevisitsReachedStepsAndKeepsHistoryChoice() {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
+    let progress = app.descendants(matching: .any)["SetupProgress"].firstMatch
+    let lastRange = app.buttons["HistoryRange-pastTwoWeeks"]
+    revealFormControl(lastRange, in: app, above: app.buttons["SyncNowButton"])
+    lastRange.tap()
+
+    for (number, description) in [(3, "Confirm insulin"), (2, "Allow Apple Health"), (1, "Connect Tandem")] {
+      let step = app.buttons["SetupStep-\(number)"]
+      revealFormControl(step, in: app, searchingUp: true)
+      step.tap()
+      XCTAssertTrue(progress.wait(for: \.label, toEqual: "Step \(number) of 4, \(description)", timeout: 5))
+    }
+    XCTAssertTrue(app.buttons["EditSavedTandemAccount"].exists)
+
+    let history = app.buttons["SetupStep-4"]
+    revealFormControl(history, in: app, searchingUp: true)
+    history.tap()
+    XCTAssertTrue(progress.wait(for: \.label, toEqual: "Step 4 of 4, Choose history", timeout: 5))
+    revealFormControl(lastRange, in: app, above: app.buttons["SyncNowButton"])
+    XCTAssertTrue(lastRange.isSelected)
+  }
+
   func testTandemDraftClearsAllUnsavedFieldsOnBackAndTabExit() {
     for leaveByTab in [false, true] {
       let app = launchScreenshotFixture()
       navigate(to: "Settings", in: app)
       tapNavigationLink("Tandem account", in: app)
-      tapEditTandemAccount(in: app)
+      let savedUsername = savedTandemEmail(in: app).value as? String
+      openManageTandemConnection(in: app)
+      app.buttons["SwitchTandemAccount"].tap()
       let username = app.textFields["Tandem username"]
       let password = app.secureTextFields["Tandem password"]
-      let savedUsername = username.value as? String
+      assertEmptyField(username)
       replaceText(in: username, with: "unsaved@pumpsync.example", app: app)
       password.tap()
       password.typeText("unsaved-password\n")
@@ -1128,17 +1201,20 @@ final class PumpSyncUITests: XCTestCase {
       if leaveByTab {
         navigate(to: "Sync", in: app)
         XCTAssertTrue(app.navigationBars["Sync"].waitForExistence(timeout: 5))
-        reopenTandemAfterDiscardingPassword(using: app.buttons["Settings"].firstMatch, in: app)
+        reopenTandemAfterDiscardingPassword(using: app.buttons["Settings"].firstMatch, in: app, destination: "Manage connection")
+        tapBack(in: app)
       } else {
         cancelTandemEditing(in: app)
       }
-      XCTAssertTrue(app.staticTexts["Username"].waitForExistence(timeout: 5))
+      XCTAssertTrue(savedTandemEmail(in: app).waitForExistence(timeout: 5))
+      XCTAssertEqual(savedTandemEmail(in: app).value as? String, savedUsername)
       XCTAssertFalse(password.exists)
-      tapEditTandemAccount(in: app)
-      XCTAssertEqual(username.value as? String, savedUsername)
+      openManageTandemConnection(in: app)
+      app.buttons["SwitchTandemAccount"].tap()
+      assertEmptyField(username)
       assertEmptyField(password)
-      revealFormControl(app.buttons["Save changes"], in: app)
-      XCTAssertFalse(app.buttons["Save changes"].isEnabled)
+      revealFormControl(app.buttons["ConnectTandemButton"], in: app)
+      XCTAssertFalse(app.buttons["ConnectTandemButton"].isEnabled)
       app.terminate()
     }
   }
@@ -1147,14 +1223,19 @@ final class PumpSyncUITests: XCTestCase {
     let app = launchScreenshotFixture()
     navigate(to: "Settings", in: app)
     tapNavigationLink("Tandem account", in: app)
-    let remove = app.buttons["RemoveTandemAccount"]
+    openManageTandemConnection(in: app)
+    let remove = app.buttons["DisconnectTandemAccount"]
     revealFormControl(remove, in: app)
     remove.tap()
-    let sheetAction = app.sheets.buttons["Remove account"].firstMatch
-    let popoverAction = app.popovers.buttons["Remove account"].firstMatch
-    XCTAssertTrue(sheetAction.waitForExistence(timeout: 3) || popoverAction.waitForExistence(timeout: 3))
-    let confirmation = sheetAction.exists ? sheetAction : popoverAction
-    confirmation.tap()
+    let confirmation = app.alerts["Disconnect Tandem?"]
+    XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+    XCTAssertTrue(confirmation.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Apple Health")).firstMatch.exists)
+    attachScreenshot(named: "tandem-native-disconnect-alert", from: app)
+    confirmation.buttons["Cancel"].tap()
+    XCTAssertTrue(remove.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertTrue(app.buttons["EditSavedTandemAccount"].exists)
+    remove.tap()
+    confirmation.buttons["Disconnect"].tap()
     let username = app.textFields["Tandem username"]
     XCTAssertTrue(username.waitForExistence(timeout: 5))
     replaceText(in: username, with: "unsaved@pumpsync.example", app: app)
@@ -1445,7 +1526,7 @@ final class PumpSyncUITests: XCTestCase {
     try await attachListingScreenshot(named: "ipad-pro-13-app-store-listing-03-settings-pumpsync.png", from: app)
 
     tapNavigationLink("Tandem account", in: app)
-    XCTAssertTrue(app.staticTexts["Username"].waitForExistence(timeout: 5))
+    XCTAssertTrue(savedTandemEmail(in: app).waitForExistence(timeout: 5))
     try await attachListingScreenshot(named: "ipad-pro-13-app-store-listing-06-tandem-account.png", from: app)
     tapBack(in: app)
 
@@ -1497,7 +1578,7 @@ final class PumpSyncUITests: XCTestCase {
     try await attachListingScreenshot(named: "iphone-app-store-listing-03-settings-pumpsync.png", from: app)
 
     tapNavigationLink("Tandem account", in: app)
-    XCTAssertTrue(app.staticTexts["Username"].waitForExistence(timeout: 5))
+    XCTAssertTrue(savedTandemEmail(in: app).waitForExistence(timeout: 5))
     try await attachListingScreenshot(named: "iphone-app-store-listing-06-tandem-account.png", from: app)
     tapBack(in: app)
 
@@ -1590,15 +1671,14 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(action.waitForExistence(timeout: 5))
     let last = app.buttons["HistoryRange-pastTwoWeeks"]
     revealFormControl(last, in: app, above: action)
-    let list = app.collectionViews.firstMatch
-    for _ in 0..<3 { list.swipeUp(velocity: .slow) }
     XCTAssertTrue(last.isHittable)
     XCTAssertTrue(last.label.contains("Past 14 days"))
     XCTAssertLessThanOrEqual(last.frame.maxY, action.frame.minY - 8, "The last range must end above the action bar")
-    let footer = app.staticTexts["You choose this once. Later syncs bring in new records only."]
-    if footer.exists {
-      XCTAssertLessThanOrEqual(footer.frame.maxY, action.frame.minY - 8, "The footer must end above the action bar")
-    }
+    let footer = app.staticTexts["SetupHistoryFooter"]
+    revealFormControl(footer, in: app, above: action)
+    XCTAssertTrue(footer.exists, "The last line must be reachable")
+    XCTAssertTrue(footer.isHittable)
+    XCTAssertLessThanOrEqual(footer.frame.maxY, action.frame.minY - 8, "The footer ends above the action bar")
     attachScreenshot(named: "setup-action-bar-scrolled-to-end", from: app)
   }
 
@@ -1753,15 +1833,15 @@ final class PumpSyncUITests: XCTestCase {
     let support = app.buttons["DeveloperLink"]
     XCTAssertTrue(support.waitForExistence(timeout: 5))
     // The first page is chosen for the empty detail column.
-    XCTAssertTrue(app.staticTexts["Username"].waitForExistence(timeout: 5), "Tandem account opens by default")
+    XCTAssertTrue(savedTandemEmail(in: app).waitForExistence(timeout: 5), "Tandem account opens by default")
     tapEditTandemAccount(in: app)
-    let usernameCell = app.cells.containing(.textField, identifier: "Tandem username").firstMatch
+    let passwordCell = app.cells.containing(.secureTextField, identifier: "Tandem password").firstMatch
     let save = app.buttons["Save changes"]
-    XCTAssertTrue(usernameCell.waitForExistence(timeout: 5))
+    XCTAssertTrue(passwordCell.waitForExistence(timeout: 5))
     XCTAssertTrue(save.exists)
-    if usernameCell.frame.width <= 521 {
-      XCTAssertEqual(save.frame.minX, usernameCell.frame.minX, accuracy: 2, "The pinned button shares the cards' edges")
-      XCTAssertEqual(save.frame.maxX, usernameCell.frame.maxX, accuracy: 2, "The pinned button shares the cards' edges")
+    if passwordCell.frame.width <= 521 {
+      XCTAssertEqual(save.frame.minX, passwordCell.frame.minX, accuracy: 2, "The pinned button shares the cards' edges")
+      XCTAssertEqual(save.frame.maxX, passwordCell.frame.maxX, accuracy: 2, "The pinned button shares the cards' edges")
     }
     cancelTandemEditing(in: app)
     support.tap()
@@ -1929,7 +2009,7 @@ final class PumpSyncUITests: XCTestCase {
     navigate(to: "Settings", in: app)
     attachScreenshot(named: "remediation-settings-light", from: app)
     tapNavigationLink("Tandem account", in: app)
-    let sourceHeader = app.staticTexts["Username"]
+    let sourceHeader = savedTandemEmail(in: app)
     XCTAssertTrue(sourceHeader.waitForExistence(timeout: 5))
     XCTAssertTrue(app.navigationBars["Tandem account"].exists)
     attachScreenshot(named: "remediation-tandem-light", from: app)
@@ -2002,10 +2082,11 @@ final class PumpSyncUITests: XCTestCase {
     return app
   }
 
-  private func reopenTandemAfterDiscardingPassword(using control: XCUIElement, in app: XCUIApplication) {
+  private func reopenTandemAfterDiscardingPassword(using control: XCUIElement, in app: XCUIApplication,
+                                                  destination title: String = "Tandem account") {
     // AutoFill can present its sheet after Back has already exposed Settings.
     // Watch the sheet and the real navigation target until Tandem is visible.
-    let destination = app.navigationBars["Tandem account"]
+    let destination = app.navigationBars[title]
     // On iPad the prompt is an alert, and while it is up each step waits up to a minute for the app to idle.
     let deadline = Date.now.addingTimeInterval(180)
     while Date.now < deadline {
@@ -2027,10 +2108,10 @@ final class PumpSyncUITests: XCTestCase {
   /// same as shot 06. Show the import settings there instead.
   private func showImportSettingsBesideListIfSplit(in app: XCUIApplication) {
     let concentration = app.buttons["InsulinConcentrationLink"]
-    guard app.staticTexts["Username"].exists, concentration.isHittable else { return }
+    guard savedTandemEmail(in: app).exists, concentration.isHittable else { return }
     concentration.tap()
     XCTAssertTrue(app.buttons["Concentration-U-100"].waitForExistence(timeout: 5))
-    XCTAssertFalse(app.staticTexts["Username"].exists, "Shot 03 must differ from shot 06")
+    XCTAssertFalse(savedTandemEmail(in: app).exists, "Shot 03 must differ from shot 06")
   }
 
   /// Leaves the Tandem account page: Back in the Settings stack, or another page in the iPad split view, where the
@@ -2175,7 +2256,7 @@ final class PumpSyncUITests: XCTestCase {
     else { app.navigationBars.firstMatch.staticTexts.firstMatch.tap() }
   }
 
-  /// Editing a saved sign-in hides Back; Cancel discards the draft and returns to the summary.
+  /// Editing hides Back. Cancel discards the draft, then Back returns to the summary.
   private func cancelTandemEditing(in app: XCUIApplication) {
     // AutoFill can offer to save the typed password before Cancel is reachable.
     _ = dismissSyntheticPasswordPrompt(in: app)
@@ -2184,9 +2265,22 @@ final class PumpSyncUITests: XCTestCase {
     cancel.tap()
     _ = dismissSyntheticPasswordPrompt(in: app)
     XCTAssertTrue(app.buttons["EditSavedTandemAccount"].waitForExistence(timeout: 5))
+    tapBack(in: app)
+  }
+
+  private func savedTandemEmail(in app: XCUIApplication) -> XCUIElement {
+    app.descendants(matching: .any)["SavedTandemEmail"].firstMatch
+  }
+
+  private func openManageTandemConnection(in app: XCUIApplication) {
+    let manage = app.buttons["ManageTandemConnection"]
+    revealFormControl(manage, in: app, dismissingPasswordPrompt: true)
+    manage.tap()
+    XCTAssertTrue(app.navigationBars["Manage connection"].waitForExistence(timeout: 5))
   }
 
   private func tapEditTandemAccount(in app: XCUIApplication) {
+    openManageTandemConnection(in: app)
     // After a draft is cancelled, AutoFill can present its save sheet over the summary.
     let edit = app.buttons["EditSavedTandemAccount"]
     let deadline = Date.now.addingTimeInterval(15)
@@ -2196,7 +2290,7 @@ final class PumpSyncUITests: XCTestCase {
       RunLoop.current.run(until: Date.now.addingTimeInterval(0.2))
     }
     recordUIState(named: "could-not-edit-tandem", in: app)
-    XCTFail("Change sign-in must be reachable on the Tandem account screen")
+    XCTFail("Update saved password must be reachable on the Manage connection screen")
   }
 
   private func revealFormControl(_ element: XCUIElement, in app: XCUIApplication,

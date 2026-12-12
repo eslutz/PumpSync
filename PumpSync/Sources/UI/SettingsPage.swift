@@ -45,6 +45,7 @@ enum SettingsRoute: Hashable {
   case sourceData
   case log(DiagnosticsLogDestination)
   case insulinConversion
+  case manageTandemConnection
 
   @MainActor @ViewBuilder
   var destination: some View {
@@ -52,6 +53,7 @@ enum SettingsRoute: Hashable {
     case .sourceData: SourceDataRoute()
     case .log(let destination): DiagnosticsLogView(destination: destination)
     case .insulinConversion: InsulinConversionExplanation()
+    case .manageTandemConnection: TandemCredentialForm(screen: .manageConnection)
     }
   }
 }

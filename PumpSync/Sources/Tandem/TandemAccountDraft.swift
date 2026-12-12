@@ -6,20 +6,25 @@ import SwiftUI
 /// page in another container, keeps an edit in progress. Settings discards it when the page is left.
 @MainActor @Observable
 final class TandemAccountDraft {
+  enum Edit {
+    case updatePassword, reconnect, switchAccount, setup
+
+    var usesSavedEmail: Bool { self == .updatePassword || self == .reconnect }
+  }
+
   var username = ""
   var password = ""
   var alert: CredentialAlert?
   var isShowingPassword = false
   var baselineUsername = ""
   var baselineRegion = TandemRegion.us
-  var isConfirmingRemoval = false
-  var isEditing = false
+  var edit: Edit?
   var setupError: SetupError?
   @ObservationIgnored let validation = CredentialValidationLifetime()
 
   /// Something entered or running that reloading from the saved sign-in would lose.
   var hasChanges: Bool {
-    isEditing || validation.isRunning || !password.isEmpty || username != baselineUsername
+    edit != nil || validation.isRunning || !password.isEmpty || username != baselineUsername
   }
 
   /// Cancels validation, clears what was entered and shows the saved sign-in again.
@@ -28,9 +33,8 @@ final class TandemAccountDraft {
     password = ""
     isShowingPassword = false
     load(credentialStore: credentialStore, diagnostics: diagnostics)
-    isEditing = false
+    edit = nil
     alert = nil
-    isConfirmingRemoval = false
     setupError = nil
   }
 
