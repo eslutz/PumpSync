@@ -33,7 +33,7 @@ final class TandemAccountDraftTests: XCTestCase {
   func testAnEditInProgressCountsAsChanges() {
     let draft = TandemAccountDraft()
     draft.load(credentialStore: store, diagnostics: diagnostics)
-    draft.isEditing = true
+    draft.edit = .switchAccount
     XCTAssertTrue(draft.hasChanges)
 
     let typed = TandemAccountDraft()
@@ -50,7 +50,7 @@ final class TandemAccountDraftTests: XCTestCase {
   func testDiscardCancelsValidationAndRestoresTheSavedSignIn() async {
     let draft = TandemAccountDraft()
     draft.load(credentialStore: store, diagnostics: diagnostics)
-    draft.isEditing = true
+    draft.edit = .switchAccount
     draft.username = "other@example.com"
     draft.password = "new"
     draft.isShowingPassword = true
@@ -68,7 +68,7 @@ final class TandemAccountDraftTests: XCTestCase {
 
     XCTAssertTrue(cancelled)
     XCTAssertFalse(draft.validation.isRunning)
-    XCTAssertFalse(draft.isEditing)
+    XCTAssertNil(draft.edit)
     XCTAssertFalse(draft.isShowingPassword)
     XCTAssertEqual(draft.username, "pilot@example.com")
     XCTAssertEqual(draft.password, "")

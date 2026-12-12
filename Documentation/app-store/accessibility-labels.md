@@ -17,7 +17,7 @@ Every common task below must work with each claimed feature. Recheck them with t
 Validate each claimed feature against these tasks in the iPhone tab bar layout and the iPad sidebar layout:
 
 - **Launch and status:** open the app, understand whether a Tandem account is connected, whether Apple Health access is granted, and the last sync result. Switch between **Sync** and **Settings**.
-- **Tandem account:** enter the Tandem username and password, toggle password visibility, connect (the region is detected), change sign-in, and remove the account.
+- **Tandem account:** check the connection status and open Manage connection. Update the saved password or sign in again for the saved account, switch accounts, or disconnect through a system alert. On sign-in forms, enter credentials and toggle password visibility. PumpSync detects the region for new accounts.
 - **Apple Health access:** review which data types PumpSync may write, follow the instructions to change them, and use **Open Health app**.
 - **Insulin concentration:** choose the pump's concentration and read how conversion works.
 - **Sync:** choose the initial import range, understand what blocks syncing, start **Sync now**, follow progress, and read the result, including recovery actions such as **Try again** or reconnecting.

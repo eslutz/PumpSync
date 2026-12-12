@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum SyncDestination: Hashable { case account, connect, health, insulinConversion, details(RecentSync.ID) }
+enum SyncDestination: Hashable { case reconnect, connect, health, insulinConversion, details(RecentSync.ID) }
 
 struct SyncView: View {
   @Environment(AppServices.self) private var services
@@ -37,7 +37,7 @@ struct SyncView: View {
     }
     .navigationDestination(for: SyncDestination.self) { destination in
       switch destination {
-      case .account: TandemCredentialForm()
+      case .reconnect: TandemCredentialForm(screen: .syncRecovery)
       case .connect:
         let available = setupStep(lastSuccess: lastSuccess, state: state) ?? .tandem
         TandemCredentialForm(setupProgress: setupProgress(for: .tandem, available: available))
@@ -278,7 +278,7 @@ struct SyncView: View {
       switch step {
       case .tandem:
         if services.credentialStore.hasStoredCredentials {
-          SetupReconnectScreen(progress: progress, message: setupMessage) { navigate(.account) }
+          SetupReconnectScreen(progress: progress, message: setupMessage) { navigate(.reconnect) }
         } else {
           SetupWelcomeScreen { navigate(.connect) }
         }
@@ -352,7 +352,7 @@ struct SyncView: View {
 
   private func perform(_ action: SyncHomeStatus.Action) {
     switch action {
-    case .reconnect: navigate(.account)
+    case .reconnect: navigate(.reconnect)
     case .reviewHealth: navigate(.health)
     }
   }

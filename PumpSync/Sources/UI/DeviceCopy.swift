@@ -15,24 +15,6 @@ enum DeviceCopy {
     }
   }
 
-  static func removalConfirmation(_ device: Device) -> String {
-    switch device {
-    case .iPhone:
-      String(localized: "PumpSync stops syncing and deletes the saved sign-in from this iPhone. Records already in Apple Health stay there.")
-    case .iPad:
-      String(localized: "PumpSync stops syncing and deletes the saved sign-in from this iPad. Records already in Apple Health stay there.")
-    }
-  }
-
-  static func removalExplanation(_ device: Device) -> String {
-    switch device {
-    case .iPhone:
-      String(localized: "Removes the sign-in from this iPhone and stops syncing. Records already in Apple Health stay there.")
-    case .iPad:
-      String(localized: "Removes the sign-in from this iPad and stops syncing. Records already in Apple Health stay there.")
-    }
-  }
-
   static func setupKeychainNote(_ device: Device) -> String {
     switch device {
     case .iPhone:

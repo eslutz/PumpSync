@@ -33,7 +33,7 @@ final class NativeRefactorUITests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "TandemAccountLink").count, 1)
         capture("native-settings", app: app)
         open("TandemAccountLink", app: app)
-        XCTAssertTrue(app.buttons["EditSavedTandemAccount"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["ManageTandemConnection"].waitForExistence(timeout: 5))
         capture("native-tandem", app: app)
     }
 
@@ -108,19 +108,18 @@ final class NativeRefactorUITests: XCTestCase {
         open("TandemAccountLink", app: app)
         XCTAssertTrue(app.navigationBars["Tandem account"].waitForExistence(timeout: 5))
         capture("native-typography-tandem-edit", app: app)
-        // At maximum text size the account summary can push Change sign-in below the fold.
+        open("ManageTandemConnection", app: app)
         open("EditSavedTandemAccount", app: app)
         XCTAssertTrue(app.secureTextFields["Tandem password"].waitForExistence(timeout: 5))
-        let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
-        assertReadableText("PumpSync checks this sign-in with Tandem, finds your Tandem Source region, then saves the sign-in in this \(device)’s Keychain. It is never sent anywhere else.",
+        assertReadableText("PumpSync checks this sign-in with Tandem and saves it in Keychain on this device.",
             app: app, bodyLineHeight: bodyLineHeight, evidenceName: "native-typography-tandem-instructions")
-        // Editing hides Back: Cancel returns to the account summary first.
+        // Editing hides Back: Cancel returns to Manage connection first.
         let cancel = app.navigationBars.buttons["Cancel"].firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 3))
         cancel.tap()
-        // The rebuilt summary starts at the top, where Change sign-in can be below the fold at maximum text size.
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.secureTextFields["Tandem password"].exists)
+        back(app)
         back(app)
 
         open("AppleHealthLink", app: app)
@@ -158,7 +157,7 @@ final class NativeRefactorUITests: XCTestCase {
     private func auditSettingsDetails(_ app: XCUIApplication, expectsSystemTabFindings: Bool) {
         settings(app)
         open("TandemAccountLink", app: app)
-        XCTAssertTrue(app.buttons["EditSavedTandemAccount"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["ManageTandemConnection"].waitForExistence(timeout: 5))
         capture("native-tandem-accessibility", app: app)
         audit(app, screen: "Tandem", expectsSystemTabFindings: expectsSystemTabFindings)
 

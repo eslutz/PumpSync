@@ -11,8 +11,7 @@ final class DeviceCopyTests: XCTestCase {
   func testIPadNamesTheIPadEverywhere() {
     let sentences = [
       DeviceCopy.healthConfirmation(.iPad),
-      DeviceCopy.removalConfirmation(.iPad),
-      DeviceCopy.removalExplanation(.iPad), DeviceCopy.setupKeychainNote(.iPad),
+      DeviceCopy.setupKeychainNote(.iPad),
       DeviceCopy.accountKeychainNote(.iPad)
     ]
     for sentence in sentences {
