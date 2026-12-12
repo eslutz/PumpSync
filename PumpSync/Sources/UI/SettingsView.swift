@@ -11,7 +11,7 @@ struct SettingsView: View {
   @Binding var routes: [SettingsRoute]
 
   var body: some View {
-    pages.environment(\.openSettingsRoute, { routes.append($0) })
+    pages.environment(\.settingsPageRoutes, $routes)
   }
 
   @ViewBuilder private var pages: some View {
@@ -270,7 +270,7 @@ private struct PageLink<Label: View>: View {
 }
 
 extension EnvironmentValues {
-  @Entry var openSettingsRoute: (SettingsRoute) -> Void = { _ in }
+  @Entry var settingsPageRoutes: Binding<[SettingsRoute]> = .constant([])
   /// True in the split view's list, where Settings rows select a page rather than push one.
   @Entry fileprivate var settingsRowsSelectPages = false
 }

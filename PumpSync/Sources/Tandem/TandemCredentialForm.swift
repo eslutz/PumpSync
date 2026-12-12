@@ -7,7 +7,7 @@ struct TandemCredentialForm: View {
   @Environment(\.editingScreenDepartureID) private var editingScreenDepartureID
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dismiss) private var dismiss
-  @Environment(\.openSettingsRoute) private var openSettingsRoute
+  @Environment(\.settingsPageRoutes) private var settingsPageRoutes
   var screen: Screen = .account
   var setupProgress: SetupStepIndicator?
   /// Settings shares one draft between its stack and split view; elsewhere the form keeps its own.
@@ -175,7 +175,7 @@ struct TandemCredentialForm: View {
       Section {
         savedAccountSummary
         Button {
-          openSettingsRoute(.manageTandemConnection)
+          settingsPageRoutes.wrappedValue.append(.manageTandemConnection)
         } label: {
           HStack {
             Text("Manage connection")
