@@ -1171,7 +1171,10 @@ final class PumpSyncUITests: XCTestCase {
       step.tap()
       XCTAssertTrue(progress.wait(for: \.label, toEqual: "Step \(number) of 4, \(description)", timeout: 5))
     }
-    XCTAssertTrue(app.buttons["EditSavedTandemAccount"].exists)
+    // The saved account action can be below the fold on compact screens.
+    let edit = app.buttons["EditSavedTandemAccount"]
+    revealFormControl(edit, in: app, above: app.buttons["ContinueFromTandemButton"])
+    XCTAssertTrue(edit.isHittable)
 
     let history = app.buttons["SetupStep-4"]
     revealFormControl(history, in: app, searchingUp: true)
@@ -2266,6 +2269,9 @@ final class PumpSyncUITests: XCTestCase {
     _ = dismissSyntheticPasswordPrompt(in: app)
     XCTAssertTrue(app.buttons["EditSavedTandemAccount"].waitForExistence(timeout: 5))
     tapBack(in: app)
+    // Wait for the detail stack to pop before a caller looks for another Back button.
+    XCTAssertTrue(app.navigationBars["Manage connection"].waitForNonExistence(timeout: 5))
+    XCTAssertTrue(savedTandemEmail(in: app).waitForExistence(timeout: 5))
   }
 
   private func savedTandemEmail(in app: XCUIApplication) -> XCUIElement {
