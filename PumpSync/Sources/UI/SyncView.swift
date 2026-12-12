@@ -700,7 +700,7 @@ private struct SetupHistoryScreen: View {
           .foregroundStyle(Color.secondaryText)
           .fixedSize(horizontal: false, vertical: true)
           .setupBareRow()
-          .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: LayoutMetrics.actionBarFade, trailing: 20))
+          .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: LayoutMetrics.actionBarFade + 8, trailing: 20))
           .accessibilityIdentifier("SetupHistoryFooter")
       }
       .listSectionSpacing(.compact)

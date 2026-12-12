@@ -964,7 +964,7 @@ final class PumpSyncUITests: XCTestCase {
     cancelTandemEditing(in: app)
     XCTAssertTrue(savedTandemEmail(in: app).waitForExistence(timeout: 3))
     XCTAssertFalse(password.exists)
-    XCTAssertTrue(app.buttons["EditSavedTandemAccount"].exists)
+    XCTAssertTrue(app.buttons["ManageTandemConnection"].exists)
     tapEditTandemAccount(in: app)
     assertEmptyField(password)
   }
