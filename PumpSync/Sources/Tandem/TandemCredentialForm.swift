@@ -7,6 +7,7 @@ struct TandemCredentialForm: View {
   @Environment(\.editingScreenDepartureID) private var editingScreenDepartureID
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.openSettingsRoute) private var openSettingsRoute
   var screen: Screen = .account
   var setupProgress: SetupStepIndicator?
   /// Settings shares one draft between its stack and split view; elsewhere the form keeps its own.
@@ -173,15 +174,22 @@ struct TandemCredentialForm: View {
     Form {
       Section {
         savedAccountSummary
-        NavigationLink(value: SettingsStackItem.route(.manageTandemConnection)) {
-          Text("Manage connection")
-            .font(.body)
-            .lineLimit(nil)
-            .fixedSize(horizontal: false, vertical: true)
+        Button {
+          openSettingsRoute(.manageTandemConnection)
+        } label: {
+          HStack {
+            Text("Manage connection")
+              .font(.body)
+              .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right")
+              .font(.footnote.weight(.semibold))
+              .foregroundStyle(.tertiary)
+              .accessibilityHidden(true)
+          }
+          .foregroundStyle(.primary)
+          .contentShape(Rectangle())
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Manage connection")
-        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("ManageTandemConnection")
       } footer: {
         if !services.credentialStore.hasValidatedCredentials {
