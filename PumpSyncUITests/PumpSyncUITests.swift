@@ -964,6 +964,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(account.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertEqual(account.label, "Get started")
     XCTAssertTrue(app.staticTexts["Welcome to PumpSync"].exists)
+    XCTAssertFalse(app.descendants(matching: .any)["SetupProgress"].exists)
     XCTAssertFalse(app.buttons["Sync now"].exists)
     XCTAssertGreaterThan(account.frame.midY, app.frame.midY)
     XCTAssertFalse(app.navigationBars.buttons["SyncNowButton"].exists)
@@ -979,6 +980,7 @@ final class PumpSyncUITests: XCTestCase {
     let progress = app.descendants(matching: .any)["SetupProgress"].firstMatch
     XCTAssertTrue(progress.waitForExistence(timeout: 5))
     XCTAssertEqual(progress.label, "Step 1 of 4, Connect Tandem")
+    XCTAssertFalse(app.buttons["SetupStep-4"].exists, "Setup cannot skip ahead to an unreached step")
     let save = app.buttons["ConnectTandemButton"]
     // The pinned bar is opaque, so a field scrolled under it must be revealed before it can be tapped.
     let username = app.textFields["Tandem username"]
@@ -1038,12 +1040,13 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(conversion.isHittable)
     revealFormControl(concentrated, in: app, above: continueButton, searchingUp: true)
     concentrated.tap()
-    let use = app.buttons["Use U-500"].firstMatch
+    let confirmation = app.alerts["Use U-500?"]
+    let use = confirmation.buttons["Use U-500"]
     XCTAssertTrue(use.waitForExistence(timeout: 5), "A non-standard concentration asks for confirmation")
     XCTAssertTrue(app.staticTexts["Use U-500?"].exists, "Setup asks without mentioning future imports")
     XCTAssertFalse(app.staticTexts["Use U-500 for future imports?"].exists)
     attachScreenshot(named: "setup-concentration-confirm", from: app)
-    dismissConfirmation(in: app)
+    confirmation.buttons["Cancel"].tap()
     XCTAssertTrue(use.waitForNonExistence(timeout: 5))
     revealFormControl(standard, in: app, above: continueButton, searchingUp: true)
     XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5), "Cancel keeps the standard choice")
@@ -1108,6 +1111,29 @@ final class PumpSyncUITests: XCTestCase {
     continueButton.tap()
     XCTAssertTrue(app.buttons["Start first import"].waitForExistence(timeout: 5))
     XCTAssertEqual(progress.label, "Step 4 of 4, Choose history")
+  }
+
+  func testSetupProgressRevisitsReachedStepsAndKeepsHistoryChoice() {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
+    let progress = app.descendants(matching: .any)["SetupProgress"].firstMatch
+    let lastRange = app.buttons["HistoryRange-pastTwoWeeks"]
+    revealFormControl(lastRange, in: app, above: app.buttons["SyncNowButton"])
+    lastRange.tap()
+
+    for (number, description) in [(3, "Confirm insulin"), (2, "Allow Apple Health"), (1, "Connect Tandem")] {
+      let step = app.buttons["SetupStep-\(number)"]
+      revealFormControl(step, in: app, searchingUp: true)
+      step.tap()
+      XCTAssertTrue(progress.wait(for: \.label, toEqual: "Step \(number) of 4, \(description)", timeout: 5))
+    }
+    XCTAssertTrue(app.buttons["EditSavedTandemAccount"].exists)
+
+    let history = app.buttons["SetupStep-4"]
+    revealFormControl(history, in: app, searchingUp: true)
+    history.tap()
+    XCTAssertTrue(progress.wait(for: \.label, toEqual: "Step 4 of 4, Choose history", timeout: 5))
+    revealFormControl(lastRange, in: app, above: app.buttons["SyncNowButton"])
+    XCTAssertTrue(lastRange.isSelected)
   }
 
   func testTandemDraftClearsAllUnsavedFieldsOnBackAndTabExit() {
@@ -1595,10 +1621,10 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(last.isHittable)
     XCTAssertTrue(last.label.contains("Past 14 days"))
     XCTAssertLessThanOrEqual(last.frame.maxY, action.frame.minY - 8, "The last range must end above the action bar")
-    let footer = app.staticTexts["You choose this once. Later syncs bring in new records only."]
-    if footer.exists {
-      XCTAssertLessThanOrEqual(footer.frame.maxY, action.frame.minY - 8, "The footer must end above the action bar")
-    }
+    let footer = app.staticTexts["SetupHistoryFooter"]
+    XCTAssertTrue(footer.exists, "The last line must be reachable")
+    XCTAssertTrue(footer.isHittable)
+    XCTAssertLessThanOrEqual(footer.frame.maxY, action.frame.minY - 32, "The footer clears the bar and its fade")
     attachScreenshot(named: "setup-action-bar-scrolled-to-end", from: app)
   }
 
