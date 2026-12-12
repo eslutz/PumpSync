@@ -295,18 +295,17 @@ final class PumpSyncUITests: XCTestCase {
     } catch let error as XCUIVoiceOverService.Error where error.code == .noSpeech {
       // Enabling the service does not guarantee an element has focus yet.
       // A VoiceOver navigation gesture establishes focus and returns its speech.
-      return try service.moveForward().utterance
+      return try moveVoiceOver()
     }
   }
 
   @available(iOS 27.0, *)
   @discardableResult
   private func recordVoiceOverScreen(_ name: String, maximum: Int = 30, fromCurrentFocus: Bool = false) throws -> [String] {
-    let voiceOver = XCUIDevice.shared.voiceOverService
     var first = try focusedSpeech()
     if !fromCurrentFocus {
       for _ in 0..<65 {
-        let previous = try voiceOver.moveBackward().utterance
+        let previous = try moveVoiceOver(backwards: true)
         if previous == first { break }
         first = previous
       }
@@ -314,7 +313,7 @@ final class PumpSyncUITests: XCTestCase {
     var utterances = [first]
     print("VOICEOVER \(name): \(utterances[0])")
     for _ in 0..<maximum {
-      let speech = try voiceOver.moveForward().utterance
+      let speech = try moveVoiceOver()
       print("VOICEOVER \(name): \(speech)")
       if speech == utterances.last { break }
       utterances.append(speech)
@@ -329,9 +328,23 @@ final class PumpSyncUITests: XCTestCase {
   }
 
   @available(iOS 27.0, *)
+  private func moveVoiceOver(backwards: Bool = false) throws -> String {
+    let service = XCUIDevice.shared.voiceOverService
+    func move() throws -> String {
+      try backwards ? service.moveBackward().utterance : service.moveForward().utterance
+    }
+    do {
+      return try move()
+    } catch let error as NSError where error.domain == "AXVoiceOverAutomationErrorDomain" && error.code == 3 {
+      // A navigation transition can briefly leave the automation service unable to send a gesture.
+      RunLoop.current.run(until: Date.now.addingTimeInterval(1))
+      return try move()
+    }
+  }
+
+  @available(iOS 27.0, *)
   private func focusVoiceOver(_ text: String, alsoContaining additionalText: String? = nil,
                              backwards: Bool = false) throws {
-    let voiceOver = XCUIDevice.shared.voiceOverService
     var speech = try focusedSpeech()
     var reverse = backwards
     var reachedBoundary = false
@@ -340,7 +353,7 @@ final class PumpSyncUITests: XCTestCase {
         if additionalText != nil { print("VOICEOVER matching \(text): \(speech)") }
         if additionalText.map({ speech.localizedCaseInsensitiveContains($0) }) ?? true { return }
       }
-      let next = try reverse ? voiceOver.moveBackward().utterance : voiceOver.moveForward().utterance
+      let next = try moveVoiceOver(backwards: reverse)
       if next == speech {
         if reachedBoundary { break }
         reachedBoundary = true
