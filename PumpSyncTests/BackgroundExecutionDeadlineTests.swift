@@ -7,14 +7,15 @@ final class BackgroundExecutionDeadlineTests: XCTestCase {
     for attempt in 0..<100 {
       let started = expectation(description: "Polling operation started \(attempt)")
       let caller = Task {
-        await BackgroundExecutionDeadline.run(timeout: .seconds(3)) {
-          let pollingDeadline = Date().addingTimeInterval(1)
+        await BackgroundExecutionDeadline.run(timeout: .seconds(10)) {
           started.fulfill()
-          while !Task.isCancelled, Date() < pollingDeadline {}
+          // The outer timeout always cancels the worker. The worker must not finish
+          // independently while a busy CI runner is scheduling the cancelling task.
+          while !Task.isCancelled { await Task.yield() }
           return false
         }
       }
-      await fulfillment(of: [started], timeout: 1)
+      await fulfillment(of: [started], timeout: 5)
 
       caller.cancel()
 
