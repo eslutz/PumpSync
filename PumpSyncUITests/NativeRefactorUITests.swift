@@ -210,6 +210,16 @@ final class NativeRefactorUITests: XCTestCase {
                     if issue.auditType == .contrast, let element,
                         self.verifyRenderedSettingsSidebarContrast(element, in: app) { return true }
                     let version = ProcessInfo.processInfo.operatingSystemVersion
+                    // iOS 27.0 misclassifies this label even though the system typography test
+                    // verifies that it grows to 115 points and its final line is reachable at AX XXXL.
+                    if version.majorVersion == 27, version.minorVersion == 0,
+                        screen == "Tandem", issue.auditType == .dynamicType,
+                        issue.detailedDescription == "User will not be able to change the font size of this SwiftUI.AccessibilityNode",
+                        let element, element.exists, element.elementType == .staticText,
+                        element.label == "Manage connection",
+                        app.buttons["ManageTandemConnection"].exists {
+                        return true
+                    }
                     if version.majorVersion == 26, version.minorVersion == 5,
                         screen == "Performance", issue.auditType == .contrast,
                         let element, element.exists, element.elementType == .staticText,
