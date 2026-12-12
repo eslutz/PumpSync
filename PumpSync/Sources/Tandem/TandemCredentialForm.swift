@@ -179,6 +179,9 @@ struct TandemCredentialForm: View {
             .lineLimit(nil)
             .fixedSize(horizontal: false, vertical: true)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Manage connection")
+        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("ManageTandemConnection")
       } footer: {
         if !services.credentialStore.hasValidatedCredentials {
