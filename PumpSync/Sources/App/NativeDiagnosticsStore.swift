@@ -103,13 +103,13 @@ final class NativeDiagnosticsStore {
   }
 
   private static func hasExpectedProtection(_ file: URL) throws -> Bool {
-    let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+    let protection = try file.resourceValues(forKeys: [.fileProtectionKey]).fileProtection
 #if targetEnvironment(simulator)
     // Simulator can omit data protection metadata even for a protected write.
     // Rewriting the file on every launch cannot add that device-only attribute.
-    if attributes[.protectionKey] == nil { return true }
+    if protection == nil { return true }
 #endif
-    return attributes[.protectionKey] as? FileProtectionType == .completeUntilFirstUserAuthentication
+    return protection == .completeUntilFirstUserAuthentication
   }
 
   private static func sanitized(_ entry: NativeDiagnosticEntry) -> NativeDiagnosticEntry {

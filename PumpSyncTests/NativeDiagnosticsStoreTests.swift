@@ -95,12 +95,11 @@ final class NativeDiagnosticsStoreTests: XCTestCase {
     XCTAssertEqual(relaunched.entries, [entry])
     let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
     XCTAssertEqual(attributes[.modificationDate] as? Date, original)
+    let protection = try file.resourceValues(forKeys: [.fileProtectionKey]).fileProtection
 #if !targetEnvironment(simulator)
-    XCTAssertNotNil(attributes[.protectionKey])
+    XCTAssertNotNil(protection)
 #endif
-    if attributes[.protectionKey] != nil {
-      XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType, .completeUntilFirstUserAuthentication)
-    }
+    if let protection { XCTAssertEqual(protection, .completeUntilFirstUserAuthentication) }
     XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
   }
 
