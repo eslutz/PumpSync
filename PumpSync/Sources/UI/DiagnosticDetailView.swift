@@ -19,7 +19,7 @@ struct DiagnosticDetailView: View {
           LabeledContent("Through") { Text(fullDate(end)).foregroundStyle(Color.primary) }
         }
         if report?.windowStart == nil || report?.windowEnd == nil {
-          Text("The full reporting window is unavailable.").foregroundStyle(.secondary)
+          Text("The full reporting window is unavailable.").foregroundStyle(Color.secondaryText)
           if let timestamp {
             LabeledContent("Reported") { Text(fullDate(timestamp)).foregroundStyle(Color.primary) }
           }
@@ -43,7 +43,7 @@ struct DiagnosticDetailView: View {
         } else {
           Text(report == nil ? "This legacy report contains a retained summary only."
                  : "Open Report data to see the measurements or diagnostic fields Apple provided.")
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.secondaryText)
         }
         Text("Measurements cover the reporting period shown above and may include multiple syncs.")
           .font(.body)
@@ -125,7 +125,7 @@ struct DiagnosticEventDetailView: View {
               VStack(alignment: .leading, spacing: 4) {
                 Text(DiagnosticPresentation.title(for: entry))
                 if let checkpoint = entry.syncAttempt?.importCheckpoint { Text(checkpoint.rawValue).font(.caption) }
-                Text(entry.timestamp, format: .dateTime.hour().minute().second()).font(.caption).foregroundStyle(.secondary)
+                Text(entry.timestamp, format: .dateTime.hour().minute().second()).font(.caption).foregroundStyle(Color.secondaryText)
               }
             }
           }

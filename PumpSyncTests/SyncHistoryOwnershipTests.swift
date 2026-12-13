@@ -34,6 +34,7 @@ final class SyncHistoryOwnershipTests: XCTestCase {
     XCTAssertEqual(rows.map(\.triggerTitle), [
       "Started from Sync now", "Started from Sync now", "Started in the background", "Started in the background"
     ])
+    XCTAssertEqual(RecentSync.retained(metadata: metadata, attempts: attempts + [latest, earlier]), rows)
     XCTAssertEqual(rows.last?.date, interrupted.startedAt)
     XCTAssertNil(rows.last?.completedAt)
     XCTAssertEqual(RecentSync.retained(metadata: metadata, attempts: [earlier]).first?.id,
@@ -73,7 +74,8 @@ final class SyncHistoryOwnershipTests: XCTestCase {
     }
     let days = RecentSyncDay.groups(for: runs, calendar: calendar)
     XCTAssertEqual(days.map { $0.title(now: now, calendar: calendar) }, ["Today", "Yesterday"])
-    XCTAssertEqual(days.map(\.runs), [[runs[0]], [runs[1], runs[2]]])
+    XCTAssertEqual(days.map(\.entries), [[.run(runs[0])], [.quiet(newest: runs[1], oldest: runs[2].date, count: 2)]])
+    XCTAssertEqual(days.map(\.firstRow), [0, 1])
   }
 
   func testSavedRecordsOutliveAttemptRetentionAndResetWithTheAccount() {

@@ -32,7 +32,7 @@ final class SyncViewTests: XCTestCase {
       SyncCompletion(received: received, saved: saved, permissionSkipped: skipped, completedAt: now)
     }
     XCTAssertEqual(result(0, 0).message, "No new records")
-    XCTAssertEqual(result(3, 0).message, "All records were already in Apple Health")
+    XCTAssertEqual(result(3, 0).message, "Only duplicate records were received")
     XCTAssertEqual(result(3, 0, skipped: 2).message, "No records saved to Apple Health")
     XCTAssertEqual(result(2, 1).message, "1 record saved to Apple Health")
     XCTAssertEqual(result(1631, 1410).message, "1,410 records saved to Apple Health")
@@ -42,7 +42,7 @@ final class SyncViewTests: XCTestCase {
     XCTAssertEqual(partial.tone, .warning)
     XCTAssertEqual(partial.action, .reviewHealth)
     let notice = try XCTUnwrap(partial.notice)
-    XCTAssertTrue(notice.hasPrefix("Carbohydrates is turned off for PumpSync in Apple Health."))
+    XCTAssertTrue(notice.hasPrefix("PumpSync can’t currently save carbohydrates to Apple Health."))
     XCTAssertEqual(partial.announcement.components(separatedBy: notice).count, 2)
   }
 
@@ -50,19 +50,21 @@ final class SyncViewTests: XCTestCase {
     let carbsOff = HealthAccessSummary(insulinAllowed: true, carbohydratesAllowed: false)
     let nothingSaved = SyncCompletion(received: 3, saved: 0, permissionSkipped: 3, completedAt: now)
     let none = try XCTUnwrap(status(.succeeded(nothingSaved), lastSuccess: now, health: carbsOff))
-    XCTAssertEqual(none.notice, "Carbohydrates is turned off for PumpSync in Apple Health.")
+    XCTAssertEqual(none.notice, "PumpSync can’t currently save carbohydrates to Apple Health.")
     XCTAssertFalse(none.announcement.contains("were saved"))
     let insulinOff = HealthAccessSummary(insulinAllowed: false, carbohydratesAllowed: true)
-    XCTAssertEqual(insulinOff.skippedExplanation(saved: 0), "Insulin Delivery is turned off for PumpSync in Apple Health.")
-    XCTAssertEqual(insulinOff.skippedExplanation(saved: 2),
-                   "Insulin Delivery is turned off for PumpSync in Apple Health. Carbohydrate records were saved.")
+    let earlier = SyncCompletion(received: 9, saved: 6, permissionSkipped: 3, completedAt: now)
+    let changed = try XCTUnwrap(status(.succeeded(earlier), lastSuccess: now, health: insulinOff))
+    XCTAssertEqual(changed.lines, ["6 records saved to Apple Health"])
+    XCTAssertEqual(changed.notice, "PumpSync can’t currently save insulin delivery to Apple Health.")
+    XCTAssertFalse(changed.announcement.contains("Carbohydrate records were saved"))
   }
 
   func testPartialSaveAfterAccessIsRestoredAsksForASyncInstead() throws {
     let partial = SyncCompletion(received: 5, saved: 3, permissionSkipped: 2, completedAt: now)
     let card = try XCTUnwrap(status(.succeeded(partial), lastSuccess: now, health: .allowed))
     XCTAssertEqual(card.title, "2 records weren’t saved")
-    XCTAssertEqual(card.notice, "Apple Health access is on now. Tap Sync now to save these records.")
+    XCTAssertEqual(card.notice, "Apple Health access is on now. Tap Sync now to try again.")
     XCTAssertNil(card.action, "Access is already allowed, so the card doesn't send people back to it")
   }
 
@@ -84,7 +86,7 @@ final class SyncViewTests: XCTestCase {
     let network = try card(SyncFailure(message: "Offline.", recovery: .retry, kind: .network))
     XCTAssertEqual(network.title, "Couldn’t reach Tandem")
     XCTAssertEqual(network.lines.first, "Check your internet connection, then tap Sync now.")
-    XCTAssertTrue(network.lines.last?.hasPrefix("Apple Health was last updated") == true)
+    XCTAssertTrue(network.lines.last?.hasPrefix("Last synced") == true)
     XCTAssertNil(network.action)
     XCTAssertTrue(network.tandemNeedsAttention)
 
@@ -108,6 +110,8 @@ final class SyncViewTests: XCTestCase {
   func testRateLimitOnlyShowsRetryTimeBeforeDeadline() throws {
     let deadline = now.addingTimeInterval(300)
     let failure = SyncFailure(message: "Wait.", recovery: .waitAndRetry, retryAfter: deadline)
+    XCTAssertFalse(SyncOperationState.failed(failure).permitsManualSync(at: now))
+    XCTAssertTrue(SyncOperationState.failed(failure).permitsManualSync(at: deadline))
     let waiting = try XCTUnwrap(status(.failed(failure), lastSuccess: nil))
     XCTAssertEqual(waiting.title, "Tandem is busy")
     XCTAssertTrue(waiting.lines[0].contains("Try again after"))
@@ -122,7 +126,7 @@ final class SyncViewTests: XCTestCase {
     XCTAssertEqual(card.tone, .warning)
     XCTAssertTrue(card.title.hasPrefix("Last synced "), card.title)
     XCTAssertTrue(card.title.contains("5 hours ago"), card.title)
-    XCTAssertTrue(card.lines[0].contains("iOS decides when it runs"))
+    XCTAssertTrue(card.lines[0].contains("iOS schedules background checks"))
     let fresh = try XCTUnwrap(status(.idle, lastSuccess: now.addingTimeInterval(-3 * 3600)))
     XCTAssertEqual(fresh.title, "Up to date")
   }
@@ -149,10 +153,14 @@ final class SyncViewTests: XCTestCase {
     let single = run(120, returned: 0, saved: 0)
     let earlier = run(150, returned: 2, saved: 2)
     let entries = RecentSyncEntry.entries(for: [saved, quietA, quietB, earlier, single])
-    XCTAssertEqual(entries, [.run(saved), .quiet([quietA, quietB]), .run(earlier), .run(single)])
+    XCTAssertEqual(entries, [.run(saved), .quiet(newest: quietA, oldest: quietB.date, count: 2), .run(earlier), .run(single)])
     XCTAssertEqual(entries[1].newest, quietA)
     XCTAssertEqual(saved.retrievalSummary, "3 received")
     XCTAssertNil(quietA.retrievalSummary)
+    XCTAssertEqual(RecentSyncEntry.entries(for: [quietA, quietB, single]),
+                   [.quiet(newest: quietA, oldest: single.date, count: 3)])
+    XCTAssertEqual(run(1, returned: 4, saved: 3).retrievalSummary, "4 received · 1 duplicate skipped")
+    XCTAssertEqual(run(1, returned: 3, saved: 0).summary, "Only duplicates received")
   }
 
   func testHistoryRowsUseShortPartialAndFailureSummaries() {
@@ -176,7 +184,7 @@ final class SyncViewTests: XCTestCase {
     XCTAssertEqual(fromNow.title, "Ready for new records")
     XCTAssertEqual(fromNow.lines, [
       "Setup is done. You chose to start from now, so there was nothing to copy yet.",
-      "PumpSync checks in the background and each time you open it."
+      "PumpSync can check for new records when you open it and when iOS allows a background sync."
     ])
     XCTAssertEqual(fromNow.tone, .success)
     XCTAssertFalse(fromNow.showsDependencies)

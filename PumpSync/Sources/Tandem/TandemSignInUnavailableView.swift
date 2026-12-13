@@ -18,7 +18,7 @@ struct TandemSignInUnavailableView: View {
     ContentUnavailableView {
       Label("Tandem sign-in unavailable", systemImage: "lock.fill")
     } description: {
-      Text(message)
+      Text(message).foregroundStyle(Color.secondaryText)
     } actions: {
       Button("Check again") {
         services.credentialStore.refreshStatus()
@@ -27,11 +27,20 @@ struct TandemSignInUnavailableView: View {
         }
       }
       .buttonStyle(.borderedProminent)
+      .controlSize(.large)
+      .tint(Color("ProminentActionColor"))
       .accessibilityIdentifier("RetryKeychainRead")
       if issue == .invalidRecord {
-        Button("Remove unreadable sign-in", role: .destructive) { confirmingRemoval = true }
-          .disabled(services.syncCoordinator.hasActiveSyncExecution)
-          .accessibilityIdentifier("RemoveInvalidSignIn")
+        Button(role: .destructive) {
+          confirmingRemoval = true
+        } label: {
+          Text("Remove unreadable sign-in")
+            .foregroundStyle(Color("DestructiveActionColor"))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .disabled(services.syncCoordinator.hasActiveSyncExecution)
+        .accessibilityIdentifier("RemoveInvalidSignIn")
       }
     }
     .alert("Remove saved sign-in?", isPresented: $confirmingRemoval) {

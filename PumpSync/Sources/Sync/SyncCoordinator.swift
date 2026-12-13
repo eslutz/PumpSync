@@ -77,6 +77,16 @@ enum SyncOperationState: Equatable {
   case running(SyncProgress)
   case succeeded(SyncCompletion)
   case failed(SyncFailure)
+
+  /// Keep the action in place during recovery, but never offer a retry it cannot perform.
+  func permitsManualSync(at now: Date) -> Bool {
+    switch self {
+    case .running: false
+    case .failed(let failure) where failure.recovery == .account || failure.recovery == .health: false
+    case .failed(let failure): failure.retryAfter.map { $0 <= now } ?? true
+    case .idle, .succeeded: true
+    }
+  }
 }
 
 /// The slice of HealthKitService's surface SyncCoordinator depends on,
@@ -133,14 +143,12 @@ final class SyncCoordinator {
   private(set) var operationState: SyncOperationState = .idle
 
   private var ownsDisplayedHistory: Bool {
-    credentialStore.ownershipAvailable
-      && syncMetadataStore.metadata.owner?.accountId == credentialStore.accountId
+    guard credentialStore.ownershipAvailable, let accountId = credentialStore.accountId else { return false }
+    return syncMetadataStore.metadata.owner?.accountId == accountId
   }
 
-  var dashboardHistory: SyncHistoryPresentation? {
-    guard ownsDisplayedHistory else { return nil }
-    return SyncHistoryPresentation(metadata: syncMetadataStore.metadata,
-      attempts: (attemptStore.active.map { [$0] } ?? []) + attemptStore.history)
+  var dashboardLastSuccess: Date? {
+    ownsDisplayedHistory ? syncMetadataStore.metadata.lastSuccessfulSyncAt : nil
   }
 
   var recentSyncs: [RecentSync] {
@@ -153,8 +161,19 @@ final class SyncCoordinator {
   var dashboardState: SyncOperationState {
     let metadata = syncMetadataStore.metadata
     guard ownsDisplayedHistory else { return .idle }
+    if case .running = operationState { return operationState }
+    // A permission can change in Health while the app is closed. The tab badge,
+    // recovery action and status card must agree even before the next attempt.
+    if metadata.lastSuccessfulSyncAt != nil {
+      if !credentialStore.hasValidatedCredentials {
+        return .failed(SyncFailure(message: String(localized: "Reconnect to Tandem to sync."), recovery: .account))
+      }
+      if !healthKitService.hasAnyWritePermission {
+        return .failed(SyncFailure(message: String(localized: "Allow Apple Health access to sync."), recovery: .health))
+      }
+    }
     switch operationState {
-    case .running, .succeeded: return operationState
+    case .succeeded: return operationState
     case .failed(let failure) where needsRecovery(failure): return operationState
     default: break
     }

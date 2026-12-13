@@ -71,12 +71,13 @@ struct ImportPreviewView: View {
                 }
             } footer: {
                 Text("Viewing or refreshing these records doesn’t change Apple Health.")
+                    .foregroundStyle(Color.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("PreviewSafetyNotice")
             }
 
             if case .ready(let plan) = controller.state {
-                Section("Time range") {
+                Section {
                     LabeledContent("Start") {
                         Text(plan.effectiveMinDate, format: .dateTime.year().month(.abbreviated).day().hour().minute())
                             .foregroundStyle(.primary)
@@ -88,6 +89,8 @@ struct ImportPreviewView: View {
                     LabeledContent("Time zone") {
                         Text(TimeZone.current.identifier).foregroundStyle(.primary)
                     }
+                } header: {
+                    SectionHeader("Time range")
                 }
                 .textCase(nil)
             }
@@ -109,7 +112,7 @@ struct ImportPreviewView: View {
                         .accessibilityIdentifier("InspectionRecord-\(index)")
                     }
                 } header: {
-                    Text(plan.samples.count > 1 ? "Records · newest first" : "Records")
+                    SectionHeader(plan.samples.count > 1 ? "Records · newest first" : "Records")
                 }
             }
         }
@@ -168,7 +171,7 @@ private struct ImportPreviewRecordRow: View {
                 } else {
                     Text("\(sample.original.value.formatted()) \(sample.original.unit)")
                 }
-                Text(timeRange).font(.subheadline).foregroundStyle(Color.secondary)
+                Text(timeRange).font(.subheadline).foregroundStyle(Color.secondaryText)
             }
             .foregroundStyle(Color.primary)
             .accessibilityElement(children: .combine)

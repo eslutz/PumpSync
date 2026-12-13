@@ -8,7 +8,7 @@ extension SyncCompletion {
     }
     if received == 0 { return String(localized: "No new records") }
     if permissionSkipped > 0 { return String(localized: "No records saved to Apple Health") }
-    return String(localized: "All records were already in Apple Health")
+    return String(localized: "Only duplicate records were received")
   }
 
   var gapNotice: String? {
@@ -18,7 +18,7 @@ extension SyncCompletion {
   }
 }
 
-/// Which Apple Health write permissions are off, for naming skipped records.
+/// Which Apple Health write permissions are currently available.
 struct HealthAccessSummary: Equatable {
   var insulinAllowed: Bool
   var carbohydratesAllowed: Bool
@@ -59,19 +59,17 @@ struct HealthAccessSummary: Equatable {
     }
   }
 
-  /// Names what is off, and claims the other type was saved only when the sync saved records.
-  func skippedExplanation(saved: Int) -> String {
+  /// Permissions may have changed since the sync. Its totals don't say which types were saved.
+  var accessExplanation: String {
     switch (insulinAllowed, carbohydratesAllowed) {
     case (true, false):
-      saved > 0
-        ? String(localized: "Carbohydrates is turned off for PumpSync in Apple Health. Insulin records were saved.")
-        : String(localized: "Carbohydrates is turned off for PumpSync in Apple Health.")
+      String(localized: "PumpSync can’t currently save carbohydrates to Apple Health.")
     case (false, true):
-      saved > 0
-        ? String(localized: "Insulin Delivery is turned off for PumpSync in Apple Health. Carbohydrate records were saved.")
-        : String(localized: "Insulin Delivery is turned off for PumpSync in Apple Health.")
-    default:
+      String(localized: "PumpSync can’t currently save insulin delivery to Apple Health.")
+    case (false, false):
       String(localized: "Apple Health access is off for PumpSync.")
+    case (true, true):
+      String(localized: "Apple Health access is on now. Tap Sync now to try again.")
     }
   }
 }
@@ -138,13 +136,9 @@ struct SyncHomeStatus: Equatable {
       let title = result.permissionSkipped == 1
         ? String(localized: "1 record wasn’t saved")
         : String(localized: "\(result.permissionSkipped, format: .number) records weren’t saved")
-      // Access can be turned back on before the next sync runs. Skipped records stay behind the
-      // sync watermark, so the next sync saves them; don't ask for access that is already allowed.
-      let explanation = health.isFullyAllowed
-        ? String(localized: "Apple Health access is on now. Tap Sync now to save these records.")
-        : health.skippedExplanation(saved: result.saved)
-      let notice = [explanation, result.gapNotice].compactMap { $0 }.joined(separator: " ")
-      return Self(title: title, lines: [], notice: notice, tone: .warning,
+      // A retry can include skipped records while they are within the provider’s lookback.
+      let notice = [health.accessExplanation, result.gapNotice].compactMap { $0 }.joined(separator: " ")
+      return Self(title: title, lines: result.saved > 0 ? [result.message] : [], notice: notice, tone: .warning,
                   action: health.isFullyAllowed ? nil : .reviewHealth)
     case .idle, .succeeded:
       guard let lastSuccess else { return nil }
@@ -156,7 +150,7 @@ struct SyncHomeStatus: Equatable {
           ? String(localized: "Setup is done. You chose to start from now, so there was nothing to copy yet.")
           : String(localized: "Setup is done. Tandem had no records to copy yet.")
         return Self(title: String(localized: "Ready for new records"),
-                    lines: [done, String(localized: "PumpSync checks in the background and each time you open it.")],
+                    lines: [done, String(localized: "PumpSync can check for new records when you open it and when iOS allows a background sync.")],
                     tone: .success, showsDependencies: false)
       }
       var lines = [lastSynced(lastSuccess)]
@@ -170,23 +164,21 @@ struct SyncHomeStatus: Equatable {
   }
 
   private static func failed(_ failure: SyncFailure, lastSuccess: Date?, now: Date) -> Self {
-    let lastUpdated = lastSuccess.map {
-      String(localized: "Apple Health was last updated \(relativeDateTime($0)).")
-    }
+    let previousSync = lastSuccess.map(lastSynced)
     switch failure.displayKind {
     case .network:
       return Self(title: String(localized: "Couldn’t reach Tandem"),
-                  lines: [String(localized: "Check your internet connection, then tap Sync now.")] + [lastUpdated].compactMap { $0 },
+                  lines: [String(localized: "Check your internet connection, then tap Sync now.")] + [previousSync].compactMap { $0 },
                   tone: .failure, tandemNeedsAttention: true)
     case .signIn:
       return Self(title: String(localized: "Tandem sign-in needs updating"),
                   lines: [String(localized: "Tandem didn’t accept the saved sign-in. Reconnect to keep syncing.")]
-                    + [lastUpdated].compactMap { $0 },
+                    + [previousSync].compactMap { $0 },
                   tone: .failure, action: .reconnect, tandemNeedsAttention: true)
     case .healthAccess:
       return Self(title: String(localized: "Apple Health access is off"),
                   lines: [String(localized: "Allow PumpSync to write to Apple Health, then sync again.")]
-                    + [lastUpdated].compactMap { $0 },
+                    + [previousSync].compactMap { $0 },
                   tone: .failure, action: .reviewHealth)
     case .rateLimited:
       let wait = if let until = failure.retryAfter, until > now {
@@ -194,11 +186,11 @@ struct SyncHomeStatus: Equatable {
       } else {
         String(localized: "Tandem is limiting requests. Tap Sync now to try again.")
       }
-      return Self(title: String(localized: "Tandem is busy"), lines: [wait] + [lastUpdated].compactMap { $0 },
+      return Self(title: String(localized: "Tandem is busy"), lines: [wait] + [previousSync].compactMap { $0 },
                   tone: .failure, tandemNeedsAttention: true)
     case .other:
       return Self(title: String(localized: "Sync didn’t finish"),
-                  lines: [failure.message] + [lastUpdated].compactMap { $0 }, tone: .failure)
+                  lines: [failure.message] + [previousSync].compactMap { $0 }, tone: .failure)
     }
   }
 
@@ -211,7 +203,7 @@ struct SyncHomeStatus: Equatable {
       ? lastSuccess.formatted(date: .omitted, time: .shortened)
       : lastSuccess.formatted(date: .abbreviated, time: .shortened)
     return Self(title: String(localized: "Last synced \(elapsed)"),
-                lines: [String(localized: "Background sync hasn’t run since \(since). iOS decides when it runs; opening PumpSync also checks for new records.")],
+                lines: [String(localized: "No sync has succeeded since \(since). iOS schedules background checks. Tap Sync now to check for new records.")],
                 tone: .warning)
   }
 }

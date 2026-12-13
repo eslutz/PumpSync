@@ -369,7 +369,7 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(calls, 1)
     try account.saveValidated(.init(username: "different", password: "synthetic", region: "us"))
     XCTAssertEqual(coordinator.dashboardState, .idle)
-    XCTAssertNil(coordinator.dashboardHistory)
+    XCTAssertNil(coordinator.dashboardLastSuccess)
     await source.setResult(.success(.init(samples: [], effectiveMinDate: boundary, effectiveMaxDate: boundary, dataSourceMode: .tandemSource)))
     let replacement = await coordinator.run(reason: .manual)
     XCTAssertEqual(replacement, .deferred(.awaitingSetup))
@@ -396,6 +396,26 @@ final class SyncCoordinatorTests: XCTestCase {
     let request = await source.requests.first
     let date = try XCTUnwrap(request?.maxDate)
     XCTAssertEqual(request?.minDate, InitialImportRange.pastTwoDays.minimumDate(relativeTo: date))
+  }
+
+  func testAccessChangesImmediatelyOverrideThePreviousSuccessAndControlTheBadge() async throws {
+    try prepare()
+    let first = await coordinator.run(reason: .manual)
+    XCTAssertEqual(first, .completed)
+    let success = try XCTUnwrap(coordinator.dashboardLastSuccess)
+    health.hasAnyWritePermission = false
+    guard case .failed(let denied) = coordinator.dashboardState else { return XCTFail("Lost current Health status") }
+    XCTAssertEqual(denied.recovery, .health)
+    XCTAssertFalse(coordinator.dashboardState.permitsManualSync(at: Date()))
+    XCTAssertNotNil(SyncMessage(for: coordinator.dashboardState))
+    health.hasAnyWritePermission = true
+    XCTAssertTrue(coordinator.dashboardState.permitsManualSync(at: Date()))
+    XCTAssertNil(SyncMessage(for: coordinator.dashboardState))
+    account.invalidateValidation()
+    guard case .failed(let disconnected) = coordinator.dashboardState else { return XCTFail("Lost current sign-in status") }
+    XCTAssertEqual(disconnected.recovery, .account)
+    XCTAssertFalse(coordinator.dashboardState.permitsManualSync(at: Date()))
+    XCTAssertEqual(coordinator.dashboardLastSuccess, success)
   }
 
   func testLaterFailureAndResolutionAfterHealthGrantUseTheCorrectAccountHistory() async throws {

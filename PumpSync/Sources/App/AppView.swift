@@ -13,6 +13,7 @@ struct AppView: View {
   @State private var contentGeometry: ContentGeometry?
   @State private var selectedTab: AppTab = .sync
   @State private var syncPath: [SyncDestination] = []
+  @State private var syncNavigationIsInline = false
   /// The open Settings page and the pages opened from it, kept here so they survive switching between the stack and
   /// the split view.
   @State private var settingsSelection: SettingsPage?
@@ -45,6 +46,16 @@ struct AppView: View {
                                columnMax: columnMax, paneMax: paneMax)
   }
 
+  private var pinsSyncAction: Bool {
+    contentGeometry != nil && AppSystemServices.usesOuterPhoneDisplay
+  }
+
+  private var visibleHomeTitleIsInline: Bool? {
+    guard selectedTab == .sync, syncPath.isEmpty, services.credentialStore.ownershipAvailable,
+          services.syncCoordinator.dashboardLastSuccess != nil || services.syncCoordinator.isSyncing else { return nil }
+    return pinsSyncAction || layout.arrangement == .twoPane
+  }
+
   var body: some View {
     // A single TabView hierarchy adapts between a tab bar (iPhone/compact) and
     // a sidebar (iPad/regular) on its own. The previous horizontalSizeClass
@@ -61,8 +72,14 @@ struct AppView: View {
           Group {
             if tab == .sync {
               NavigationStack(path: $syncPath) {
-                SyncView(pinsSyncAction: contentGeometry != nil && AppSystemServices.usesOuterPhoneDisplay,
-                         navigate: { syncPath.append($0) })
+                SyncView(pinsSyncAction: pinsSyncAction, navigate: { syncPath.append($0) })
+              }
+              // Changing title mode on the existing stack can leave the large
+              // title collapsed after rotation. Keep the path outside the stack,
+              // and never replace it during setup or while a page is open.
+              .id(syncNavigationIsInline)
+              .onChange(of: visibleHomeTitleIsInline) { _, inline in
+                if let inline { syncNavigationIsInline = inline }
               }
             } else {
               SettingsView(selection: $settingsSelection, routes: $settingsRoutes)
@@ -126,7 +143,7 @@ struct AppView: View {
       switch state {
       case .succeeded, .failed:
         announcement = SyncHomeStatus.make(
-          state: state, lastSuccess: services.syncCoordinator.dashboardHistory?.lastSuccess,
+          state: state, lastSuccess: services.syncCoordinator.dashboardLastSuccess,
           health: HealthAccessSummary(services.healthKitService.writePermissions), now: .now)?.announcement
       case .running(let progress):
         if case .running = oldState { announcement = nil }

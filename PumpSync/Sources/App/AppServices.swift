@@ -113,8 +113,9 @@ final class AppServices {
       metadata.lastSuccessfulSyncAt = recent
       metadata.syncWatermark = recent.addingTimeInterval(-24 * 60 * 60)
       metadata.lastSampleCount = 48
-      metadata.lastImportedCount = AppLaunchEnvironment.isScreenshotSyncSuccess ? 4 : 48
       metadata.lastPermissionSkippedCount = limitedHealth ? 2 : 0
+      metadata.lastImportedCount = AppLaunchEnvironment.isScreenshotSyncSuccess ? 4
+        : metadata.lastSampleCount - (metadata.lastPermissionSkippedCount ?? 0)
       metadata.hasSavedRecords = true
       if arguments.contains("--pumpsync-screenshot-ready") {
         // Setup finished from now: the first sync found nothing to copy.

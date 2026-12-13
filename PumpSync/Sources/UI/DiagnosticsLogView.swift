@@ -124,7 +124,7 @@ private struct DiagnosticEventRow: View {
         Text(summary).font(.subheadline).lineLimit(2)
       }
       Text("\(group.timestamp.formatted(date: .omitted, time: .shortened)) · \(group.latest.source.title)")
-        .font(.caption).foregroundStyle(.secondary)
+        .font(.caption).foregroundStyle(Color.secondaryText)
     }
   }
 }
@@ -142,7 +142,7 @@ private struct PerformanceReportRow: View {
         Text(entry.timestamp, format: .dateTime.month(.abbreviated).day().hour().minute()).font(.subheadline)
       }
       Text(entry.report == nil ? "Legacy report · full window unavailable" : entry.report?.measurements.isEmpty == true ? "See report data" : "App \(entry.appVersion) (\(entry.buildNumber))")
-        .font(.caption).foregroundStyle(.secondary)
+        .font(.caption).foregroundStyle(Color.secondaryText)
     }
   }
 }

@@ -446,6 +446,7 @@ final class PumpSyncUITests: XCTestCase {
     let recovery = app.buttons["SyncStatusAction"]
     revealFormControl(recovery, in: app)
     XCTAssertEqual(recovery.label, "Reconnect to Tandem")
+    XCTAssertFalse(app.buttons["SyncNowButton"].isEnabled, "Reconnect must come before retrying a rejected sign-in")
     XCTAssertEqual(app.staticTexts["SyncProgressTitle"].label, "Tandem sign-in needs updating")
     XCTAssertTrue(meetsMinimumHitTargetDimension(recovery.frame.height))
     attachScreenshot(named: "connection-recovery", from: app)
@@ -465,6 +466,8 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(check.wait(for: \.isHittable, toEqual: true, timeout: 8))
     check.tap()
     revealFormControl(remove, in: app)
+    XCTAssertTrue(meetsMinimumHitTargetDimension(check.frame.height))
+    XCTAssertTrue(meetsMinimumHitTargetDimension(remove.frame.height))
     XCTAssertFalse(app.buttons["Sync now"].exists)
     XCTAssertFalse(app.buttons["GetStartedButton"].exists)
     attachScreenshot(named: "unreadable-sign-in", from: app)
@@ -634,7 +637,9 @@ final class PumpSyncUITests: XCTestCase {
       let returned = [48, 0, 19, 8][index]
       if returned > 0 {
         XCTAssertTrue(row.label.contains("\(returned) received"), row.label)
-        XCTAssertTrue(row.label.contains("\(returned - count) already in Apple Health"), row.label)
+        let duplicates = returned - count
+        let expected = duplicates == 1 ? "1 duplicate skipped" : "\(duplicates) duplicates skipped"
+        XCTAssertTrue(row.label.contains(expected), row.label)
       } else {
         XCTAssertTrue(row.label.contains("No new records"), row.label)
       }
@@ -647,7 +652,7 @@ final class PumpSyncUITests: XCTestCase {
       let header = app.descendants(matching: .any)["SyncTrigger"].firstMatch
       XCTAssertTrue(header.label.contains(trigger), header.label)
       if returned > count {
-        XCTAssertEqual(app.staticTexts["SyncDuplicatesSkipped"].label, "Already in Apple Health, \(returned - count)")
+        XCTAssertEqual(app.staticTexts["SyncDuplicatesSkipped"].label, "Duplicates skipped, \(returned - count)")
       }
       if index == 0 {
         revealFormControl(app.staticTexts["SyncRetrievedThrough"], in: app)
@@ -742,7 +747,7 @@ final class PumpSyncUITests: XCTestCase {
     revealFormControl(notice, in: app)
     XCTAssertFalse(notice.label.isEmpty)
     XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", notice.label)).count, 1)
-    XCTAssertTrue(notice.label.contains("Carbohydrates is turned off"), notice.label)
+    XCTAssertTrue(notice.label.contains("can’t currently save carbohydrates"), notice.label)
     let review = app.buttons["SyncStatusAction"]
     revealFormControl(review, in: app)
     XCTAssertEqual(review.label, "Review Apple Health access")
@@ -2492,7 +2497,11 @@ final class PumpSyncUITests: XCTestCase {
   }
 
   private func attachScreenshot(named name: String, from app: XCUIApplication) {
-    let attachment = XCTAttachment(screenshot: app.screenshot())
+    // XCUITest can crop a landscape window to its old portrait bounds after
+    // rotation. The screen capture tracks the actual orientation on iPadOS.
+    let capture = XCUIDevice.shared.orientation.isLandscape && app.state == .runningForeground
+      ? XCUIScreen.main.screenshot() : app.screenshot()
+    let attachment = XCTAttachment(screenshot: capture)
     attachment.name = name
     attachment.lifetime = .keepAlways
     add(attachment)

@@ -50,7 +50,8 @@ struct RecentSync: Identifiable, Equatable {
     guard let returned, returned > 0 else { return nil }
     let received = String(localized: "\(returned, format: .number) received")
     guard let duplicates, duplicates > 0 else { return received }
-    return received + " · " + String(localized: "\(duplicates, format: .number) already in Apple Health")
+    let skipped = AttributedString(localized: "^[\(duplicates, format: .number) duplicate](inflect: true) skipped")
+    return received + " · " + String(skipped.inflected().characters)
   }
 
   /// Why a run didn't finish, in a few words for its history row.
@@ -112,7 +113,7 @@ struct RecentSync: Identifiable, Equatable {
       return String(text.inflected().characters)
     }
     if returned == 0 { return String(localized: "No new records") }
-    if let returned, returned > 0, duplicates == returned { return String(localized: "All records already in Apple Health") }
+    if let returned, returned > 0, duplicates == returned { return String(localized: "Only duplicates received") }
     return String(localized: "No records saved")
   }
 
@@ -139,55 +140,58 @@ struct RecentSync: Identifiable, Equatable {
                        returned: metadata.lastSampleCount, saved: metadata.lastImportedCount,
                        permissionSkipped: metadata.lastPermissionSkippedCount))
     }
-    return rows.sorted { $0.date > $1.date }
+    // A retained operation can occur only once in navigation and in SwiftUI's ForEach.
+    var seen = Set<ID>()
+    return rows.sorted { $0.date > $1.date }.filter { seen.insert($0.id).inserted }
   }
 }
 
 /// One row in the Sync history: a single run, or several checks in a row that found nothing new.
 enum RecentSyncEntry: Identifiable, Equatable {
   case run(RecentSync)
-  case quiet([RecentSync])
+  case quiet(newest: RecentSync, oldest: Date, count: Int)
 
-  var id: RecentSync.ID {
-    switch self {
-    case .run(let run): run.id
-    case .quiet(let runs): runs[0].id
-    }
-  }
+  var id: RecentSync.ID { newest.id }
 
   /// The run a row opens: the newest one it covers.
   var newest: RecentSync {
     switch self {
-    case .run(let run): run
-    case .quiet(let runs): runs[0]
+    case .run(let run), .quiet(let run, _, _): run
     }
   }
 
-  /// Groups runs that are already sorted newest first.
+  /// Fold adjacent checks without building an array for every quiet spell.
+  /// The input is already ordered newest first.
   static func entries(for runs: [RecentSync]) -> [Self] {
     var entries: [Self] = []
-    var quiet: [RecentSync] = []
-    func flush() {
-      if quiet.count > 1 { entries.append(.quiet(quiet)) } else { entries += quiet.map(Self.run) }
-      quiet = []
-    }
     for run in runs {
-      if run.isNothingNew { quiet.append(run) } else { flush(); entries.append(.run(run)) }
+      guard run.isNothingNew else { entries.append(.run(run)); continue }
+      switch entries.last {
+      case .run(let previous) where previous.isNothingNew:
+        entries[entries.count - 1] = .quiet(newest: previous, oldest: run.date, count: 2)
+      case .quiet(let newest, _, let count):
+        entries[entries.count - 1] = .quiet(newest: newest, oldest: run.date, count: count + 1)
+      default:
+        entries.append(.run(run))
+      }
     }
-    flush()
     return entries
   }
 }
 
 struct RecentSyncDay: Identifiable {
   let id: Date
-  let runs: [RecentSync]
-
-  var entries: [RecentSyncEntry] { RecentSyncEntry.entries(for: runs) }
+  let entries: [RecentSyncEntry]
+  let firstRow: Int
 
   static func groups(for runs: [RecentSync], calendar: Calendar) -> [Self] {
     let grouped = Dictionary(grouping: runs) { calendar.startOfDay(for: $0.date) }
-    return grouped.keys.sorted(by: >).map { Self(id: $0, runs: grouped[$0, default: []]) }
+    var offset = 0
+    return grouped.sorted { $0.key > $1.key }.map { day, runs in
+      let entries = RecentSyncEntry.entries(for: runs)
+      defer { offset += entries.count }
+      return Self(id: day, entries: entries, firstRow: offset)
+    }
   }
 
   func title(now: Date, calendar: Calendar) -> String {
