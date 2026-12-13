@@ -25,3 +25,15 @@ struct DiagnosticEventGroup: Identifiable {
         }
     }
 }
+
+struct DiagnosticEventDay: Identifiable {
+    let id: Date
+    let groups: [DiagnosticEventGroup]
+
+    static func days(from entries: [DiagnosticEntry], calendar: Calendar) -> [Self] {
+        let grouped = Dictionary(grouping: DiagnosticEventGroup.make(from: entries)) {
+            calendar.startOfDay(for: $0.timestamp)
+        }
+        return grouped.map { Self(id: $0.key, groups: $0.value) }.sorted { $0.id > $1.id }
+    }
+}

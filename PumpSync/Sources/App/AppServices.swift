@@ -27,7 +27,9 @@ final class AppServices {
     previewSource = fixturePersistence == nil ? .tandemSource : .syntheticDemo
     self.dataSource = dataSource
     self.credentialStore = credentialStore
-    let diagnostics = DiagnosticsLogStore(defaults: defaults)
+    let metadata = SyncMetadataStore(defaults: defaults)
+    syncMetadataStore = metadata
+    let diagnostics = DiagnosticsLogStore(defaults: defaults) { metadata.metadata.historyScopeID }
     diagnosticsLogStore = diagnostics
     let nativeDiagnostics = NativeDiagnosticsStore(defaults: defaults)
     nativeDiagnosticsStore = nativeDiagnostics
@@ -44,8 +46,6 @@ final class AppServices {
     healthKitService = health
     let ledger = ImportedSampleLedger(keychain: keychain, defaults: defaults)
     importedSampleLedger = ledger
-    let metadata = SyncMetadataStore(defaults: defaults)
-    syncMetadataStore = metadata
     let sync = SyncCoordinator(dataSource: dataSource, credentialStore: credentialStore, healthKitService: health,
                                importedSampleLedger: ledger, syncMetadataStore: metadata, diagnostics: diagnostics,
                                attemptStore: SyncAttemptStore(defaults: defaults, diagnostics: diagnostics))
@@ -71,6 +71,20 @@ final class AppServices {
       }
       _ = await sync.reconcileForegroundRecovery()
     }
+  }
+
+  /// An inaccessible Keychain is distinct from an empty, signed-out account.
+  /// Never expose the previous scope while credential ownership is unresolved.
+  var diagnosticMetadata: SyncMetadata? {
+    let metadata = syncMetadataStore.metadata
+    guard credentialStore.ownershipAvailable,
+          credentialStore.accountId == metadata.owner?.accountId else { return nil }
+    return metadata
+  }
+
+  var visibleDiagnosticEvents: [DiagnosticEntry] {
+    let metadata = diagnosticMetadata
+    return diagnosticsLogStore.entries.filter { $0.isVisible(in: metadata) }
   }
 
   static func live() -> AppServices {
@@ -206,7 +220,10 @@ final class AppServices {
           title: "Legacy performance metrics", summary: "Retained summary", appVersion: "1.0.0", buildNumber: "53")
       ])
       diagnosticsLogStore.clear()
-      var attempt = SyncAttempt(operationID: UUID(), trigger: .manual, startedAt: now.addingTimeInterval(-5), stage: .recovering)
+      // A signed-out diagnostics fixture represents events retained from a previous account.
+      let scope = store.accountId == nil ? UUID() : services.syncMetadataStore.metadata.historyScopeID
+      var attempt = SyncAttempt(operationID: UUID(), trigger: .manual, startedAt: now.addingTimeInterval(-5),
+                                stage: .recovering, historyScopeID: scope)
       diagnosticsLogStore.record(source: .sync, title: "Owned sync attempt", syncAttempt: attempt)
       attempt.stage = .downloading
       diagnosticsLogStore.record(source: .sync, title: "Owned sync attempt", syncAttempt: attempt)

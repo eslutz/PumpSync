@@ -2,6 +2,35 @@ import XCTest
 @testable import PumpSync
 
 final class DiagnosticPresentationTests: XCTestCase {
+  func testDayGroupingUsesTheLocalCalendarAndKeepsOneOperationTogetherAcrossMidnight() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: -5 * 3_600))
+    let midnight = Date(timeIntervalSince1970: 5 * 3_600)
+    let attempt = SyncAttempt(operationID: UUID(), trigger: .background, startedAt: midnight.addingTimeInterval(-10),
+                              stage: .downloading)
+    let earlier = DiagnosticEntry(timestamp: midnight.addingTimeInterval(-10), source: .sync, severity: .info,
+                                  title: "Downloading", message: nil, syncAttempt: attempt)
+    let latest = DiagnosticEntry(timestamp: midnight.addingTimeInterval(2), source: .sync, severity: .info,
+                                 title: "Finishing", message: nil, syncAttempt: attempt)
+    let unrelated = DiagnosticEntry(timestamp: midnight.addingTimeInterval(-20), source: .health,
+                                    severity: .info, title: "Permission", message: nil)
+    let days = DiagnosticEventDay.days(from: [earlier, unrelated, latest], calendar: calendar)
+    XCTAssertEqual(days.map(\.id), [midnight, midnight.addingTimeInterval(-86_400)])
+    XCTAssertEqual(days.first?.groups.first?.entries, [latest, earlier])
+    XCTAssertEqual(days.last?.groups.first?.entries, [unrelated])
+  }
+
+  func testSingleRecordsHaveSingularDescriptions() {
+    var attempt = SyncAttempt(operationID: UUID(), trigger: .manual, startedAt: .now, stage: .updatingHealth)
+    attempt.returnedCount = 1
+    attempt.importedCount = 1
+    let entry = DiagnosticEntry(source: .sync, severity: .info, title: "Sync", message: nil, syncAttempt: attempt)
+    XCTAssertEqual(DiagnosticPresentation.summary(for: entry), "1 record received · 1 sample saved")
+    let preview = DiagnosticEntry(source: .sync, severity: .info, title: "Import preview", message: nil,
+                                  importPreview: ImportPreviewDiagnostic(status: .ready, source: .tandemSource, recordCount: 1))
+    XCTAssertEqual(DiagnosticPresentation.summary(for: preview), "Preview ready · 1 record available")
+  }
+
   func testLegacyImportPreviewHasReadableFieldsWhileExportRetainsLog() throws {
     let message = "purpose=real state=ready source=tandemSource count=233"
     let entry = DiagnosticEntry(source: .sync, severity: .info, title: "Import preview", message: message)
@@ -143,7 +172,7 @@ final class ProtectedNativeDiagnosticsTests: XCTestCase {
     XCTAssertEqual(store.entries.count, 1)
     XCTAssertNil(store.entries[0].report)
     XCTAssertNil(defaults.data(forKey: "native-diagnostics"))
-    XCTAssertTrue(DiagnosticPresentation.export(store.entries[0]).contains("Legacy summary only"))
+    XCTAssertTrue(DiagnosticPresentation.export(store.entries[0]).contains("Only the summary"))
     XCTAssertFalse(DiagnosticPresentation.export(store.entries[0]).contains("private-marker"))
     XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
     XCTAssertEqual(NativeDiagnosticsStore(defaults: defaults, directory: directory).entries.count, 1)

@@ -3,59 +3,62 @@ import Accessibility
 
 struct DiagnosticsLogView: View {
   @Environment(AppServices.self) private var services
+  @Environment(\.calendar) private var calendar
   let destination: DiagnosticsLogDestination
+  @State private var copyRequested = false
   @State private var confirmsClear = false
   @State private var copied = false
 
-  private var count: Int {
-    destination == .appEvents ? services.diagnosticsLogStore.entries.count : performanceEntries.count
-  }
-  private var performanceEntries: [NativeDiagnosticEntry] {
-    services.nativeDiagnosticsStore.entries.filter(\.shouldShowInPerformanceLog)
-  }
-  private var unavailable: String? {
-    destination == .devicePerformance ? services.nativeDiagnosticsStore.storageMessage : nil
-  }
-  private var eventGroups: [DiagnosticEventGroup] {
-    DiagnosticEventGroup.make(from: services.diagnosticsLogStore.entries)
-  }
-  private var eventDates: [Date] {
-    var seen = Set<Date>()
-    return eventGroups.map { Calendar.current.startOfDay(for: $0.timestamp) }.filter { seen.insert($0).inserted }
-  }
-  private var export: String {
-    destination == .appEvents
-      ? services.diagnosticsLogStore.entries.map(DiagnosticPresentation.export).joined(separator: "\n\n")
-      : performanceEntries.map(DiagnosticPresentation.export).joined(separator: "\n\n")
+  private var content: DiagnosticsLogExport {
+    switch destination {
+    case .appEvents: .events(services.visibleDiagnosticEvents)
+    case .devicePerformance: .performance(services.nativeDiagnosticsStore.entries.filter(\.shouldShowInPerformanceLog))
+    }
   }
 
   var body: some View {
+    let log = content
+    let ids = log.ids
+    // A disconnect hides prior-account events without taking away the
+    // person's ability to delete those retained entries from the device.
+    let hasRetainedEntries = destination == .appEvents
+      ? !services.diagnosticsLogStore.entries.isEmpty : !services.nativeDiagnosticsStore.entries.isEmpty
+    let unavailable = destination == .devicePerformance ? services.nativeDiagnosticsStore.storageMessage : nil
     List {
       if let unavailable {
         ContentUnavailableView("Reports unavailable", systemImage: "exclamationmark.triangle", description: Text(unavailable))
-      } else if count == 0 {
+      } else if ids.isEmpty {
         ContentUnavailableView {
-          Label(destination == .appEvents ? "No app events" : "No performance reports", systemImage: destination.systemImage)
+          if destination == .appEvents, hasRetainedEntries {
+            Label("No events for this account", systemImage: destination.systemImage)
+          } else {
+            Label(destination == .appEvents ? "No app events" : "No performance reports", systemImage: destination.systemImage)
+          }
         } description: {
-          Text(destination == .appEvents ? "App events will appear here as PumpSync runs." : "iOS delivers performance reports periodically. A new installation may not have one yet.")
+          if destination == .appEvents, hasRetainedEntries {
+            Text("Sync events appear here for the current account. You can clear all retained events in Log actions.")
+          } else if destination == .appEvents {
+            Text("App events will appear here as PumpSync runs.")
+          } else {
+            Text("iOS delivers performance reports periodically. A new installation may not have one yet.")
+          }
         }
         .accessibilityIdentifier("EmptyDiagnosticsLog")
-      } else if destination == .appEvents {
-        ForEach(eventDates, id: \.self) { date in
-          Section(date.formatted(date: .abbreviated, time: .omitted)) {
-            ForEach(eventGroups.filter { Calendar.current.startOfDay(for: $0.timestamp) == date }) { group in
+      } else if case .events(let entries) = log {
+        ForEach(DiagnosticEventDay.days(from: entries, calendar: calendar)) { day in
+          Section(day.id.formatted(date: .abbreviated, time: .omitted)) {
+            ForEach(day.groups) { group in
               NavigationLink { DiagnosticEventDetailView(group: group) } label: {
                 DiagnosticEventRow(group: group)
               }
             }
           }
         }
-      } else {
-        ForEach(performanceEntries) { entry in
+      } else if case .performance(let entries) = log {
+        ForEach(entries) { entry in
           NavigationLink {
             DiagnosticDetailView(title: entry.title, text: DiagnosticPresentation.export(entry), report: entry.report,
                                  appVersion: "\(entry.appVersion) (\(entry.buildNumber))", timestamp: entry.timestamp)
-
           } label: {
             PerformanceReportRow(entry: entry)
           }
@@ -66,19 +69,41 @@ struct DiagnosticsLogView: View {
     .navigationTitle(destination == .appEvents ? "App event log" : "Performance")
     .navigationBarTitleDisplayMode(.inline)
     .accessibilityIdentifier(destination.rawValue + "LogScreen")
-    .onChange(of: export) { _, _ in copied = false }
+    .onChange(of: ids) { _, _ in
+      copied = false
+      copyRequested = false
+    }
+    .onDisappear { copyRequested = false }
+    .task(id: copyRequested) {
+      guard copyRequested else { return }
+      defer { copyRequested = false }
+      guard let text = try? await log.text(), !Task.isCancelled, copyRequested,
+            ids == content.ids else { return }
+      DiagnosticsClipboard.copy(text)
+      copied = true
+      let announcement = destination == .appEvents
+        ? String(localized: "All app events copied") : String(localized: "All performance reports copied")
+      AccessibilityNotification.Announcement(announcement).post()
+    }
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
         Menu("Log actions", systemImage: "ellipsis") {
-          Button(copied ? "Copied" : "Copy all", systemImage: copied ? "checkmark" : "doc.on.doc", action: copyAll)
-            .accessibilityLabel(copied
-              ? (destination == .appEvents ? "All app events copied" : "All performance reports copied")
-              : (destination == .appEvents ? "Copy all app events" : "Copy all performance reports"))
-            .accessibilityValue(copied ? "Copied" : "")
-            .accessibilityIdentifier("CopyDiagnosticsLog").disabled(count == 0)
-          ShareLink(item: export) { Label("Share all", systemImage: "square.and.arrow.up") }.disabled(count == 0)
+          Button(copied ? "Copied" : "Copy all", systemImage: copied ? "checkmark" : "doc.on.doc") {
+            copyRequested = true
+          }
+          .accessibilityLabel(copied
+            ? (destination == .appEvents ? "All app events copied" : "All performance reports copied")
+            : (destination == .appEvents ? "Copy all app events" : "Copy all performance reports"))
+          .accessibilityValue(copied ? "Copied" : "")
+          .accessibilityIdentifier("CopyDiagnosticsLog")
+          .disabled(ids.isEmpty || copyRequested || unavailable != nil)
+          ShareLink(item: log, preview: SharePreview(Text(destination.title))) {
+            Label("Share all", systemImage: "square.and.arrow.up")
+          }
+          .accessibilityIdentifier("ShareDiagnosticsLog")
+          .disabled(ids.isEmpty || unavailable != nil)
           Button(destination.clearTitle, systemImage: "trash", role: .destructive) { confirmsClear = true }
-            .accessibilityIdentifier("ClearDiagnosticsLog").disabled(count == 0 || unavailable != nil)
+            .accessibilityIdentifier("ClearDiagnosticsLog").disabled(!hasRetainedEntries || unavailable != nil)
         }.accessibilityIdentifier("DiagnosticsLogActions")
       }
     }
@@ -86,15 +111,12 @@ struct DiagnosticsLogView: View {
       Button(destination.clearTitle, role: .destructive, action: clear)
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("Clear all retained entries in \(destination.title)? Sync history, credentials, the other log, and Apple Health samples remain.")
+      if destination == .appEvents {
+        Text("This clears all app events on this device, including events from previous accounts. Sync history, sign-ins, performance reports, and Apple Health records remain.")
+      } else {
+        Text("This clears all performance reports on this device. Sync history, sign-ins, app events, and Apple Health records remain.")
+      }
     }
-  }
-
-  private func copyAll() {
-    DiagnosticsClipboard.copy(export)
-    copied = true
-    let announcement = destination == .appEvents ? String(localized: "All app events copied") : String(localized: "All performance reports copied")
-    AccessibilityNotification.Announcement(announcement).post()
   }
 
   private func clear() {

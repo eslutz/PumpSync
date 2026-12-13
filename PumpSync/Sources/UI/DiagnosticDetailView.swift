@@ -70,13 +70,23 @@ struct DiagnosticDetailView: View {
 }
 
 struct DiagnosticEventDetailView: View {
+  @Environment(AppServices.self) private var services
   let group: DiagnosticEventGroup
   @State private var copied = false
 
-  private var export: String { group.entries.map(DiagnosticPresentation.export).joined(separator: "\n\n") }
-
   var body: some View {
-    Form {
+    let metadata = services.diagnosticMetadata
+    if group.entries.allSatisfy({ $0.isVisible(in: metadata) }) {
+      eventDetail
+    } else {
+      ContentUnavailableView("Event unavailable", systemImage: "person.crop.circle.badge.questionmark",
+                             description: Text("This event is unavailable for the current account."))
+    }
+  }
+
+  private var eventDetail: some View {
+    let export = group.entries.map(DiagnosticPresentation.export).joined(separator: "\n\n")
+    return Form {
       Section("Summary") {
         Text(group.title).font(.headline)
         if let attempt = group.latest.syncAttempt {
@@ -130,7 +140,7 @@ struct DiagnosticEventDetailView: View {
             }
           }
         } footer: {
-          Text("This timeline includes retained snapshots only; older stages may no longer be available.")
+          Text("Older stages may no longer be available.")
             .font(.body)
             .foregroundStyle(Color.primary)
             .fixedSize(horizontal: false, vertical: true)

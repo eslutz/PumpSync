@@ -21,7 +21,7 @@ struct SupportBundleContext {
   let bundleInfo: AppBundleInfo
   let systemVersion: String
   let deviceModel: String
-  let syncMetadata: SyncMetadata
+  let syncMetadata: SyncMetadata?
   let appDiagnostics: [DiagnosticEntry]
   let nativeDiagnostics: [NativeDiagnosticEntry]
   var syncAttempts: [SyncAttempt] = []
@@ -29,20 +29,67 @@ struct SupportBundleContext {
 }
 
 struct SupportBundleExport: Transferable {
-  let services: AppServices
+  private let services: AppServices
+  private let scope: UUID?
+
+  @MainActor
+  init(services: AppServices) {
+    self.services = services
+    scope = services.diagnosticMetadata?.historyScopeID
+  }
 
   static var transferRepresentation: some TransferRepresentation {
     DataRepresentation(exportedContentType: .utf8PlainText) { item in
       let context = await SupportBundleBuilder.snapshot(services: item.services)
+      // A share sheet may load the file after the selected account changed.
+      guard context.syncMetadata?.historyScopeID == item.scope else { throw CancellationError() }
       return Data(SupportBundleBuilder.build(context: context).utf8)
+    }
+  }
+}
+
+/// Keep the share menu cheap to render. Rebuilding and redacting up to 50
+/// MetricKit reports belongs in the requested transfer, never a view update.
+enum DiagnosticsLogExport: Transferable {
+  case events([DiagnosticEntry])
+  case performance([NativeDiagnosticEntry])
+
+  var ids: [UUID] {
+    switch self {
+    case .events(let entries): entries.map(\.id)
+    case .performance(let entries): entries.map(\.id)
+    }
+  }
+
+  @concurrent
+  func text() async throws -> String {
+    let lines: [String]
+    switch self {
+    case .events(let entries):
+      lines = try entries.map { entry in
+        try Task.checkCancellation()
+        return DiagnosticPresentation.export(entry)
+      }
+    case .performance(let entries):
+      lines = try entries.map { entry in
+        try Task.checkCancellation()
+        return DiagnosticPresentation.export(entry)
+      }
+    }
+    return lines.joined(separator: "\n\n")
+  }
+
+  static var transferRepresentation: some TransferRepresentation {
+    DataRepresentation(exportedContentType: .utf8PlainText) { log in
+      let text = try await log.text()
+      return Data(text.utf8)
     }
   }
 }
 
 enum SupportBundleBuilder {
   static func build(context: SupportBundleContext, generatedAt: Date = Date()) -> String {
-    let history = SyncHistoryPresentation(metadata: context.syncMetadata,
-      attempts: (context.activeSyncAttempt.map { [$0] } ?? []) + context.syncAttempts)
+    let events = context.appDiagnostics.filter { $0.isVisible(in: context.syncMetadata) }
     let lines = [
       "# PumpSync support bundle",
       "",
@@ -52,22 +99,10 @@ enum SupportBundleBuilder {
       "Device model: \(context.deviceModel)",
       "Source: Tandem Source (direct)",
       "",
-      "## Sync — current pump account",
-      "Last attempt: \(format(history.lastAttempt))",
-      "Last success: \(format(context.syncMetadata.lastSuccessfulSyncAt))",
-      "Last returned count: \(history.returned.map(String.init) ?? "Not recorded")",
-      "Last imported count: \(history.imported.map(String.init) ?? "Not recorded")",
-      "Last error: \(redacted(context.syncMetadata.lastErrorMessage ?? ((context.activeSyncAttempt != nil || !context.syncAttempts.isEmpty) ? "See owned attempt history" : "None")))",
-      "Initial import range: \(context.syncMetadata.initialImportRange.rawValue)",
-      "Counts describe the last successful sync for this account.",
-      "Permission-skipped records: \(history.permissionSkipped.map(String.init) ?? "Not recorded")",
-      history.resetDescription ?? "",
-      "",
-      "## Owned sync attempts",
-      attemptLines(context),
+      syncLines(context),
       "",
       "## App event log",
-      diagnosticLines(context.appDiagnostics),
+      diagnosticLines(events),
       "",
       "## iOS performance diagnostics",
       nativeDiagnosticLines(context.nativeDiagnostics)
@@ -82,18 +117,47 @@ enum SupportBundleBuilder {
       bundleInfo: AppBundleInfo(),
       systemVersion: AppSystemServices.systemVersion,
       deviceModel: AppSystemServices.deviceModel,
-      syncMetadata: services.syncMetadataStore.metadata,
-      appDiagnostics: Array(services.diagnosticsLogStore.entries.prefix(50)),
+      syncMetadata: services.diagnosticMetadata,
+      appDiagnostics: services.diagnosticsLogStore.entries,
       nativeDiagnostics: Array(services.nativeDiagnosticsStore.entries.prefix(50)),
       syncAttempts: services.syncCoordinator.attemptStore.history,
       activeSyncAttempt: services.syncCoordinator.attemptStore.active
     )
   }
 
-  private static func attemptLines(_ context: SupportBundleContext) -> String {
-    let attempts = context.activeSyncAttempt.map { [$0] } ?? []
-    let entries = attempts + Array(context.syncAttempts.prefix(20))
-    return entries.isEmpty ? "No owned sync attempts recorded." : entries.map { "- " + SyncAttemptStore.description($0) }.joined(separator: "\n")
+  private static func syncLines(_ context: SupportBundleContext) -> String {
+    guard let metadata = context.syncMetadata else {
+      return "## Sync\nAccount history unavailable."
+    }
+    let recent = context.syncAttempts.filter { $0.isVisible(in: metadata) }
+    let active = context.activeSyncAttempt.map { [$0] }?.filter { $0.isVisible(in: metadata) } ?? []
+    let attempts = active + recent
+    let history = SyncHistoryPresentation(metadata: metadata, attempts: attempts)
+    let error = metadata.lastErrorMessage ?? lastAttemptError(recent.first, since: history.lastSuccess)
+    let summary = [
+      "## Sync — current pump account",
+      "Last attempt: \(format(history.lastAttempt))",
+      "Last success: \(format(history.lastSuccess))",
+      "Last returned count: \(history.returned.map(String.init) ?? "Not recorded")",
+      "Last imported count: \(history.imported.map(String.init) ?? "Not recorded")",
+      "Last error: \(error)",
+      "Initial import range: \(metadata.initialImportRange.rawValue)",
+      "Counts describe the last successful sync for this account.",
+      "Permission-skipped records: \(history.permissionSkipped.map(String.init) ?? "Not recorded")",
+      history.resetDescription ?? "",
+      "",
+      "## Owned sync attempts"
+    ]
+    let details = (active + recent.prefix(20)).map { "- " + SyncAttemptStore.description($0) }
+    return (summary + (details.isEmpty ? ["No owned sync attempts recorded."] : details)).joined(separator: "\n")
+  }
+
+  private static func lastAttemptError(_ attempt: SyncAttempt?, since success: Date?) -> String {
+    guard let attempt, attempt.startedAt > (success ?? .distantPast) else { return "None" }
+    switch attempt.outcome {
+    case .failed, .blocked, .interrupted: return "See owned attempt history"
+    default: return "None"
+    }
   }
 
   private static func diagnosticLines(_ entries: [DiagnosticEntry]) -> String {
@@ -118,6 +182,6 @@ enum SupportBundleBuilder {
       return "Never"
     }
 
-    return ISO8601DateFormatter().string(from: date)
+    return date.ISO8601Format()
   }
 }

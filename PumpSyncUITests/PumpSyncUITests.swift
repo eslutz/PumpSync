@@ -971,6 +971,36 @@ final class PumpSyncUITests: XCTestCase {
     assertDeveloperDiagnosticsVisible(in: app)
   }
 
+  func testDisconnectedAccountCanClearHiddenEventsWithoutSharingThem() {
+    let app = launchScreenshotFixture(launchArguments: [
+      "--pumpsync-screenshot-new-account", "--pumpsync-screenshot-diagnostics"
+    ])
+    navigate(to: "Settings", in: app)
+    tapNavigationLink("Support and diagnostics", in: app)
+    let events = app.buttons["appEventsLogLink"]
+    revealFormControl(events, in: app)
+    events.tap()
+    XCTAssertTrue(app.descendants(matching: .any)["EmptyDiagnosticsLog"].firstMatch.waitForExistence(timeout: 5))
+    let menu = app.buttons["DiagnosticsLogActions"]
+    XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    menu.tap()
+    let copy = app.buttons["CopyDiagnosticsLog"]
+    XCTAssertTrue(copy.waitForExistence(timeout: 5))
+    XCTAssertFalse(copy.isEnabled)
+    let share = app.buttons["ShareDiagnosticsLog"]
+    XCTAssertTrue(share.exists)
+    XCTAssertFalse(share.isEnabled)
+    let clear = app.buttons["ClearDiagnosticsLog"].firstMatch
+    XCTAssertTrue(clear.isEnabled)
+    clear.tap()
+    let confirm = app.alerts.buttons["Clear app events"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+    confirm.tap()
+    menu.tap()
+    XCTAssertTrue(clear.waitForExistence(timeout: 5))
+    XCTAssertFalse(clear.isEnabled)
+  }
+
   func testDiagnosticsNavigationCopyAndClear() {
     let app = launchScreenshotFixture()
     navigate(to: "Settings", in: app)
@@ -991,8 +1021,8 @@ final class PumpSyncUITests: XCTestCase {
       XCTAssertTrue(copy.isEnabled)
       copy.tap()
       app.buttons["DiagnosticsLogActions"].tap()
-      XCTAssertEqual(app.buttons["CopyDiagnosticsLog"].label,
-                     identifier == "appEvents" ? "All app events copied" : "All performance reports copied")
+      let copiedLabel = identifier == "appEvents" ? "All app events copied" : "All performance reports copied"
+      XCTAssertTrue(app.buttons["CopyDiagnosticsLog"].wait(for: \.label, toEqual: copiedLabel, timeout: 5))
       app.buttons["ClearDiagnosticsLog"].firstMatch.tap()
       XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 3))
       attachScreenshot(named: identifier + "-clear-confirmation", from: app)

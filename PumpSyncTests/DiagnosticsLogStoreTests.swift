@@ -3,6 +3,51 @@ import XCTest
 
 @MainActor
 final class DiagnosticsLogStoreTests: XCTestCase {
+  func testOnlyTheCurrentHistoryScopeCanDisplayOrExportSyncAndPreviewCounts() async throws {
+    let suite = "ScopedDiagnostics.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let metadata = SyncMetadataStore(defaults: defaults)
+    metadata.reconcileOwner(TandemSyncOwner(accountId: UUID()))
+    let previous = metadata.metadata
+    let store = DiagnosticsLogStore(defaults: defaults) { metadata.metadata.historyScopeID }
+    store.record(source: .credential, title: "Keychain status")
+    store.record(source: .sync, title: "Import preview", message: "count=233",
+                 importPreview: ImportPreviewDiagnostic(status: .ready, source: .tandemSource, recordCount: 233))
+    store.record(source: .sync, title: "Sync completed", message: "Returned 153, imported 133.")
+    metadata.reconcileOwner(TandemSyncOwner(accountId: UUID()))
+    let old = SyncAttempt(operationID: UUID(), trigger: .manual, startedAt: .now, stage: .terminal,
+                          outcome: .contextReplaced, historyScopeID: previous.historyScopeID)
+    store.record(source: .sync, title: "Owned sync attempt", syncAttempt: old)
+    store.record(source: .sync, title: "New sync", message: "Returned 8, imported 3.")
+    let retained = DiagnosticsLogStore(defaults: defaults).entries
+    let visible = retained.filter { $0.isVisible(in: metadata.metadata) }
+    XCTAssertEqual(visible.map(\.title), ["New sync", "Keychain status"])
+    XCTAssertEqual(retained.filter { $0.isVisible(in: nil) }.map(\.title), ["Keychain status"])
+    XCTAssertEqual(retained.filter { $0.isVisible(in: previous) }.count, 4)
+    let export = DiagnosticsLogExport.events(visible)
+    let text = try await export.text()
+    XCTAssertEqual(export.ids, visible.map(\.id))
+    XCTAssertTrue(text.contains("Returned 8, imported 3."))
+    for value in ["count=233", "Returned 153", old.operationID.uuidString, previous.historyScopeID.uuidString] {
+      XCTAssertFalse(text.contains(value))
+    }
+  }
+
+  func testLegacySyncAndPreviewCountsDoNotAcquireTheNextAccountsScope() {
+    let linked = SyncMetadata(lastAttemptAt: nil, lastSuccessfulSyncAt: nil, lastSampleCount: 0,
+                              lastImportedCount: 0, lastErrorMessage: nil, owner: TandemSyncOwner(accountId: UUID()))
+    let entry = DiagnosticEntry(source: .sync, severity: .info, title: "Sync completed", message: "Returned 3, imported 2.")
+    let preview = DiagnosticEntry(source: .sync, severity: .info, title: "Import preview",
+                                  message: "purpose=real state=ready source=tandemSource count=233")
+    XCTAssertFalse(entry.isVisible(in: linked))
+    XCTAssertFalse(preview.isVisible(in: linked))
+    let earlyFailure = SyncAttempt(operationID: UUID(), trigger: .background, startedAt: .now, stage: .validating,
+                                   outcome: .blocked, reason: .credentials)
+    XCTAssertFalse(earlyFailure.isVisible(in: linked))
+    XCTAssertFalse(earlyFailure.isVisible(in: nil))
+  }
+
   func testStructuredPreviewMetadataSurvivesRelaunch() {
     let suite = "PreviewMetadata.\(UUID())"
     let defaults = UserDefaults(suiteName: suite)!

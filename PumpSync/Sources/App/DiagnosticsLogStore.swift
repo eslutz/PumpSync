@@ -55,6 +55,7 @@ struct DiagnosticEntry: Identifiable, Equatable, Codable {
   let severity: DiagnosticSeverity
   let title: String
   let message: String?
+  let historyScopeID: UUID?
   var syncAttempt: SyncAttempt? = nil
   var importPreview: ImportPreviewDiagnostic? = nil
 
@@ -65,9 +66,13 @@ struct DiagnosticEntry: Identifiable, Equatable, Codable {
     severity: DiagnosticSeverity,
     title: String,
     message: String?,
+    historyScopeID: UUID? = nil,
     syncAttempt: SyncAttempt? = nil,
     importPreview: ImportPreviewDiagnostic? = nil
   ) {
+    // A late completion belongs to the attempt that started it. The
+    // currently connected account may have changed in the meantime.
+    self.historyScopeID = syncAttempt?.historyScopeID ?? historyScopeID
     self.syncAttempt = syncAttempt
     self.importPreview = importPreview
     self.id = id
@@ -79,7 +84,7 @@ struct DiagnosticEntry: Identifiable, Equatable, Codable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case id, timestamp, source, severity, title, message, syncAttempt, importPreview
+    case id, timestamp, source, severity, title, message, historyScopeID, syncAttempt, importPreview
   }
 
   init(from decoder: Decoder) throws {
@@ -91,10 +96,34 @@ struct DiagnosticEntry: Identifiable, Equatable, Codable {
       severity: try values.decode(DiagnosticSeverity.self, forKey: .severity),
       title: try values.decode(String.self, forKey: .title),
       message: try values.decodeIfPresent(String.self, forKey: .message),
+      historyScopeID: try values.decodeIfPresent(UUID.self, forKey: .historyScopeID),
       syncAttempt: try values.decodeIfPresent(SyncAttempt.self, forKey: .syncAttempt),
       // Older or future optional metadata must not discard the retained log.
       importPreview: try? values.decodeIfPresent(ImportPreviewDiagnostic.self, forKey: .importPreview)
     )
+  }
+}
+
+extension SyncAttempt {
+  /// Keep a legacy failure from before sign-in useful without treating old
+  /// unscoped sync counts as evidence for a newly connected account.
+  func isVisible(in metadata: SyncMetadata?) -> Bool {
+    guard let metadata else { return false }
+    if let historyScopeID { return historyScopeID == metadata.historyScopeID }
+    return metadata.owner == nil && outcome == .blocked && reason == .credentials
+      && returnedCount == nil && importedCount == nil && permissionSkippedCount == nil
+      && retrievedWindow == nil && duplicateCount == nil
+  }
+}
+
+extension DiagnosticEntry {
+  /// Used by the list, detail, clipboard, share sheet and support bundle.
+  func isVisible(in metadata: SyncMetadata?) -> Bool {
+    if let syncAttempt { return syncAttempt.isVisible(in: metadata) }
+    if let historyScopeID { return historyScopeID == metadata?.historyScopeID }
+    // Device events have no pump counts. Unscoped sync and preview events
+    // are retained for compatibility, but cannot be attributed safely.
+    return source != .sync && importPreview == nil
   }
 }
 
@@ -128,9 +157,11 @@ final class DiagnosticsLogStore {
   private static let defaultsKey = "diagnostics-log"
 
   private let defaults: UserDefaults
+  private let currentScope: @MainActor () -> UUID?
   private(set) var entries: [DiagnosticEntry]
 
-  init(defaults: UserDefaults = .standard) {
+  init(defaults: UserDefaults = .standard, currentScope: @escaping @MainActor () -> UUID? = { nil }) {
+    self.currentScope = currentScope
     self.defaults = defaults
     self.entries = Self.load(defaults: defaults)
   }
@@ -149,6 +180,7 @@ final class DiagnosticsLogStore {
       severity: severity,
       title: title,
       message: message,
+      historyScopeID: source == .sync && syncAttempt == nil ? currentScope() : nil,
       syncAttempt: syncAttempt,
       importPreview: importPreview
     )
@@ -182,8 +214,15 @@ final class DiagnosticsLogStore {
     DiagnosticsRedactor.redacted(message)
   }
 
+  private static func encoded(_ entries: [DiagnosticEntry]) -> Data? {
+    let encoder = JSONEncoder()
+    // Stable key order avoids rewriting a sanitized log on every launch.
+    encoder.outputFormatting = .sortedKeys
+    return try? encoder.encode(entries)
+  }
+
   private func save() {
-    if let data = try? JSONEncoder().encode(entries) {
+    if let data = Self.encoded(entries) {
       defaults.set(data, forKey: Self.defaultsKey)
     }
   }
@@ -199,7 +238,7 @@ final class DiagnosticsLogStore {
     // Decoding uses the same sanitizing initializer as new entries. Rewrite
     // legacy data only when redaction or the retention limit changes it.
     let sanitized = Array(entries.prefix(maxEntries))
-    if let cleaned = try? JSONEncoder().encode(sanitized), cleaned != data {
+    if let cleaned = encoded(sanitized), cleaned != data {
       defaults.set(cleaned, forKey: defaultsKey)
     }
     return sanitized
