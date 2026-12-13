@@ -2,27 +2,24 @@ import SwiftUI
 
 struct HealthAccessView: View {
   @Environment(AppServices.self) private var services
-  @State private var isRequestingAccess = false
 
   var body: some View {
     HealthAccessContent(
       permissions: services.healthKitService.writePermissions,
-      isRequestingAccess: isRequestingAccess,
+      isRequestingAccess: services.healthKitService.isRequestingAccess,
       errorMessage: services.healthKitService.errorMessage,
       requestAccess: {
-        Task {
-          isRequestingAccess = true
-          await services.healthKitService.manageWriteAccess()
-          isRequestingAccess = false
-        }
+        Task { await services.healthKitService.manageWriteAccess() }
       }
     )
     .task { services.healthKitService.refreshAuthorizationStatus() }
+    .onChange(of: services.healthKitService.errorMessage) { _, message in
+      if let message { AccessibilityNotification.Announcement(message).post() }
+    }
   }
 }
 
 private struct HealthAccessContent: View {
-  @Environment(\.openURL) private var openURL
   let permissions: [HealthWritePermission]
   let isRequestingAccess: Bool
   let errorMessage: String?
@@ -62,7 +59,7 @@ private struct HealthAccessContent: View {
             if isRequestingAccess {
               HStack { ProgressView(); Text("Requesting access") }
             } else {
-              Text("Allow Apple Health access")
+              Text("Review access")
                 .fixedSize(horizontal: false, vertical: true)
             }
           }
@@ -71,38 +68,76 @@ private struct HealthAccessContent: View {
       }
 
       if let message = errorMessage {
-        Section { Text(message) }
-      }
-
-      if !permissions.isEmpty && permissions.allSatisfy({ $0.status == .unavailable }) {
-        Section { Text("Apple Health is unavailable on this device.") }
-      }
-
-      Section {
-        ForEach(Array(HealthAccessCopy.healthAppInstructionSteps.enumerated()), id: \.offset) { index, step in
-          HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Image(systemName: "\(index + 1).circle.fill")
-              .font(.title3)
-              .foregroundStyle(.tint)
-              .accessibilityHidden(true)
-            Text(step)
-              .fixedSize(horizontal: false, vertical: true)
-          }
-          .accessibilityElement(children: .ignore)
-          .accessibilityLabel(Text("Step \(index + 1). \(step)"))
-          .accessibilityIdentifier("HealthAccessStep\(index + 1)")
+        Section {
+          Label(message, systemImage: "exclamationmark.circle")
+            .foregroundStyle(Color.statusNegative)
+            .accessibilityIdentifier("HealthRequestError")
         }
-      } header: {
-        SectionHeader("Change access in the Health app")
       }
 
-      Section {
-        Button("Open Health app") { openURL(AppConstants.healthAppURL) }
-          .accessibilityIdentifier("OpenHealthApp")
+      if permissions.contains(where: { $0.status == .sharingDenied || $0.status == .sharingAuthorized }) {
+        Section {
+          HealthInstructionRows(steps: HealthAccessCopy.healthAppInstructionSteps)
+        } header: {
+          SectionHeader("Change access in the Health app")
+        }
+
+        Section { OpenHealthButton() }
+      } else if permissions.allSatisfy({ $0.status == .unavailable }) {
+        Section {
+          Text("Apple Health is unavailable on this device.")
+            .accessibilityIdentifier("HealthUnavailable")
+        }
       }
     }
     .navigationTitle("Apple Health")
     .navigationBarTitleDisplayMode(.inline)
+  }
+}
+
+struct HealthInstructionRows: View {
+  let steps: [String]
+
+  var body: some View {
+    ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+      HStack(alignment: .firstTextBaseline, spacing: 12) {
+        Image(systemName: "\(index + 1).circle.fill")
+          .font(.title3)
+          .foregroundStyle(.tint)
+          .accessibilityHidden(true)
+        Text(step)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(Text("Step \(index + 1). \(step)"))
+      .accessibilityIdentifier("HealthAccessStep\(index + 1)")
+    }
+  }
+}
+
+struct OpenHealthButton: View {
+  @Environment(\.openURL) private var openURL
+  @State private var failedToOpen = false
+  var prominent = false
+
+  var body: some View {
+    Group {
+      if prominent {
+        SetupPrimaryButton(title: String(localized: "Open Health app"), action: open)
+      } else {
+        Button("Open Health app", action: open)
+      }
+    }
+    .accessibilityIdentifier("OpenHealthApp")
+    .alert("Couldn’t open Health", isPresented: $failedToOpen) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text("Open the Health app from your Home Screen or App Library to change access.")
+    }
+  }
+
+  private func open() {
+    openURL(AppConstants.healthAppURL) { accepted in failedToOpen = !accepted }
   }
 }
 

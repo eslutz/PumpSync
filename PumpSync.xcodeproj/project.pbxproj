@@ -68,6 +68,7 @@
 		882B07661FC363D0C5D80733 /* DiagnosticsLogStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A303E33F551A1AE8D00148E /* DiagnosticsLogStoreTests.swift */; };
 		88F96EF33B6403E384A8CC21 /* PumpSyncApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90FA12541E4E2A95DA61AC93 /* PumpSyncApp.swift */; };
 		8BAC74857CD30156E9D336B7 /* AppPreviewRecordingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 928FE7BF6354F5283B88FEF3 /* AppPreviewRecordingTests.swift */; };
+		8BCDA4C3FCC908CD1F925F4A /* SetupHealthScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 052B74E8B3B415DF7159BF17 /* SetupHealthScreen.swift */; };
 		8E691048B5B3682731B288BC /* DeveloperView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F3A6A77F4F6DCA618C40B84 /* DeveloperView.swift */; };
 		905490C3B0BE4534602454F1 /* ImportPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6C01E4C3210E91618ED2FE4 /* ImportPreviewView.swift */; };
 		9592F232A756159FE1E4235B /* DiagnosticPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80EDD3B66D0546E16309B454 /* DiagnosticPresentationTests.swift */; };
@@ -141,6 +142,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		052B74E8B3B415DF7159BF17 /* SetupHealthScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupHealthScreen.swift; sourceTree = "<group>"; };
 		07A2FB5AA8CDF0532ACC9FCA /* URLProtocolStub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLProtocolStub.swift; sourceTree = "<group>"; };
 		084C445F20B31BFF76216CD2 /* SyncCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncCoordinatorTests.swift; sourceTree = "<group>"; };
 		0981ABD17009F7A4A08958B4 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -421,6 +423,7 @@
 				843C40ACEF448AB02FB825C6 /* SettingsPage.swift */,
 				0981ABD17009F7A4A08958B4 /* SettingsView.swift */,
 				0DB515C0F71E1BD00A31DCC4 /* SetupComponents.swift */,
+				052B74E8B3B415DF7159BF17 /* SetupHealthScreen.swift */,
 				E62612AD533F95A2AD3B3027 /* SyncMessage.swift */,
 				A28D2991D6979633A3BAFE2F /* SyncStatusCard.swift */,
 				0CD834CE6F3D4F34F002E2A4 /* SyncStatusPresentation.swift */,
@@ -725,6 +728,7 @@
 				FFC5D021C2FAFBBA27B5D145 /* SettingsPage.swift in Sources */,
 				0A860106CE1BB55F05ADBF24 /* SettingsView.swift in Sources */,
 				7783FF4439EFCF8A6183848B /* SetupComponents.swift in Sources */,
+				8BCDA4C3FCC908CD1F925F4A /* SetupHealthScreen.swift in Sources */,
 				CED29C776F51918B0EE77A47 /* SupportBundleBuilder.swift in Sources */,
 				2145F793BBE19A1CD44EA655 /* SyncAttemptStore.swift in Sources */,
 				64F8658EBAE60271076F2524 /* SyncCoordinator.swift in Sources */,

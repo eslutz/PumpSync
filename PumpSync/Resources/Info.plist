@@ -31,7 +31,7 @@
 	<key>NSHealthShareUsageDescription</key>
 	<string>PumpSync checks authorization status for insulin and carbohydrate samples before syncing Tandem data.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>PumpSync writes Tandem insulin and carbohydrate samples to Apple Health after you start a sync.</string>
+	<string>PumpSync saves insulin delivery and carbohydrate records from Tandem to Apple Health during manual and automatic syncs.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

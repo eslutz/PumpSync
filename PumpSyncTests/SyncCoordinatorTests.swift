@@ -53,6 +53,11 @@ private final class FakeHealthKitService: SyncHealthWriting {
 
 @MainActor
 private final class SubmissionRecordingHealthPersistence: HealthSamplePersisting {
+  let isHealthDataAvailable = true
+  func requestWriteAuthorization(for types: Set<HKSampleType>) async throws {
+    XCTFail("A sync must never present the Health authorization sheet")
+  }
+
   private(set) var saved: [HKQuantitySample] = []
   func authorizationStatus(for type: HKObjectType) -> HKAuthorizationStatus { .sharingAuthorized }
   func save(_ samples: [HKQuantitySample], completion: @escaping @Sendable (Bool, Error?) -> Void) {

@@ -123,8 +123,22 @@ final class HealthAccessTests: XCTestCase {
 private final class RecordingHealthPersistence: HealthSamplePersisting {
   var saved: [HKQuantitySample] = []
   var permitsInsulin = true
+  var isHealthDataAvailable = true
+  var isUndecided = false
+  var requestError: Error?
+  var onRequest: (() async -> Void)?
+  var requestedTypes: [Set<HKSampleType>] = []
+
+  func requestWriteAuthorization(for types: Set<HKSampleType>) async throws {
+    requestedTypes.append(types)
+    await onRequest?()
+    if let requestError { throw requestError }
+    isUndecided = false
+  }
+
   func authorizationStatus(for type: HKObjectType) -> HKAuthorizationStatus {
-    permitsInsulin && type.identifier == HKQuantityTypeIdentifier.insulinDelivery.rawValue ? .sharingAuthorized : .sharingDenied
+    if isUndecided { return .notDetermined }
+    return permitsInsulin && type.identifier == HKQuantityTypeIdentifier.insulinDelivery.rawValue ? .sharingAuthorized : .sharingDenied
   }
   func save(_ samples: [HKQuantitySample], completion: @escaping @Sendable (Bool, Error?) -> Void) {
     saved.append(contentsOf: samples)
@@ -133,6 +147,66 @@ private final class RecordingHealthPersistence: HealthSamplePersisting {
 }
 
 extension HealthAccessTests {
+  func testUnavailableHealthNeverPromptsAndCanRecover() async {
+    let store = RecordingHealthPersistence()
+    store.isHealthDataAvailable = false
+    let service = HealthKitService(persistence: store)
+    await service.manageWriteAccess()
+    XCTAssertFalse(service.isAvailable)
+    XCTAssertFalse(service.canRequestAccess)
+    XCTAssertFalse(service.hasAnyWritePermission)
+    XCTAssertTrue(service.writePermissions.allSatisfy { $0.status == .unavailable })
+    XCTAssertTrue(store.requestedTypes.isEmpty)
+    store.isHealthDataAvailable = true
+    service.refreshAuthorizationStatus()
+    XCTAssertTrue(service.isAvailable)
+    XCTAssertTrue(service.hasAnyWritePermission)
+    XCTAssertTrue(store.saved.isEmpty)
+  }
+
+  func testFailedAuthorizationIsVisibleAndCanRetryWithoutLeakingDetails() async {
+    let store = RecordingHealthPersistence()
+    store.isUndecided = true
+    store.requestError = NSError(domain: "test", code: 42, userInfo: [NSLocalizedDescriptionKey: "private-marker"])
+    let service = HealthKitService(persistence: store)
+    await service.manageWriteAccess()
+    XCTAssertTrue(service.canRequestAccess)
+    XCTAssertFalse(service.isRequestingAccess)
+    XCTAssertNotNil(service.errorMessage)
+    XCTAssertFalse(service.errorMessage?.contains("private-marker") ?? true)
+
+    store.requestError = nil
+    await service.manageWriteAccess()
+    XCTAssertNil(service.errorMessage)
+    XCTAssertEqual(store.requestedTypes.count, 2)
+    XCTAssertEqual(store.requestedTypes.first?.map(\.identifier).sorted(),
+                   [HKQuantityTypeIdentifier.insulinDelivery.rawValue, HKQuantityTypeIdentifier.dietaryCarbohydrates.rawValue].sorted())
+    XCTAssertEqual(service.writePermissions.map(\.status), [.sharingAuthorized, .sharingDenied])
+    XCTAssertTrue(service.hasAnyWritePermission)
+    XCTAssertFalse(service.canRequestAccess)
+    XCTAssertTrue(store.saved.isEmpty)
+  }
+
+  func testAuthorizationDoesNotReenterOrPromptAfterDenial() async {
+    let store = RecordingHealthPersistence()
+    store.isUndecided = true
+    store.permitsInsulin = false
+    let service = HealthKitService(persistence: store)
+    store.onRequest = { [weak service, weak store] in
+      store?.onRequest = nil
+      XCTAssertTrue(service?.isRequestingAccess == true)
+      await service?.manageWriteAccess()
+    }
+    await service.manageWriteAccess()
+    XCTAssertFalse(service.isRequestingAccess)
+    XCTAssertFalse(service.hasAnyWritePermission)
+    XCTAssertFalse(service.canRequestAccess)
+    XCTAssertNil(service.errorMessage)
+    await service.manageWriteAccess()
+    XCTAssertEqual(store.requestedTypes.count, 1)
+    XCTAssertTrue(store.saved.isEmpty)
+  }
+
   func testForegroundReturnRefreshesChangedWritePermissionsWithoutSaving() async {
     let persistence = RecordingHealthPersistence()
     let service = HealthKitService(persistence: persistence)
@@ -179,7 +253,7 @@ extension HealthAccessTests {
       reads += 1
       return reads == 1 ? context : nil
     }, persistence: persistence)
-    service.applyScreenshotAuthorization()
+    service.refreshAuthorizationStatus()
     do { _ = try await service.save(batch: batch); XCTFail("Stale context must fail") } catch {}
     XCTAssertTrue(persistence.saved.isEmpty)
     XCTAssertEqual(reads, 2)
@@ -214,7 +288,7 @@ extension HealthAccessTests {
     let plan = try ImportPlanner.makePlan(response: TandemSyncResponse(samples: [sample], effectiveMinDate: .distantPast, effectiveMaxDate: .distantFuture, dataSourceMode: .tandemSource), context: context, concentration: .u500)
     let persistence = RecordingHealthPersistence()
     let service = HealthKitService(currentContext: { context }, persistence: persistence)
-    service.applyScreenshotAuthorization()
+    service.refreshAuthorizationStatus()
     let written = try await service.save(batch: HealthImportPolicy.authorize(plan: plan, current: context))
     XCTAssertEqual(written, [sample])
     XCTAssertEqual(persistence.saved.count, 1)

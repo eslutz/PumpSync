@@ -11,8 +11,10 @@ struct PumpSyncApp: App {
 #else
     let services = AppServices.live()
 #endif
-    services.backgroundSyncScheduler.register { lease in
-      await services.syncCoordinator.performBackgroundSync(lease: lease)
+    if services.previewSource == .tandemSource {
+      services.backgroundSyncScheduler.register { [coordinator = services.syncCoordinator] lease in
+        await coordinator.performBackgroundSync(lease: lease)
+      }
     }
     _services = State(initialValue: services)
   }
@@ -24,7 +26,7 @@ struct PumpSyncApp: App {
         .defaultAppStorage(services.preferences)
         .onChange(of: scenePhase, initial: true) { _, phase in
           services.foregroundRecovery.setScenePhase(phase)
-          if phase == .background {
+          if phase == .background, services.previewSource == .tandemSource {
             services.backgroundSyncScheduler.scheduleDailySync(trigger: "appBackground")
           }
         }

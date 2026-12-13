@@ -1111,12 +1111,44 @@ final class PumpSyncUITests: XCTestCase {
                   "The setup choice is the saved concentration")
   }
 
+  func testUnavailableHealthOffersRecheckWithoutSendingPeopleToHealth() {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync", "--pumpsync-screenshot-health-unavailable"])
+    let retry = app.buttons["CheckHealthAccessAgain"]
+    XCTAssertTrue(retry.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    retry.tap()
+    let notice = app.descendants(matching: .any)["SetupNotice"].firstMatch
+    XCTAssertTrue(notice.waitForExistence(timeout: 5))
+    XCTAssertTrue(notice.label.contains("Apple Health is unavailable"))
+    XCTAssertFalse(app.buttons["OpenHealthApp"].exists)
+    XCTAssertFalse(app.buttons["AllowHealthAccessButton"].exists)
+    navigate(to: "Settings", in: app)
+    tapNavigationLink("Apple Health", in: app)
+    XCTAssertTrue(app.staticTexts["HealthUnavailable"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["OpenHealthApp"].exists)
+    XCTAssertFalse(app.staticTexts["Change access in the Health app"].exists)
+  }
+
+  func testFailedHealthRequestExplainsRetryAndCanContinue() {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-health-setup", "--pumpsync-screenshot-initial-sync",
+                                                        "--pumpsync-screenshot-health-error"])
+    let request = app.buttons["AllowHealthAccessButton"]
+    XCTAssertTrue(request.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    request.tap()
+    let notice = app.descendants(matching: .any)["SetupNotice"].firstMatch
+    XCTAssertTrue(notice.waitForExistence(timeout: 5))
+    XCTAssertTrue(notice.label.contains("Try again"))
+    XCTAssertTrue(request.isEnabled)
+    request.tap()
+    XCTAssertTrue(app.buttons["ConfirmConcentrationButton"].waitForExistence(timeout: 5))
+    XCTAssertFalse(notice.exists)
+  }
+
   func testSetupExplainsHealthAccessThatIsOff() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-health-off", "--pumpsync-screenshot-initial-sync"])
     let notice = app.descendants(matching: .any)["SetupNotice"].firstMatch
     XCTAssertTrue(notice.waitForExistence(timeout: 5))
     XCTAssertTrue(notice.label.contains("Apple Health access is off"))
-    XCTAssertEqual(app.descendants(matching: .any)["SetupProgress"].firstMatch.label, "Step 2 of 4, Allow Apple Health")
+    XCTAssertEqual(app.descendants(matching: .any)["SetupProgress"].firstMatch.label, "Step 2 of 4, Apple Health")
     let openHealth = app.buttons["OpenHealthApp"]
     XCTAssertTrue(openHealth.exists)
     // On compact screens the Health app steps push Check again below the fold.
@@ -1140,8 +1172,10 @@ final class PumpSyncUITests: XCTestCase {
 
   func testSyncShowsHealthSetupBeforeAnUnavailableImport() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-health-setup", "--pumpsync-screenshot-initial-sync"])
-    let health = app.buttons["Allow Apple Health access"]
+    let health = app.buttons["AllowHealthAccessButton"]
     XCTAssertTrue(health.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertEqual(health.label, "Continue")
+    XCTAssertFalse(app.buttons["SetupStep-1"].exists, "The pre-permission explanation only opens the Health sheet")
     XCTAssertFalse(app.buttons["Sync now"].exists)
     XCTAssertGreaterThan(health.frame.midY, app.frame.midY)
     XCTAssertFalse(app.navigationBars.buttons["SyncNowButton"].exists)
@@ -1165,7 +1199,7 @@ final class PumpSyncUITests: XCTestCase {
     revealFormControl(lastRange, in: app, above: app.buttons["SyncNowButton"])
     lastRange.tap()
 
-    for (number, description) in [(3, "Confirm insulin"), (2, "Allow Apple Health"), (1, "Connect Tandem")] {
+    for (number, description) in [(3, "Confirm insulin"), (2, "Apple Health"), (1, "Connect Tandem")] {
       let step = app.buttons["SetupStep-\(number)"]
       revealFormControl(step, in: app, searchingUp: true)
       step.tap()

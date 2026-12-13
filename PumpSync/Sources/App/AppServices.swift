@@ -97,18 +97,13 @@ final class AppServices {
     } catch { preconditionFailure("Could not prepare the isolated test account") }
     let services = AppServices(dataSource: ScreenshotDataSource(state: AppLaunchEnvironment.screenshotPreviewState),
                                keychain: keychain, credentialStore: store, defaults: defaults,
-                               fixturePersistence: ScreenshotHealthPersistence())
+                               fixturePersistence: ScreenshotHealthPersistence(arguments: arguments))
     // Fixtures that walk through setup ask for the concentration; the rest start with it chosen.
     let asksConcentration = ["--pumpsync-screenshot-new-account", "--pumpsync-screenshot-health-setup",
                              "--pumpsync-screenshot-concentration-setup"].contains { arguments.contains($0) }
     if !asksConcentration { services.insulinConcentrationStore.confirm(.u100) }
     let limitedHealth = arguments.contains("--pumpsync-screenshot-sync-notice")
-    if arguments.contains("--pumpsync-screenshot-health-off") {
-      services.healthKitService.applyScreenshotAuthorization(deniedTypes: Set(HealthWriteSampleKind.allCases))
-    } else {
-      services.healthKitService.applyScreenshotAuthorization(granted: !arguments.contains("--pumpsync-screenshot-health-setup"),
-                                                             deniedTypes: limitedHealth ? [.dietaryCarbohydrates] : [])
-    }
+    services.healthKitService.refreshAuthorizationStatus()
     var metadata = SyncMetadata(lastAttemptAt: nil, lastSuccessfulSyncAt: nil, lastSampleCount: 0,
                                 lastImportedCount: 0, lastErrorMessage: nil, initialImportRange: .default)
     metadata.owner = store.accountId.map { TandemSyncOwner(accountId: $0) }
@@ -280,8 +275,36 @@ private struct ScreenshotDataSource: TandemDataSource {
 }
 
 @MainActor
-private struct ScreenshotHealthPersistence: HealthSamplePersisting {
-  func authorizationStatus(for type: HKObjectType) -> HKAuthorizationStatus { .notDetermined }
+private final class ScreenshotHealthPersistence: HealthSamplePersisting {
+  let isHealthDataAvailable: Bool
+  private var failNextRequest: Bool
+  private var status: HKAuthorizationStatus
+  private let deniesCarbohydrates: Bool
+
+  init(arguments: [String]) {
+    isHealthDataAvailable = !arguments.contains("--pumpsync-screenshot-health-unavailable")
+    failNextRequest = arguments.contains("--pumpsync-screenshot-health-error")
+    deniesCarbohydrates = arguments.contains("--pumpsync-screenshot-sync-notice")
+    if arguments.contains("--pumpsync-screenshot-health-off") {
+      status = .sharingDenied
+    } else {
+      status = arguments.contains("--pumpsync-screenshot-health-setup") ? .notDetermined : .sharingAuthorized
+    }
+  }
+
+  func requestWriteAuthorization(for types: Set<HKSampleType>) async throws {
+    if failNextRequest {
+      failNextRequest = false
+      throw HealthKitError.authorizationDenied
+    }
+    status = .sharingAuthorized
+  }
+
+  func authorizationStatus(for type: HKObjectType) -> HKAuthorizationStatus {
+    deniesCarbohydrates && type.identifier == HKQuantityTypeIdentifier.dietaryCarbohydrates.rawValue
+      ? .sharingDenied : status
+  }
+
   func save(_ samples: [HKQuantitySample], completion: @escaping @Sendable (Bool, Error?) -> Void) {
     completion(false, HealthKitError.writeFailed)
   }

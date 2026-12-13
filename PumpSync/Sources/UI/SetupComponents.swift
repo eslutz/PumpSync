@@ -4,11 +4,12 @@ import SwiftUI
 struct SetupStepIndicator: View {
   let current: SyncView.SetupStep
   let available: SyncView.SetupStep
+  var allowsNavigation = true
   let onSelect: (SyncView.SetupStep) -> Void
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @ScaledMetric(relativeTo: .footnote) private var markerSize: CGFloat = 28
 
-  private static let titles: [LocalizedStringResource] = ["Connect Tandem", "Allow Apple Health",
+  private static let titles: [LocalizedStringResource] = ["Connect Tandem", "Apple Health",
                                                           "Confirm insulin", "Choose history"]
 
   var body: some View {
@@ -52,7 +53,7 @@ struct SetupStepIndicator: View {
 
   @ViewBuilder
   private func stepControl<Label: View>(_ step: SyncView.SetupStep, @ViewBuilder label: () -> Label) -> some View {
-    if step != current && step.rawValue <= available.rawValue {
+    if allowsNavigation && step != current && step.rawValue <= available.rawValue {
       Button { onSelect(step) } label: {
         label()
           .frame(minHeight: 44)

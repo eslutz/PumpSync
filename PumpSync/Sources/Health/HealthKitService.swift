@@ -77,16 +77,22 @@ final class InsulinConcentrationStore {
 @MainActor
 @Observable
 final class HealthKitService {
-  private let healthStore = HKHealthStore()
   private let currentContext: @MainActor () -> ImportSessionSnapshot?
   private let persistence: HealthSamplePersisting
   private let insulinConcentrationStore: InsulinConcentrationStore
   private let diagnostics: DiagnosticsLogStore?
-  private var usesScreenshotFixture = false
 
-  private(set) var isAuthorized = false
+  private(set) var isRequestingAccess = false
   private(set) var writePermissions = HealthWritePermission.defaultWritePermissions()
-  var errorMessage: String?
+  private(set) var errorMessage: String?
+
+  var isAvailable: Bool {
+    writePermissions.contains { $0.status != .unavailable }
+  }
+
+  var canRequestAccess: Bool {
+    writePermissions.contains { $0.status == .notDetermined }
+  }
 
   var hasAnyWritePermission: Bool {
     writePermissions.contains { $0.status == .sharingAuthorized }
@@ -105,105 +111,41 @@ final class HealthKitService {
   }
 
   func refreshAuthorizationStatus() {
-    if usesScreenshotFixture {
-      return
+    let available = persistence.isHealthDataAvailable
+    let permissions = HealthWriteSampleKind.allCases.map { kind in
+      let status = available
+        ? HealthWriteAccessStatus(healthKitStatus: persistence.authorizationStatus(for: kind.quantityType))
+        : .unavailable
+      return HealthWritePermission(kind: kind, status: status)
     }
-
-    guard HKHealthStore.isHealthDataAvailable() else {
-      writePermissions = HealthWritePermission.defaultWritePermissions(
-        statuses: Dictionary(
-          uniqueKeysWithValues: HealthWriteSampleKind.allCases.map { ($0, .unavailable) }
-        )
-      )
-      isAuthorized = false
-      return
-    }
-
-    var statuses: [HealthWriteSampleKind: HealthWriteAccessStatus] = [:]
-    for (kind, type) in writableTypePairs() {
-      statuses[kind] = HealthWriteAccessStatus(healthKitStatus: persistence.authorizationStatus(for: type))
-    }
-
-    writePermissions = HealthWritePermission.defaultWritePermissions(statuses: statuses)
-    isAuthorized = writePermissions.allSatisfy { $0.status == .sharingAuthorized }
+    if permissions != writePermissions { writePermissions = permissions }
+    if !canRequestAccess { errorMessage = nil }
   }
 
-  func requestAuthorization() async throws {
-    guard HKHealthStore.isHealthDataAvailable() else {
-      throw HealthKitError.notAvailable
-    }
-
-    let types = try writableTypes()
-    try await requestAuthorization(toShare: types)
-
-    refreshAuthorizationStatus()
-    errorMessage = nil
-  }
-
+  /// Only an explicit action in setup or Settings can present the Health sheet.
+  /// Both screens use the same request state, including across scene changes.
   func manageWriteAccess() async {
-    #if DEBUG
-    // Screenshot fixtures grant synthetic access instead of opening the system sheet.
-    if usesScreenshotFixture {
-      applyScreenshotAuthorization()
-      return
-    }
-    #endif
+    guard !isRequestingAccess else { return }
+    refreshAuthorizationStatus()
+    guard canRequestAccess else { return }
+
+    isRequestingAccess = true
+    errorMessage = nil
+    defer { isRequestingAccess = false }
     do {
-      guard HKHealthStore.isHealthDataAvailable() else {
-        throw HealthKitError.notAvailable
-      }
-
-      let types = try writableTypes()
-      let requestStatus = try await healthStore.statusForAuthorizationRequest(toShare: types, read: [])
-
-      switch requestStatus {
-      case .shouldRequest, .unknown:
-        do {
-          try await requestAuthorization(toShare: types)
-          refreshAuthorizationStatus()
-          if isAuthorized {
-            errorMessage = nil
-            diagnostics?.record(source: .health, title: "Health write access authorized")
-          } else {
-            errorMessage = nil
-            diagnostics?.record(
-              source: .health,
-              severity: .warning,
-              title: "Health authorization incomplete",
-              message: "The authorization sheet completed but not all requested write permissions are authorized."
-            )
-          }
-        } catch {
-          refreshAuthorizationStatus()
-          errorMessage = nil
-          diagnostics?.record(error: error, source: .health, title: "Health authorization request failed")
-        }
-      case .unnecessary:
-        refreshAuthorizationStatus()
-        errorMessage = nil
-        diagnostics?.record(source: .health, title: "Health permissions already decided")
-      @unknown default:
-        refreshAuthorizationStatus()
-        errorMessage = nil
-        diagnostics?.record(source: .health, severity: .warning, title: "Unknown Health authorization request status")
-      }
+      let types = Set<HKSampleType>(HealthWriteSampleKind.allCases.map(\.quantityType))
+      try await persistence.requestWriteAuthorization(for: types)
+      // A completed sheet says nothing about the user's individual choices.
+      refreshAuthorizationStatus()
+      let granted = writePermissions.allSatisfy { $0.status == .sharingAuthorized }
+      diagnostics?.record(source: .health, severity: granted ? .info : .warning,
+                          title: granted ? "Health write access authorized" : "Health authorization incomplete")
     } catch {
-      errorMessage = "Apple Health access could not be updated."
-      diagnostics?.record(error: error, source: .health, title: "Health access management failed")
-    }
-  }
-
-  private func requestAuthorization(toShare types: Set<HKSampleType>) async throws {
-    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-      healthStore.requestAuthorization(toShare: types, read: []) { success, error in
-        if let error {
-          continuation.resume(throwing: error)
-        } else if success {
-          continuation.resume()
-        } else {
-          continuation.resume(throwing: HealthKitError.authorizationDenied)
-        }
+      refreshAuthorizationStatus()
+      if canRequestAccess {
+        errorMessage = String(localized: "PumpSync couldn’t request Apple Health access. Try again.")
       }
+      diagnostics?.record(error: error, source: .health, title: "Health authorization request failed")
     }
   }
 
@@ -275,29 +217,6 @@ final class HealthKitService {
     return writtenSamples
   }
 
-  private func writableTypes() throws -> Set<HKSampleType> {
-    let types = writableTypePairs().map(\.type)
-    guard types.count == HealthWriteSampleKind.allCases.count else {
-      throw HealthKitError.unsupportedSampleType
-    }
-
-    return Set(types)
-  }
-
-  private func writableTypePairs() -> [(kind: HealthWriteSampleKind, type: HKSampleType)] {
-    var pairs: [(kind: HealthWriteSampleKind, type: HKSampleType)] = []
-
-    if let insulin = HKObjectType.quantityType(forIdentifier: .insulinDelivery) {
-      pairs.append((.insulinDelivery, insulin))
-    }
-
-    if let carbohydrates = HKObjectType.quantityType(forIdentifier: .dietaryCarbohydrates) {
-      pairs.append((.dietaryCarbohydrates, carbohydrates))
-    }
-
-    return pairs
-  }
-
   private func makeHealthKitSample(from sample: SampleDTO, convertedValue: Decimal) -> HKQuantitySample? {
     switch sample.type {
     case "insulin.bolus":
@@ -325,9 +244,7 @@ final class HealthKitService {
   }
 
   private func insulinSample(_ sample: SampleDTO, reason: HKInsulinDeliveryReason, convertedValue: Decimal) -> HKQuantitySample? {
-    guard let type = HKObjectType.quantityType(forIdentifier: .insulinDelivery) else {
-      return nil
-    }
+    let type = HealthWriteSampleKind.insulinDelivery.quantityType
 
     let quantity = HKQuantity(unit: .internationalUnit(), doubleValue: decimalToDouble(convertedValue))
     var metadata = healthKitMetadata(for: sample)
@@ -343,9 +260,7 @@ final class HealthKitService {
   }
 
   private func carbohydrateSample(_ sample: SampleDTO) -> HKQuantitySample? {
-    guard let type = HKObjectType.quantityType(forIdentifier: .dietaryCarbohydrates) else {
-      return nil
-    }
+    let type = HealthWriteSampleKind.dietaryCarbohydrates.quantityType
 
     let quantity = HKQuantity(unit: .gram(), doubleValue: decimalToDouble(sample.value))
 
@@ -401,46 +316,34 @@ private extension HealthWriteAccessStatus {
 }
 
 enum HealthKitError: LocalizedError {
-  case notAvailable
   case authorizationDenied
-  case unsupportedSampleType
   case writeFailed
 
   var errorDescription: String? {
     switch self {
-    case .notAvailable:
-      return "Health data is not available on this device."
     case .authorizationDenied:
       return "Apple Health authorization was not granted."
-    case .unsupportedSampleType:
-      return "The required Apple Health sample types are unavailable."
     case .writeFailed:
       return "Apple Health did not confirm the write."
     }
   }
 }
 
-#if DEBUG
-extension HealthKitService {
-  func applyScreenshotAuthorization(granted: Bool = true, deniedTypes: Set<HealthWriteSampleKind> = []) {
-    usesScreenshotFixture = true
-    writePermissions = HealthWritePermission.defaultWritePermissions(
-      statuses: Dictionary(
-        uniqueKeysWithValues: HealthWriteSampleKind.allCases.map { kind in
-          (kind, deniedTypes.contains(kind) ? .sharingDenied : (granted ? .sharingAuthorized : .notDetermined))
-        }
-      )
-    )
-    isAuthorized = writePermissions.allSatisfy { $0.status == .sharingAuthorized }
-    errorMessage = nil
+private extension HealthWriteSampleKind {
+  var quantityType: HKQuantityType {
+    switch self {
+    case .insulinDelivery: HKQuantityType(.insulinDelivery)
+    case .dietaryCarbohydrates: HKQuantityType(.dietaryCarbohydrates)
+    }
   }
 }
-#endif
 
 /// Production persistence boundary; policy validation occurs on the caller's
 /// main actor immediately before submission, with no suspension in between.
 @MainActor
 protocol HealthSamplePersisting {
+  var isHealthDataAvailable: Bool { get }
+  func requestWriteAuthorization(for types: Set<HKSampleType>) async throws
   func authorizationStatus(for type: HKObjectType) -> HKAuthorizationStatus
   func save(_ samples: [HKQuantitySample], completion: @escaping @Sendable (Bool, Error?) -> Void)
 }
@@ -448,6 +351,10 @@ protocol HealthSamplePersisting {
 @MainActor
 private final class HealthStorePersistence: HealthSamplePersisting {
   private let store = HKHealthStore()
+  var isHealthDataAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
+  func requestWriteAuthorization(for types: Set<HKSampleType>) async throws {
+    try await store.requestAuthorization(toShare: types, read: [])
+  }
   func authorizationStatus(for type: HKObjectType) -> HKAuthorizationStatus { store.authorizationStatus(for: type) }
   func save(_ samples: [HKQuantitySample], completion: @escaping @Sendable (Bool, Error?) -> Void) {
     store.save(samples, withCompletion: completion)
