@@ -47,14 +47,13 @@ extension PumpSyncUITests {
             // Follow the list in reading order. At large text sizes the rows
             // below the summary may not exist before the first scroll.
             revealFormControl(app.staticTexts["PreviewSafetyNotice"], in: app)
-            for label in ["Start", "End"] {
-                let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
-                revealFormControl(row, in: app)
-            }
-            // iOS 26 can expose a second, non-interactive "Time zone" label
-            // underneath the LabeledContent row. Verify the announced value too.
-            let zone = TimeZone.current.identifier
-            revealLabeledRow("Time zone", value: zone, in: app)
+            // At larger text sizes iOS 26 exposes the individual headings
+            // underneath each row. Find the accessible row with its actual value.
+            let start = Date(timeIntervalSince1970: 1_791_158_400)
+            let end = start.addingTimeInterval(86_400)
+            revealLabeledRow("Start", value: start.formatted(date: .abbreviated, time: .shortened), in: app)
+            revealLabeledRow("End", value: end.formatted(date: .abbreviated, time: .shortened), in: app)
+            revealLabeledRow("Time zone", value: TimeZone.current.identifier, in: app)
             XCTAssertFalse(app.buttons["Time range"].exists)
             XCTAssertTrue(refresh.isHittable)
             attachScreenshot(named: "review-source-" + state + "-range", from: app)
