@@ -146,6 +146,7 @@ extension PumpSyncUITests {
         XCTAssertFalse(choice.isSelected)
         let focused = try voiceOver.currentSpeech().utterance
         XCTAssertTrue(focused.contains("U-200") && focused.contains("Button"), focused)
+        let startingFrame = choice.frame
         attachScreenshot(named: "voiceover-before-concentration-change", from: app)
         choice.doubleTap()
         let confirm = app.buttons["Use U-200"].firstMatch
@@ -173,6 +174,18 @@ extension PumpSyncUITests {
         print("VOICEOVER concentration-selected: \(concentrationSpeech)")
         XCTAssertEqual(concentrationSpeech.components(separatedBy: "U-200").count - 1, 1)
         XCTAssertTrue(concentrationSpeech.localizedCaseInsensitiveContains("selected"))
+        // Speech can return before the form finishes scrolling behind the dialog.
+        let viewport = app.visibleContentFrame()
+        if viewport.contains(startingFrame) {
+            let deadline = ContinuousClock.now + .seconds(5)
+            var selectedFrame = choice.frame
+            while !viewport.contains(selectedFrame), ContinuousClock.now < deadline {
+                RunLoop.current.run(until: Date.now.addingTimeInterval(0.2))
+                selectedFrame = choice.frame
+            }
+            print("VOICEOVER choice before=\(startingFrame) after=\(selectedFrame) visible=\(viewport)")
+            XCTAssertTrue(viewport.contains(selectedFrame), "A visible choice should stay in view after confirmation")
+        }
         attachScreenshot(named: "voiceover-picker-selections", from: app)
         try focusVoiceOver("Insulin concentration", alsoContaining: "Heading", backwards: true)
     }
@@ -422,7 +435,13 @@ extension PumpSyncUITests {
                 if additionalText != nil { print("VOICEOVER matching \(text): \(speech)") }
                 if additionalText.map({ speech.localizedCaseInsensitiveContains($0) }) ?? true { return }
             }
-            let next = try moveVoiceOver(from: speech, backwards: reverse)
+            var next = try sendVoiceOverGesture(backwards: reverse)
+            if next == speech {
+                // VoiceOver can repeat the first item as it starts up. Verify the
+                // boundary with a second navigation gesture before changing direction.
+                print("VOICEOVER checking boundary while looking for \(text): \(speech)")
+                next = try sendVoiceOverGesture(backwards: reverse)
+            }
             if next == speech {
                 if reachedBoundary { break }
                 reachedBoundary = true
@@ -556,7 +575,9 @@ extension PumpSyncUITests {
         let note = app.staticTexts["TandemRegionDisclosure"].label
         XCTAssertTrue(note.contains("US and EU servers") && note.contains("email and password") && note.contains("Keychain"))
         let connect = try XCTUnwrap(speech.firstIndex { $0.contains("Connect") && $0.contains("Button") })
-        XCTAssertLessThan(password, disclosure)
+        let show = try XCTUnwrap(speech.firstIndex { $0.contains("Show password") && $0.contains("Button") })
+        XCTAssertLessThan(password, show)
+        XCTAssertLessThan(show, disclosure)
         XCTAssertLessThan(disclosure, connect)
     }
 }
