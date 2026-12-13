@@ -108,7 +108,7 @@ struct DiagnosticEventDetailView: View {
           if let completed = attempt.completedAt {
             LabeledContent("Completed") { Text(fullDate(completed)).foregroundStyle(Color.primary) }
           }
-          if let duration = attempt.durationSeconds {
+          if let duration = attempt.validDurationSeconds {
             LabeledContent("Duration") {
               Text(Duration.seconds(duration).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated)))
                 .foregroundStyle(Color.primary)

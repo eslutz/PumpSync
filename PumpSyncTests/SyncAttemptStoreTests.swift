@@ -3,6 +3,29 @@ import XCTest
 
 @MainActor
 final class SyncAttemptStoreTests: XCTestCase {
+  func testAttemptReportPreservesUTCTimesAndSafelyHandlesInvalidDurations() throws {
+    let start = Date(timeIntervalSince1970: 0)
+    var attempt = SyncAttempt(operationID: UUID(), trigger: .manual, startedAt: start, stage: .validating)
+    XCTAssertTrue(SyncAttemptStore.description(attempt).contains("durationSeconds=pending"))
+    attempt.outcome = .completed
+    attempt.lastObservedAt = start.addingTimeInterval(0.75)
+    attempt.completedAt = start.addingTimeInterval(1.5)
+    attempt.durationSeconds = 1.5
+    XCTAssertEqual(attempt.validDurationSeconds, 1.5)
+    let report = SyncAttemptStore.description(attempt)
+    XCTAssertTrue(report.contains("startedAt=1970-01-01T00:00:00Z"))
+    XCTAssertTrue(report.contains("lastObservedAt=1970-01-01T00:00:00Z"))
+    XCTAssertTrue(report.contains("completedAt=1970-01-01T00:00:01Z"))
+    XCTAssertTrue(report.contains("durationSeconds=1 "))
+    for duration in [-1, Double(Int.max), 1e200] {
+      attempt.durationSeconds = duration
+      let decoded = try JSONDecoder().decode(SyncAttempt.self, from: JSONEncoder().encode(attempt))
+      XCTAssertEqual(decoded.operationID, attempt.operationID)
+      XCTAssertNil(decoded.validDurationSeconds)
+      XCTAssertTrue(SyncAttemptStore.description(decoded).contains("durationSeconds=unknown"))
+    }
+  }
+
   func testRestartInterruptsActiveAttempt() throws {
     let suite = "AttemptRestart.\(UUID())"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
