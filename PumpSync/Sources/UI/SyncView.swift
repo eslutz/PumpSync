@@ -200,6 +200,15 @@ struct SyncView: View {
     // Each setup screen leads with its own step indicator and title. The tab bar stays so the
     // privacy policy and diagnostics in Settings remain reachable before setup finishes.
     .toolbar(.hidden, for: .navigationBar)
+    // Without a navigation bar, the form scrolls under the clock. Extend its
+    // background into just the top inset, leaving both bottom bars unobstructed.
+    .overlay(alignment: .top) {
+      Color.groupedBackground
+        .ignoresSafeArea(edges: .top)
+        .frame(height: 0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
   }
 
   private func setupProgress(for step: SetupStep, available: SetupStep) -> SetupStepIndicator {
