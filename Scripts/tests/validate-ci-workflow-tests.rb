@@ -4,10 +4,14 @@ require "yaml"
 require "tempfile"
 
 repository_root = File.expand_path("../..", __dir__)
-workflow = YAML.load_file(File.join(repository_root, ".github/workflows/pr-checks.yml"))
+workflow = YAML.safe_load(File.read(File.join(repository_root, ".github/workflows/pr-checks.yml")))
 workflow.fetch("jobs").each do |job_name, job|
   job.fetch("steps").each do |step|
-    if step.fetch("uses", "").start_with?("actions/checkout@") && step.dig("with", "persist-credentials") != false
+    action = step["uses"]
+    if action && !action.start_with?("./") && !action.match?(/@[a-f0-9]{40}\z/)
+      abort "Pin #{action} to the full upstream commit in #{job_name}"
+    end
+    if action&.start_with?("actions/checkout@") && step.dig("with", "persist-credentials") != false
       abort "Checkout must not persist Git credentials in #{job_name}"
     end
     next unless step["run"]
@@ -21,4 +25,4 @@ workflow.fetch("jobs").each do |job_name, job|
     end
   end
 end
-puts "GitHub CI checkout settings and shell syntax passed validation."
+puts "GitHub CI action references, checkout settings and shell syntax passed validation."
