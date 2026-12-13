@@ -158,6 +158,35 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(defaults.string(forKey: "imported-sample-ledger"), "damaged")
   }
 
+  func testRestoredLedgerWithoutItsDeviceKeyBlocksAnOverlappingImport() async throws {
+    let existing = sample("prior")
+    try prepare(samples: [existing])
+    let initial = await coordinator.run(reason: .manual)
+    XCTAssertEqual(initial, .completed)
+    let watermark = try XCTUnwrap(metadata.metadata.syncWatermark)
+    let success = try XCTUnwrap(metadata.metadata.lastSuccessfulSyncAt)
+    let key = "imported-sample-ledger-hmac-key"
+    let savedKey = try XCTUnwrap(keychain.readData(account: key))
+    try keychain.delete(account: key)
+    ledger = ImportedSampleLedger(keychain: keychain, defaults: defaults)
+    coordinator = makeCoordinator(health: health, ledger: ledger)
+    let next = sample("new")
+    await source.setResult(.success(.init(samples: [existing, next], effectiveMinDate: watermark,
+      effectiveMaxDate: boundary.addingTimeInterval(60), dataSourceMode: .tandemSource)))
+    let blocked = await coordinator.run(reason: .manual)
+    XCTAssertEqual(blocked, .failed)
+    XCTAssertEqual(health.savedConcentrations.count, 1, "The second batch must not be sent to Health")
+    XCTAssertNil(try keychain.readData(account: key))
+    XCTAssertEqual(metadata.metadata.syncWatermark, watermark)
+    XCTAssertEqual(metadata.metadata.lastSuccessfulSyncAt, success)
+    XCTAssertEqual(metadata.metadata.lastErrorMessage, HealthImportError.unreadableLedger.localizedDescription)
+
+    try keychain.writeData(savedKey, account: key)
+    let resumed = await coordinator.run(reason: .manual)
+    XCTAssertEqual(resumed, .completed)
+    XCTAssertEqual(health.savedSamples, [next])
+  }
+
   func testRefreshEligibilityFollowsSetupAndTheValidatedOwner() async throws {
     let persistence = FailingTandemPersistence()
     defer { try? persistence.keychain.deleteAll() }

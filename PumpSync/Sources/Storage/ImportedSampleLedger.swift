@@ -52,13 +52,23 @@ final class ImportedSampleLedger {
 
   private func loadLedger(now: Date = Date()) throws -> [String: TimeInterval] {
     guard let value = defaults.object(forKey: Self.defaultsKey) else { return [:] }
-    guard let stored = value as? [String: Any] else { throw HealthImportError.unreadableLedger }
+    guard let stored = value as? [String: Any], stored.keys.allSatisfy(Self.isDigest) else {
+      throw HealthImportError.unreadableLedger
+    }
     // The digest establishes membership. A missing retention date must
     // never make a known record, or its neighbors, look new to HealthKit.
     return stored.mapValues { value in
       guard let timestamp = value as? TimeInterval, timestamp.isFinite else { return now.timeIntervalSince1970 }
       return timestamp
     }
+  }
+
+  // Both the existing release and the current writer use 32 bytes of
+  // lowercase hexadecimal. A malformed key can hide a previously saved sample.
+  nonisolated private static func isDigest(_ key: String) -> Bool {
+    let numbers = UInt8(ascii: "0")...UInt8(ascii: "9")
+    let letters = UInt8(ascii: "a")...UInt8(ascii: "f")
+    return key.utf8.count == 64 && key.utf8.allSatisfy { numbers.contains($0) || letters.contains($0) }
   }
 
   private func prune(_ ledger: [String: TimeInterval], now: Date, protecting protected: Set<String>) -> [String: TimeInterval] {
@@ -117,6 +127,9 @@ final class ImportedSampleLedger {
       guard data.count == 32 else { throw HealthImportError.unreadableLedger }
       key = SymmetricKey(data: data)
     } else {
+      // Device-only keys may be absent after a restore. A fresh key cannot
+      // match an existing ledger. Preserve it and block before writing to Health.
+      guard try loadLedger().isEmpty else { throw HealthImportError.unreadableLedger }
       key = SymmetricKey(size: .bits256)
       let data = key.withUnsafeBytes { Data($0) }
       try keychain.writeData(data, account: Self.hmacKeyAccount)

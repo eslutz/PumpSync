@@ -90,22 +90,27 @@ final class ImportedSampleLedgerTests: XCTestCase {
   func testPruneCapsRetainedEntriesToNewestByTimestamp() async throws {
     // Seed the existing ledger so this test isolates pruning from hashing.
     let defaultsKey = "imported-sample-ledger"
-    let defaults = UserDefaults(suiteName: "ImportedSampleLedgerTests-\(UUID().uuidString)")!
+    let name = "LedgerPrune.\(UUID())"
+    let defaults = UserDefaults(suiteName: name)!
+    let keychain = SecureKeychainStore(service: name)
+    defer {
+      try? keychain.deleteAll()
+      defaults.removePersistentDomain(forName: name)
+    }
+    try keychain.writeData(Data(0..<32), account: "imported-sample-ledger-hmac-key")
     let baseTimestamp: TimeInterval = 1_000_000
-    let seeded = Dictionary(uniqueKeysWithValues: (0..<5000).map { ("dummy-\($0)", baseTimestamp + Double($0)) })
+    func digest(_ index: Int) -> String { String(format: "%064x", index) }
+    let seeded = Dictionary(uniqueKeysWithValues: (0..<5000).map { (digest($0), baseTimestamp + Double($0)) })
     defaults.set(seeded, forKey: defaultsKey)
 
-    let ledger = ImportedSampleLedger(
-      keychain: SecureKeychainStore(service: "dev.ericslutz.PumpSyncTests.\(UUID().uuidString)"),
-      defaults: defaults
-    )
+    let ledger = ImportedSampleLedger(keychain: keychain, defaults: defaults)
     try await ledger.recordImported([sample(externalId: "newest-sample")], importedAt: Date(timeIntervalSince1970: baseTimestamp + 10_000))
 
     let stored = defaults.dictionary(forKey: defaultsKey) as? [String: TimeInterval]
 
     XCTAssertEqual(stored?.count, 5000, "the ledger should still be capped at its 5000-entry limit")
-    XCTAssertNil(stored?["dummy-0"], "the oldest entry should have been evicted to make room for the new one")
-    XCTAssertNotNil(stored?["dummy-4999"], "recently-seen entries should be retained over older ones")
+    XCTAssertNil(stored?[digest(0)], "the oldest entry should have been evicted to make room for the new one")
+    XCTAssertNotNil(stored?[digest(4999)], "recently-seen entries should be retained over older ones")
   }
 
   func testDigestsRemainCompatibleWithThePreviousRelease() async throws {
@@ -127,6 +132,63 @@ final class ImportedSampleLedgerTests: XCTestCase {
     XCTAssertTrue(unseen.isEmpty)
     try await ledger.recordImported([item])
     XCTAssertEqual(defaults.dictionary(forKey: "imported-sample-ledger")?.count, 1)
+  }
+
+  func testLostDeviceKeyDoesNotSilentlyReplaceTheLedgerOnRelaunch() async throws {
+    let name = "LedgerMissingKey.\(UUID())"
+    let keychain = SecureKeychainStore(service: name)
+    let defaults = UserDefaults(suiteName: name)!
+    defer {
+      try? keychain.deleteAll()
+      defaults.removePersistentDomain(forName: name)
+    }
+    let key = "imported-sample-ledger-hmac-key"
+    let storage = "imported-sample-ledger"
+    let item = sample(externalId: "existing")
+    try await ImportedSampleLedger(keychain: keychain, defaults: defaults).recordImported([item])
+    let saved = try XCTUnwrap(defaults.dictionary(forKey: storage) as? [String: Double])
+    let originalKey = try XCTUnwrap(keychain.readData(account: key))
+    try keychain.delete(account: key)
+    let ledger = ImportedSampleLedger(keychain: keychain, defaults: defaults)
+    do {
+      _ = try await ledger.filterUnseen([item])
+      XCTFail("A missing key must not make a saved record look new")
+    } catch HealthImportError.unreadableLedger {}
+    do {
+      try await ledger.recordImported([item])
+      XCTFail("Never append incompatible digests to the saved ledger")
+    } catch HealthImportError.unreadableLedger {}
+    XCTAssertNil(try keychain.readData(account: key))
+    XCTAssertEqual(defaults.dictionary(forKey: storage) as? [String: Double], saved)
+
+    try keychain.writeData(originalKey, account: key)
+    let unseen = try await ledger.filterUnseen([item])
+    XCTAssertTrue(unseen.isEmpty)
+  }
+
+  func testInvalidDigestDoesNotPassAsAnEmptyOrPartialLedger() async throws {
+    let name = "MalformedLedger.\(UUID())"
+    let keychain = SecureKeychainStore(service: name)
+    let defaults = UserDefaults(suiteName: name)!
+    defer {
+      try? keychain.deleteAll()
+      defaults.removePersistentDomain(forName: name)
+    }
+    let storage = "imported-sample-ledger"
+    let ledger = ImportedSampleLedger(keychain: keychain, defaults: defaults)
+    let item = sample(externalId: "existing")
+    try await ledger.recordImported([item])
+    let original = try XCTUnwrap(defaults.dictionary(forKey: storage) as? [String: Double])
+    for invalid in [String(repeating: "z", count: 64), String(repeating: "0", count: 63), ""] {
+      var damaged = original
+      damaged[invalid] = 100
+      defaults.set(damaged, forKey: storage)
+      do {
+        _ = try await ledger.filterUnseen([sample(externalId: "new")])
+        XCTFail("Invalid digests must stop the import")
+      } catch HealthImportError.unreadableLedger {}
+      XCTAssertEqual(defaults.dictionary(forKey: storage) as? [String: Double], damaged)
+    }
   }
 
   func testDamagedTimestampCannotHideOtherDeduplicationEntries() async throws {
