@@ -30,7 +30,7 @@ Validate each claimed feature against these tasks in the iPhone tab bar layout a
 
 Use current iOS and iPadOS simulators, and repeat on a physical iPhone before release. For simulator checks, follow the [local simulator selection policy](../../AGENTS.md#local-simulator-selection).
 
-- **VoiceOver:** complete the task matrix with spoken VoiceOver on a physical iPhone. Confirm reading order, labels, values, hints, selected states and actions make sense, and that sync progress and results are announced.
+- **VoiceOver:** complete the task matrix with spoken VoiceOver on a physical iPhone. Confirm reading order, labels, values, hints, selected states and actions make sense, and that sync progress and results are announced. On a physical iPhone Duo, use VoiceOver to select **Past 7 days** on the cover and inner displays. Confirm the checkmark and spoken selection before starting the first import. Repeat after rotating and partially folding the phone.
 - **Voice Control:** complete the task matrix by voice only. Use visible control names where possible and "Show numbers" for forms.
 - **Larger Text:** test standard, large and the largest accessibility text sizes. Text wraps, rows grow, and every control, including the last row on each screen, stays reachable.
 - **Dark Interface:** test light and dark appearance. All text and controls stay legible.
@@ -40,7 +40,9 @@ Use current iOS and iPadOS simulators, and repeat on a physical iPhone before re
 
 ## Automated coverage
 
-Run `bash Scripts/ios/run-full-tests.sh` for the full suite on iPhone SE. Run the iPad layout and split view tests separately on an iPad. The UI tests cover these tasks.
+Run `bash Scripts/ios/run-full-tests.sh` for the full suite on iPhone SE. Run the iPad layout and split view tests separately on an iPad. The [XCTest VoiceOver service](https://developer.apple.com/documentation/xcuiautomation/xcuivoiceoverservice) requires iOS or iPadOS 27 or later. Its tests report a skip on 26. Use the accessibility audits there and verify spoken interactions manually.
+
+The UI tests cover these tasks.
 
 - VoiceOver labels, focus and navigation for sync states, recovery, settings destinations, concentration selection, diagnostics and source data.
 - Xcode accessibility audits of core screens, saved settings and sign-in recovery, the Tandem account, performance details and empty logs.

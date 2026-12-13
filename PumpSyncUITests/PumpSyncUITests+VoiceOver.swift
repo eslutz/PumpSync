@@ -2,8 +2,14 @@ import UIKit
 import XCTest
 
 extension PumpSyncUITests {
-    @available(iOS 27.0, *)
+    // XCTest can invoke explicitly selected methods even when they have
+    // an @available annotation. Gate the automation service at runtime.
+    private var unsupportedVoiceOverService: XCTSkip {
+        XCTSkip("XCTest's VoiceOver controls require iOS 27 or later.")
+    }
+
     func testVoiceOverSourceDataRefreshAndHealthInstructions() throws {
+        guard #available(iOS 27.0, *) else { throw unsupportedVoiceOverService }
         let voiceOver = XCUIDevice.shared.voiceOverService
         defer { try? voiceOver.disable() }
         let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-preview", "populated"])
@@ -34,8 +40,8 @@ extension PumpSyncUITests {
         XCTAssertTrue(app.buttons["Refresh records"].waitForExistence(timeout: 8))
     }
 
-    @available(iOS 27.0, *)
     func testVoiceOverExplainsHealthAccessBeforeOfferingToOpenHealth() throws {
+        guard #available(iOS 27.0, *) else { throw unsupportedVoiceOverService }
         let voiceOver = XCUIDevice.shared.voiceOverService
         defer { try? voiceOver.disable() }
         try voiceOver.disable()
@@ -54,8 +60,8 @@ extension PumpSyncUITests {
         XCTAssertLessThan(retry, open)
     }
 
-    @available(iOS 27.0, *)
     func testVoiceOverSyncFocusAndSpeech() throws {
+        guard #available(iOS 27.0, *) else { throw unsupportedVoiceOverService }
         let voiceOver = XCUIDevice.shared.voiceOverService
         defer { try? voiceOver.disable() }
         try voiceOver.disable()
@@ -73,8 +79,8 @@ extension PumpSyncUITests {
         XCTAssertTrue(speech.contains { $0.contains("selected Sync Tab") })
     }
 
-    @available(iOS 27.0, *)
     func testVoiceOverPickerAndSettingsNavigation() throws {
+        guard #available(iOS 27.0, *) else { throw unsupportedVoiceOverService }
         let voiceOver = XCUIDevice.shared.voiceOverService
         defer { try? voiceOver.disable() }
         try voiceOver.disable()
@@ -124,8 +130,8 @@ extension PumpSyncUITests {
         XCTAssertEqual(range.components(separatedBy: "Past 7 days").count - 1, 1, range, file: file, line: line)
     }
 
-    @available(iOS 27.0, *)
     func testVoiceOverConcentrationSelection() throws {
+        guard #available(iOS 27.0, *) else { throw unsupportedVoiceOverService }
         let voiceOver = XCUIDevice.shared.voiceOverService
         defer { try? voiceOver.disable() }
         let app = launchScreenshotFixture()
@@ -157,8 +163,8 @@ extension PumpSyncUITests {
         try focusVoiceOver("Insulin concentration", alsoContaining: "Heading", backwards: true)
     }
 
-    @available(iOS 27.0, *)
     func testVoiceOverSettingsDestinations() throws {
+        guard #available(iOS 27.0, *) else { throw unsupportedVoiceOverService }
         let voiceOver = XCUIDevice.shared.voiceOverService
         defer { try? voiceOver.disable() }
         try voiceOver.disable()
@@ -199,8 +205,8 @@ extension PumpSyncUITests {
         }
     }
 
-    @available(iOS 27.0, *)
     func testVoiceOverSavedSettingsAndSignInRecovery() throws {
+        guard #available(iOS 27.0, *) else { throw unsupportedVoiceOverService }
         let voiceOver = XCUIDevice.shared.voiceOverService
         defer { try? voiceOver.disable() }
         for (fixture, heading, action) in [
@@ -224,8 +230,8 @@ extension PumpSyncUITests {
         }
     }
 
-    @available(iOS 27.0, *)
     func testVoiceOverDiagnosticsAndSourceData() throws {
+        guard #available(iOS 27.0, *) else { throw unsupportedVoiceOverService }
         let voiceOver = XCUIDevice.shared.voiceOverService
         defer { try? voiceOver.disable() }
         try voiceOver.disable()
@@ -293,8 +299,8 @@ extension PumpSyncUITests {
         try recordVoiceOverScreen("source-data-recovery", maximum: 20)
     }
 
-    @available(iOS 27.0, *)
     func testVoiceOverSyncStates() throws {
+        guard #available(iOS 27.0, *) else { throw unsupportedVoiceOverService }
         let voiceOver = XCUIDevice.shared.voiceOverService
         defer { try? voiceOver.disable() }
         for (argument, name) in [
@@ -415,8 +421,8 @@ extension PumpSyncUITests {
 
     /// In the Settings split view, choosing a page with VoiceOver moves focus from the list row to the page's title, both
     /// for another page and for the page already shown, which goes back to its top.
-    @available(iOS 27.0, *)
     func testVoiceOverSettingsSplitViewFocusesTheChosenPage() throws {
+        guard #available(iOS 27.0, *) else { throw unsupportedVoiceOverService }
         guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("The Settings split view needs an iPad") }
         let voiceOver = XCUIDevice.shared.voiceOverService
         defer { try? voiceOver.disable() }
@@ -473,8 +479,8 @@ extension PumpSyncUITests {
             "VoiceOver moves to the chosen page's title: \(speech)", file: file, line: line)
     }
 
-    @available(iOS 27.0, *)
     func testVoiceOverNamesTandemFieldsAndAnnouncesTheRegionalDisclosure() throws {
+        guard #available(iOS 27.0, *) else { throw unsupportedVoiceOverService }
         let voiceOver = XCUIDevice.shared.voiceOverService
         defer { try? voiceOver.disable() }
         try voiceOver.disable()
