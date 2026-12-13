@@ -116,6 +116,7 @@ final class PumpSyncUITests: XCTestCase {
     _ = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-recent-syncs"])
     try enableVoiceOver()
     let speech = try recordVoiceOverScreen("sync-ready", maximum: 24)
+    try assertSingleHistoryRange(in: speech)
     let newest = try XCTUnwrap(speech.firstIndex { $0.localizedCaseInsensitiveContains("39 records saved") })
     let earlier = try XCTUnwrap(speech.firstIndex { $0.localizedCaseInsensitiveContains("no new records") })
     XCTAssertLessThan(newest, earlier)
@@ -153,7 +154,14 @@ final class PumpSyncUITests: XCTestCase {
     try focusVoiceOver("Settings Tab")
     app.tabDestination("Settings").doubleTap()
     XCTAssertTrue(app.buttons["TandemAccountLink"].waitForExistence(timeout: 5))
-    try recordVoiceOverScreen("settings", maximum: 28)
+    let settingsSpeech = try recordVoiceOverScreen("settings", maximum: 28)
+    try assertSingleHistoryRange(in: settingsSpeech)
+  }
+
+  private func assertSingleHistoryRange(in speech: [String], file: StaticString = #filePath, line: UInt = #line) throws {
+    let range = try XCTUnwrap(speech.first { $0.contains("Show history for") }, file: file, line: line)
+    XCTAssertEqual(range.components(separatedBy: "Show history for").count - 1, 1, range, file: file, line: line)
+    XCTAssertEqual(range.components(separatedBy: "Past 7 days").count - 1, 1, range, file: file, line: line)
   }
 
   @available(iOS 27.0, *)
@@ -697,8 +705,13 @@ final class PumpSyncUITests: XCTestCase {
     navigate(to: "Settings", in: app)
     let picker = app.buttons["SyncHistoryRangePicker"]
     revealFormControl(picker, in: app)
-    XCTAssertTrue(picker.label.contains("Show history for"))
-    XCTAssertEqual(picker.value as? String, "Past 7 days")
+    // SwiftUI may put the selection in the menu label or its value.
+    func assertSelection(_ expected: String, file: StaticString = #filePath, line: UInt = #line) {
+      let text = [picker.label, picker.value as? String].compactMap { $0 }.joined(separator: " ")
+      XCTAssertEqual(text.components(separatedBy: "Show history for").count - 1, 1, text, file: file, line: line)
+      XCTAssertEqual(text.components(separatedBy: expected).count - 1, 1, text, file: file, line: line)
+    }
+    assertSelection("Past 7 days")
 
     picker.tap()
     app.buttons["Past 14 days"].tap()
@@ -710,13 +723,16 @@ final class PumpSyncUITests: XCTestCase {
 
     navigate(to: "Settings", in: app)
     revealFormControl(picker, in: app)
-    XCTAssertEqual(picker.value as? String, "Past 14 days")
+    assertSelection("Past 14 days")
     picker.tap()
     app.buttons["Past 30 days"].tap()
     navigate(to: "Sync", in: app)
     let twentyOneDaysAgo = app.buttons["RecentSyncRow6"]
     revealFormControl(twentyOneDaysAgo, in: app)
     XCTAssertTrue(twentyOneDaysAgo.label.contains("21 records saved"))
+    navigate(to: "Settings", in: app)
+    revealFormControl(picker, in: app)
+    assertSelection("Past 30 days")
   }
 
   func testRecentSyncsInLandscapeWithDarkAppearance() async throws {

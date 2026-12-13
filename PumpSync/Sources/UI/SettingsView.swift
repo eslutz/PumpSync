@@ -196,7 +196,7 @@ private struct SettingsList: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .pickerStyle(.menu)
-        .accessibilityValue(Text(syncHistoryRange.title))
+        // The native picker already announces its selection in a Form.
         .accessibilityIdentifier("SyncHistoryRangePicker")
       } header: {
         Text("Imports")
