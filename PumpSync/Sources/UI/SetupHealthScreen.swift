@@ -69,15 +69,20 @@ struct SetupHealthScreen: View {
     }
     if services.credentialStore.hasValidatedCredentials, let region = services.credentialStore.region {
       Section {
+        let status = Text("Connected to Tandem · \(region.shortTitle)")
         Label {
-          Text("Connected to Tandem · \(region.shortTitle)")
+          status
             .font(.subheadline)
             .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(Color.secondaryText)
         } icon: {
           Image(systemName: "checkmark").foregroundStyle(Color.statusPositive)
         }
+        .modifier(AdaptiveRowLabel())
         .setupBareRow()
+        // iOS 26 can expose the checkmark separately before the status text.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(status)
         .accessibilityIdentifier("SetupConnectedAccount")
       }
       .listSectionSpacing(.compact)

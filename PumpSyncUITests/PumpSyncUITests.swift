@@ -1469,9 +1469,8 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertFalse(app.buttons["SetupStep-1"].exists, "The pre-permission explanation only opens the Health sheet")
     let connection = app.descendants(matching: .any)["SetupConnectedAccount"].firstMatch
     XCTAssertTrue(connection.waitForExistence(timeout: 5))
-    XCTAssertTrue(connection.label.contains("Connected to Tandem"))
-    XCTAssertTrue(connection.label.contains("US"))
-    XCTAssertFalse(connection.label.contains("demo"))
+    XCTAssertEqual(connection.label, "Connected to Tandem · US",
+                   "Expose one connection status without the email or an extra symbol description")
     XCTAssertFalse(app.buttons["Sync now"].exists)
     XCTAssertGreaterThan(health.frame.midY, app.frame.midY)
     XCTAssertFalse(app.navigationBars.buttons["SyncNowButton"].exists)
