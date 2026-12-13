@@ -143,12 +143,23 @@ extension PumpSyncUITests {
         tapBack(in: app)
         tapNavigationLink("Insulin concentration", in: app)
         try enableVoiceOver()
+        let standard = app.buttons["Concentration-U-100"]
         let choice = app.buttons["Concentration-U-200"]
-        XCTAssertTrue(choice.waitForExistence(timeout: 5))
-        try focusVoiceOver("U-200")
+        XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        try focusVoiceOver("U-200", alsoContaining: "Button")
+        XCTAssertTrue(choice.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertFalse(choice.isSelected)
+        let focused = try voiceOver.currentSpeech().utterance
+        XCTAssertTrue(focused.contains("U-200") && focused.contains("Button"), focused)
+        attachScreenshot(named: "voiceover-before-concentration-change", from: app)
         choice.doubleTap()
         let confirm = app.buttons["Use U-200"].firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        guard confirm.waitForExistence(timeout: 5) else {
+            let after = try voiceOver.currentSpeech().utterance
+            recordUIState(named: "voiceover-missing-concentration-confirmation", in: app)
+            return XCTFail("Expected a confirmation after activating the U-200 button. VoiceOver focus: \(after)")
+        }
+        attachScreenshot(named: "voiceover-concentration-confirmation", from: app)
         // The dialog title also contains "Use U-200"; focus the button itself.
         try focusVoiceOver("Use U-200", alsoContaining: "Button")
         confirm.doubleTap()
