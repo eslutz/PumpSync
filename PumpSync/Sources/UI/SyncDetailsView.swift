@@ -50,7 +50,8 @@ struct SyncDetailsView: View {
           }
         }
       } else {
-        ContentUnavailableView("Sync details unavailable", systemImage: "clock.badge.questionmark")
+        UnavailableMessage(title: "Sync details unavailable", systemImage: "clock.badge.questionmark")
+          .padding(.vertical, 24)
       }
     }
     .navigationTitle("Sync details")

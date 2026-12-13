@@ -31,24 +31,23 @@ struct DiagnosticsLogView: View {
           .frame(maxWidth: .infinity, minHeight: 44)
           .listRowBackground(Color.clear)
       } else if let unavailable {
-        ContentUnavailableView("Reports unavailable", systemImage: "exclamationmark.triangle", description: Text(unavailable))
+        UnavailableMessage(title: "Reports unavailable", systemImage: "exclamationmark.triangle", message: Text(unavailable))
+          .padding(.vertical, 24)
       } else if ids.isEmpty {
-        ContentUnavailableView {
-          if destination == .appEvents, hasRetainedEntries {
-            Label("No events for this account", systemImage: destination.systemImage)
-          } else {
-            Label(destination == .appEvents ? "No app events" : "No performance reports", systemImage: destination.systemImage)
-          }
-        } description: {
-          if destination == .appEvents, hasRetainedEntries {
-            Text("Sync events appear here for the current account. You can clear all retained events in Log actions.")
-          } else if destination == .appEvents {
-            Text("App events will appear here as PumpSync runs.")
-          } else {
-            Text("iOS delivers performance reports periodically. A new installation may not have one yet.")
-          }
+        let hasOtherEvents = destination == .appEvents && hasRetainedEntries
+        let title: LocalizedStringKey = hasOtherEvents
+          ? "No events for this account"
+          : destination == .appEvents ? "No app events" : "No reports yet"
+        let message: LocalizedStringKey = if hasOtherEvents {
+          "Sync events appear here for the current account. You can clear all retained events in Log actions."
+        } else if destination == .appEvents {
+          "Events appear as you use PumpSync."
+        } else {
+          "iOS sends reports periodically."
         }
-        .accessibilityIdentifier("EmptyDiagnosticsLog")
+        UnavailableMessage(title: title, systemImage: destination.systemImage, message: Text(message))
+          .padding(.vertical, 24)
+          .accessibilityIdentifier("EmptyDiagnosticsLog")
       } else if case .events(let entries) = log {
         ForEach(DiagnosticEventDay.days(from: entries, calendar: calendar)) { day in
           Section(day.id.formatted(date: .abbreviated, time: .omitted)) {
@@ -107,19 +106,21 @@ struct DiagnosticsLogView: View {
           }
           .accessibilityIdentifier("ShareDiagnosticsLog")
           .disabled(ids.isEmpty || unavailable != nil)
-          Button(destination.clearTitle, systemImage: "trash", role: .destructive) { confirmsClear = true }
-            .accessibilityIdentifier("ClearDiagnosticsLog").disabled(!hasRetainedEntries || unavailable != nil)
+          Button("Clear all", systemImage: "trash", role: .destructive) { confirmsClear = true }
+            .accessibilityLabel(destination == .appEvents ? "Clear all app events" : "Clear all performance reports")
+            .accessibilityIdentifier("ClearDiagnosticsLog")
+            .disabled(!hasRetainedEntries || unavailable != nil)
         }.accessibilityIdentifier("DiagnosticsLogActions")
       }
     }
-    .alert(destination.clearTitle + "?", isPresented: $confirmsClear) {
-      Button(destination.clearTitle, role: .destructive, action: clear)
+    .alert(destination.clearAlertTitle, isPresented: $confirmsClear) {
+      Button("Clear", role: .destructive, action: clear)
       Button("Cancel", role: .cancel) {}
     } message: {
       if destination == .appEvents {
-        Text("This clears all app events on this device, including events from previous accounts. Sync history, sign-ins, performance reports, and Apple Health records remain.")
+        Text("This affects all accounts.")
       } else {
-        Text("This clears all performance reports on this device. Sync history, sign-ins, app events, and Apple Health records remain.")
+        Text("This clears only local reports.")
       }
     }
   }
@@ -136,7 +137,7 @@ enum DiagnosticsLogDestination: String, Identifiable {
   var id: String { rawValue }
   var title: String { self == .appEvents ? "App event log" : "Device performance diagnostics" }
   var systemImage: String { self == .appEvents ? "list.bullet.rectangle" : "waveform.path.ecg" }
-  var clearTitle: String { self == .appEvents ? "Clear app events" : "Clear performance reports" }
+  var clearAlertTitle: LocalizedStringKey { self == .appEvents ? "Clear all events?" : "Clear all reports?" }
 }
 
 private struct DiagnosticEventRow: View {

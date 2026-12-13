@@ -334,11 +334,20 @@ final class PumpSyncUITests: XCTestCase {
       app.buttons["CopyDiagnosticsLog"].tap()
       app.buttons["DiagnosticsLogActions"].tap()
       try enableVoiceOver()
-      try recordVoiceOverScreen(title + "-actions", maximum: 5)
+      let actions = try recordVoiceOverScreen(title + "-actions", maximum: 5)
+      let isEventLog = title == "App event log"
+      let clearAction = isEventLog ? "Clear all app events" : "Clear all performance reports"
+      XCTAssertTrue(actions.contains { $0.contains(clearAction) && $0.contains("Button") })
       try voiceOver.disable()
       app.buttons["ClearDiagnosticsLog"].firstMatch.tap()
       try enableVoiceOver()
-      try recordVoiceOverScreen(title + "-confirmation", maximum: 6)
+      let confirmation = try recordVoiceOverScreen(title + "-confirmation", maximum: 6)
+      let scope = isEventLog ? "all accounts" : "only local reports"
+      let explanation = try XCTUnwrap(confirmation.firstIndex { $0.contains(scope) })
+      for action in ["Cancel Button", "Clear Button"] {
+        let button = try XCTUnwrap(confirmation.firstIndex { $0.contains(action) })
+        XCTAssertLessThan(explanation, button)
+      }
       try focusVoiceOver("Cancel", backwards: true)
       app.buttons["Cancel"].doubleTap()
       XCTAssertTrue(app.buttons["ClearDiagnosticsLog"].waitForNonExistence(timeout: 5))
@@ -347,13 +356,15 @@ final class PumpSyncUITests: XCTestCase {
       app.buttons["DiagnosticsLogActions"].tap()
       app.buttons["ClearDiagnosticsLog"].firstMatch.tap()
       try enableVoiceOver()
-      let clearTitle = title == "App event log" ? "Clear app events" : "Clear performance reports"
-      try focusVoiceOver(clearTitle, alsoContaining: "Button")
-      app.alerts.buttons[clearTitle].firstMatch.doubleTap()
+      try focusVoiceOver("Clear", alsoContaining: "Button")
+      app.alerts.buttons["Clear"].firstMatch.doubleTap()
       XCTAssertTrue(app.descendants(matching: .any)["EmptyDiagnosticsLog"].firstMatch.waitForExistence(timeout: 5))
-      try focusVoiceOver(title == "App event log" ? "No app events" : "No performance reports")
+      let heading = isEventLog ? "No app events" : "No reports yet"
+      try focusVoiceOver(heading)
       let emptySpeech = try recordVoiceOverScreen(title + "-empty", maximum: 12, fromCurrentFocus: true)
-      XCTAssertTrue(emptySpeech.contains { $0.contains("No ") })
+      let emptyMessage = isEventLog ? "Events appear as you use PumpSync" : "iOS sends reports periodically"
+      XCTAssertTrue(emptySpeech.first?.contains(heading) == true)
+      XCTAssertTrue(emptySpeech.dropFirst().first?.contains(emptyMessage) == true)
       try voiceOver.disable()
       app.buttons["DiagnosticsLogActions"].tap()
       XCTAssertFalse(app.buttons["CopyDiagnosticsLog"].isEnabled)
@@ -1160,7 +1171,7 @@ final class PumpSyncUITests: XCTestCase {
     let clear = app.buttons["ClearDiagnosticsLog"].firstMatch
     XCTAssertTrue(clear.isEnabled)
     clear.tap()
-    let confirm = app.alerts.buttons["Clear app events"]
+    let confirm = app.alerts.buttons["Clear"]
     XCTAssertTrue(confirm.waitForExistence(timeout: 5))
     confirm.tap()
     menu.tap()
@@ -1168,7 +1179,9 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertFalse(clear.isEnabled)
   }
 
-  func testDiagnosticsNavigationCopyAndClear() {
+  func testDiagnosticsNavigationCopyAndClear() throws {
+    continueAfterFailure = true
+    defer { continueAfterFailure = false }
     let app = launchScreenshotFixture()
     navigate(to: "Settings", in: app)
     tapNavigationLink("Support and diagnostics", in: app)
@@ -1192,14 +1205,40 @@ final class PumpSyncUITests: XCTestCase {
       XCTAssertTrue(app.buttons["CopyDiagnosticsLog"].wait(for: \.label, toEqual: copiedLabel, timeout: 5))
       app.buttons["ClearDiagnosticsLog"].firstMatch.tap()
       XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 3))
+      let question = identifier == "appEvents" ? "Clear all events?" : "Clear all reports?"
+      XCTAssertTrue(app.alerts[question].exists)
+      let cancel = app.alerts.buttons["Cancel"]
+      let confirm = app.alerts.buttons["Clear"]
       attachScreenshot(named: identifier + "-clear-confirmation", from: app)
-      app.buttons["Cancel"].tap()
+      guard cancel.wait(for: \.isHittable, toEqual: true, timeout: 4),
+            confirm.isHittable else {
+        XCTFail("Both log confirmation actions must be visible and reachable")
+        return
+      }
+      XCTAssertTrue(app.frame.contains(cancel.frame))
+      XCTAssertTrue(app.frame.contains(confirm.frame))
+      let scope = identifier == "appEvents" ? "This affects all accounts." : "This clears only local reports."
+      let message = app.alerts.firstMatch.staticTexts[scope]
+      XCTAssertTrue(message.exists)
+      XCTAssertTrue(app.frame.contains(message.frame))
+      XCTAssertLessThanOrEqual(message.frame.maxY, min(confirm.frame.minY, cancel.frame.minY))
+      cancel.tap()
       XCTAssertFalse(app.descendants(matching: .any)["EmptyDiagnosticsLog"].firstMatch.exists)
       app.buttons["DiagnosticsLogActions"].tap()
       app.buttons["ClearDiagnosticsLog"].firstMatch.tap()
       XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 3))
-      app.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Clear ")).firstMatch.tap()
+      confirm.tap()
       XCTAssertTrue(app.descendants(matching: .any)["EmptyDiagnosticsLog"].firstMatch.waitForExistence(timeout: 5))
+      let heading = identifier == "appEvents" ? "No app events" : "No reports yet"
+      XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", heading)).firstMatch.exists)
+      attachScreenshot(named: identifier + "-empty-state", from: app)
+      try app.performAccessibilityAudit(for: .contrast) { issue in
+        if let element = issue.element, element.exists {
+          print("EMPTY_LOG_CONTRAST \(identifier) \(issue.detailedDescription) \(element.label) \(element.frame)")
+        }
+        return false
+      }
+      try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .trait, .elementDetection, .textClipped, .dynamicType])
       app.buttons["DiagnosticsLogActions"].tap()
       XCTAssertFalse(app.buttons["CopyDiagnosticsLog"].isEnabled)
       dismissLogActions(in: app)
@@ -2696,10 +2735,25 @@ final class PumpSyncUITests: XCTestCase {
   }
 
   private func dismissLogActions(in app: XCUIApplication) {
-    // An untargeted tap on iPad can land inside the anchored menu.
     let copy = app.buttons["CopyDiagnosticsLog"]
-    XCTAssertTrue(copy.exists)
-    app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.75)).tap()
+    XCTAssertTrue(copy.waitForExistence(timeout: 5))
+    // At the largest text sizes the menu can cover most of a compact screen.
+    // Choose the side of the menu with the most space, even on a side toolbar.
+    let menu = copy.frame.union(app.buttons["ShareDiagnosticsLog"].frame)
+      .union(app.buttons["ClearDiagnosticsLog"].firstMatch.frame)
+    let bounds = app.frame
+    let gaps: [(CGFloat, CGPoint)] = [
+      (bounds.maxY - menu.maxY, CGPoint(x: bounds.midX, y: (bounds.maxY + menu.maxY) / 2)),
+      (menu.minY - bounds.minY, CGPoint(x: bounds.midX, y: (bounds.minY + menu.minY) / 2)),
+      (menu.minX - bounds.minX, CGPoint(x: (bounds.minX + menu.minX) / 2, y: bounds.midY)),
+      (bounds.maxX - menu.maxX, CGPoint(x: (bounds.maxX + menu.maxX) / 2, y: bounds.midY))
+    ]
+    guard let (width, point) = gaps.max(by: { $0.0 < $1.0 }), width > 0 else {
+      XCTFail("No space to dismiss the Log actions menu")
+      return
+    }
+    let offset = CGVector(dx: point.x - bounds.minX, dy: point.y - bounds.minY)
+    app.coordinate(withNormalizedOffset: .zero).withOffset(offset).tap()
     XCTAssertTrue(copy.waitForNonExistence(timeout: 5))
   }
 

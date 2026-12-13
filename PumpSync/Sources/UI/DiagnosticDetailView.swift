@@ -83,8 +83,13 @@ struct DiagnosticEventDetailView: View {
     if group.entries.allSatisfy({ $0.isVisible(in: metadata) }) {
       eventDetail
     } else {
-      ContentUnavailableView("Event unavailable", systemImage: "person.crop.circle.badge.questionmark",
-                             description: Text("This event is unavailable for the current account."))
+      Form {
+        UnavailableMessage(title: "Event unavailable", systemImage: "person.crop.circle.badge.questionmark",
+                           message: Text("This event is unavailable for the current account."))
+          .padding(.vertical, 24)
+      }
+      .navigationTitle("Event")
+      .navigationBarTitleDisplayMode(.inline)
     }
   }
 
