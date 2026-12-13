@@ -109,8 +109,7 @@ protocol SyncHealthWriting {
 
 extension HealthKitService: SyncHealthWriting {}
 
-@MainActor
-protocol SyncSampleLedger {
+protocol SyncSampleLedger: Sendable {
   func filterUnseen(_ samples: [SampleDTO]) async throws -> [SampleDTO]
   func recordImported(_ samples: [SampleDTO], importedAt: Date) async throws
 }

@@ -1,29 +1,30 @@
 import CryptoKit
 import Foundation
 
-@MainActor
-final class ImportedSampleLedger {
+/// One actor owns storage, hashing and the read-modify-write sequence.
+/// Neither Keychain IPC nor pruning a full ledger runs on the main actor.
+actor ImportedSampleLedger {
   private static let hmacKeyAccount = "imported-sample-ledger-hmac-key"
   private static let defaultsKey = "imported-sample-ledger"
   private static let maxEntries = 5000
   private static let retentionInterval: TimeInterval = 370 * 24 * 60 * 60
 
   private let keychain: SecureKeychainStore
-  private let defaults: UserDefaults
-  // One Keychain read per ledger instance instead of per digest: filterUnseen
-  // and recordImported both digest every sample, and a synchronous Keychain
-  // round trip per sample stalls the main actor for seconds on a large
-  // initial import.
+  private let defaults: UserDefaults?
+  // One Keychain read per instance. Keep the key available to record a
+  // confirmed write even if the device locks during HealthKit submission.
   private var cachedHmacKey: SymmetricKey?
 
-  init(keychain: SecureKeychainStore, defaults: UserDefaults = .standard) {
+  init(keychain: SecureKeychainStore, suiteName: String? = nil) {
     self.keychain = keychain
-    self.defaults = defaults
+    // Open the domain here so no mutable defaults instance crosses actors.
+    // A failed test-domain open must never fall back to live history.
+    defaults = if let suiteName { UserDefaults(suiteName: suiteName) } else { .standard }
   }
 
-  func filterUnseen(_ samples: [SampleDTO]) async throws -> [SampleDTO] {
+  func filterUnseen(_ samples: [SampleDTO]) throws -> [SampleDTO] {
     guard !samples.isEmpty else { return [] }
-    let digests = await Self.digests(for: samples, key: try hmacKey())
+    let digests = try Self.digests(for: samples, key: hmacKey())
     try Task.checkCancellation()
     let ledger = try loadLedger()
     return zip(samples, digests).compactMap { sample, digest in
@@ -31,11 +32,12 @@ final class ImportedSampleLedger {
     }
   }
 
-  func recordImported(_ samples: [SampleDTO], importedAt: Date = Date()) async throws {
+  func recordImported(_ samples: [SampleDTO], importedAt: Date = Date()) throws {
     guard !samples.isEmpty else { return }
     // A confirmed HealthKit write must be ledgered even if the task has since
-    // been cancelled. Read and commit together after the asynchronous work.
-    let digests = await Self.digests(for: samples, key: try hmacKey())
+    // been cancelled. No suspension points between reading and committing.
+    guard let defaults else { throw HealthImportError.unreadableLedger }
+    let digests = try Self.digests(for: samples, key: hmacKey())
     var ledger = try loadLedger(now: importedAt)
     let timestamp = importedAt.timeIntervalSince1970
     for digest in digests { ledger[digest] = timestamp }
@@ -51,6 +53,7 @@ final class ImportedSampleLedger {
   }
 
   private func loadLedger(now: Date = Date()) throws -> [String: TimeInterval] {
+    guard let defaults else { throw HealthImportError.unreadableLedger }
     guard let value = defaults.object(forKey: Self.defaultsKey) else { return [:] }
     guard let stored = value as? [String: Any], stored.keys.allSatisfy(Self.isDigest) else {
       throw HealthImportError.unreadableLedger
@@ -102,8 +105,7 @@ final class ImportedSampleLedger {
 
   /// Keep the original lowercase hex representation so an upgrade can read
   /// the existing ledger. Avoid allocating a formatted string for every byte.
-  @concurrent
-  private static func digests(for samples: [SampleDTO], key: SymmetricKey) async -> [String] {
+  private static func digests(for samples: [SampleDTO], key: SymmetricKey) -> [String] {
     let digits = Array("0123456789abcdef".utf8)
     return samples.map { sample in
       let code = HMAC<SHA256>.authenticationCode(for: Data(sample.externalId.utf8), using: key)
@@ -130,9 +132,17 @@ final class ImportedSampleLedger {
       // Device-only keys may be absent after a restore. A fresh key cannot
       // match an existing ledger. Preserve it and block before writing to Health.
       guard try loadLedger().isEmpty else { throw HealthImportError.unreadableLedger }
-      key = SymmetricKey(size: .bits256)
-      let data = key.withUnsafeBytes { Data($0) }
-      try keychain.writeData(data, account: Self.hmacKeyAccount)
+      let candidate = SymmetricKey(size: .bits256)
+      let data = candidate.withUnsafeBytes { Data($0) }
+      if try keychain.insertIfAbsent(data, account: Self.hmacKeyAccount) {
+        key = candidate
+      } else {
+        // Another bootstrap won. Never replace a key already in use.
+        guard let existing = try keychain.readData(account: Self.hmacKeyAccount), existing.count == 32 else {
+          throw HealthImportError.unreadableLedger
+        }
+        key = SymmetricKey(data: existing)
+      }
     }
 
     cachedHmacKey = key

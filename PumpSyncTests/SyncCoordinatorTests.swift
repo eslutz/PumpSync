@@ -67,6 +67,7 @@ private final class SubmissionRecordingHealthPersistence: HealthSamplePersisting
   }
 }
 
+@MainActor
 private final class FailingSyncSampleLedger: SyncSampleLedger {
   private(set) var commitCount = 0
   func filterUnseen(_ samples: [SampleDTO]) throws -> [SampleDTO] { samples }
@@ -94,7 +95,7 @@ final class SyncCoordinatorTests: XCTestCase {
                        mode: DataSourceMode = .tandemSource, persistence: (any TandemCredentialPersistence)? = nil) throws {
     account = TandemCredentialStore(keychain: persistence ?? keychain)
     if validated { try account.saveValidated(credentials) }
-    ledger = ImportedSampleLedger(keychain: keychain, defaults: defaults)
+    ledger = ImportedSampleLedger(keychain: keychain, suiteName: suite)
     metadata = SyncMetadataStore(defaults: defaults)
     health = FakeHealthKitService()
     source = DirectImportTestSource(.success(.init(samples: samples, effectiveMinDate: boundary.addingTimeInterval(-86400), effectiveMaxDate: boundary, dataSourceMode: mode)), held: held)
@@ -169,7 +170,7 @@ final class SyncCoordinatorTests: XCTestCase {
     let key = "imported-sample-ledger-hmac-key"
     let savedKey = try XCTUnwrap(keychain.readData(account: key))
     try keychain.delete(account: key)
-    ledger = ImportedSampleLedger(keychain: keychain, defaults: defaults)
+    ledger = ImportedSampleLedger(keychain: keychain, suiteName: suite)
     coordinator = makeCoordinator(health: health, ledger: ledger)
     let next = sample("new")
     await source.setResult(.success(.init(samples: [existing, next], effectiveMinDate: watermark,

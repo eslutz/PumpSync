@@ -27,24 +27,21 @@ struct SecureKeychainStore {
     return data
   }
 
-  func writeData(_ data: Data, account: String) throws {
-    // Upsert (add, then update on duplicate) instead of delete-then-add: a
-    // crash between a delete and the following add would lose the item, and
-    // for the sample-ledger HMAC key that silently orphans the entire dedupe
-    // ledger — re-fetched samples would be re-imported into Apple Health as
-    // duplicates.
+  /// Returns false if this account already exists, preserving the original item.
+  func insertIfAbsent(_ data: Data, account: String) throws -> Bool {
     var addQuery = baseQuery(account: account)
     addQuery[kSecValueData as String] = data
     addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 
     let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
-    if addStatus == errSecSuccess {
-      return
-    }
+    if addStatus == errSecDuplicateItem { return false }
+    guard addStatus == errSecSuccess else { throw KeychainStoreError.unexpectedStatus(addStatus) }
+    return true
+  }
 
-    guard addStatus == errSecDuplicateItem else {
-      throw KeychainStoreError.unexpectedStatus(addStatus)
-    }
+  func writeData(_ data: Data, account: String) throws {
+    // Updating in place keeps the original item intact if the update fails.
+    if try insertIfAbsent(data, account: account) { return }
 
     let updateAttributes: [String: Any] = [
       kSecValueData as String: data,

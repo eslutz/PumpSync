@@ -20,7 +20,7 @@ final class AppServices {
   let foregroundRecovery: ForegroundRecoveryController
   private let metricKitDiagnosticsCollector: MetricKitDiagnosticsCollector
 
-  private init(dataSource: any TandemDataSource, keychain: SecureKeychainStore,
+  private init(dataSource: any TandemDataSource, ledger: ImportedSampleLedger,
                credentialStore: TandemCredentialStore, defaults: UserDefaults,
                fixturePersistence: HealthSamplePersisting? = nil) {
     preferences = defaults
@@ -44,7 +44,6 @@ final class AppServices {
       health = HealthKitService(insulinConcentrationStore: concentration, diagnostics: diagnostics, currentContext: context)
     }
     healthKitService = health
-    let ledger = ImportedSampleLedger(keychain: keychain, defaults: defaults)
     importedSampleLedger = ledger
     let sync = SyncCoordinator(dataSource: dataSource, credentialStore: credentialStore, healthKitService: health,
                                importedSampleLedger: ledger, syncMetadataStore: metadata, diagnostics: diagnostics,
@@ -65,7 +64,7 @@ final class AppServices {
       health.refreshAuthorizationStatus()
       scheduler.updateSchedule(trigger: "appActive")
       guard credentialStore.hasValidatedCredentials else { return }
-      do { _ = try ledger.migrateHmacKeyForBackgroundAccess() }
+      do { _ = try await ledger.migrateHmacKeyForBackgroundAccess() }
       catch {
         diagnostics.record(source: .sync, severity: .warning, title: "Ledger key migration deferred")
         return
@@ -91,7 +90,7 @@ final class AppServices {
   static func live() -> AppServices {
     let keychain = SecureKeychainStore(service: "dev.ericslutz.PumpSync")
     let credentials = TandemCredentialStore(keychain: InstallScopedCredentialStorage(keychain: keychain))
-    return AppServices(dataSource: DirectTandemDataSource(), keychain: keychain,
+    return AppServices(dataSource: DirectTandemDataSource(), ledger: ImportedSampleLedger(keychain: keychain),
                        credentialStore: credentials, defaults: .standard)
   }
 
@@ -118,7 +117,8 @@ final class AppServices {
       defaults.set(legacy, forKey: "sync-metadata")
     }
     let services = AppServices(dataSource: ScreenshotDataSource(state: AppLaunchEnvironment.screenshotPreviewState),
-                               keychain: keychain, credentialStore: store, defaults: defaults,
+                               ledger: ImportedSampleLedger(keychain: keychain, suiteName: suite),
+                               credentialStore: store, defaults: defaults,
                                fixturePersistence: ScreenshotHealthPersistence(arguments: arguments))
     // Fixtures that walk through setup ask for the concentration; the rest start with it chosen.
     let asksConcentration = ["--pumpsync-screenshot-new-account", "--pumpsync-screenshot-health-setup",

@@ -27,18 +27,46 @@ final class ImportedSampleLedgerTests: XCTestCase {
     XCTAssertTrue(unseen.isEmpty)
   }
 
+  func testConcurrentConfirmationsPreserveEveryImportedIdentifier() async throws {
+    let ledger = makeLedger()
+    let records = (0..<32).map { sample(externalId: "concurrent-\($0)") }
+    try await withThrowingTaskGroup(of: Void.self) { group in
+      for record in records {
+        group.addTask { try await ledger.recordImported([record]) }
+      }
+      try await group.waitForAll()
+    }
+    let unseen = try await ledger.filterUnseen(records)
+    XCTAssertTrue(unseen.isEmpty)
+  }
+
+  func testCompetingKeyCreationKeepsTheOriginalBytes() throws {
+    let keychain = SecureKeychainStore(service: "LedgerCreation.\(UUID())")
+    defer { try? keychain.deleteAll() }
+    let account = "imported-sample-ledger-hmac-key"
+    let original = Data(0..<32)
+    XCTAssertTrue(try keychain.insertIfAbsent(original, account: account))
+    XCTAssertFalse(try keychain.insertIfAbsent(Data(1...32), account: account))
+    XCTAssertEqual(try keychain.readData(account: account), original)
+  }
+
   func testDigestsAreStableAcrossLedgerInstancesSharingAKeychainAndDefaults() async throws {
     let keychain = SecureKeychainStore(service: "dev.ericslutz.PumpSyncTests.\(UUID().uuidString)")
-    let defaults = UserDefaults(suiteName: "ImportedSampleLedgerTests-\(UUID().uuidString)")!
+    let name = "ImportedSampleLedgerTests-\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer {
+      try? keychain.deleteAll()
+      defaults.removePersistentDomain(forName: name)
+    }
     let sample = sample(externalId: "sample-1")
 
-    let first = ImportedSampleLedger(keychain: keychain, defaults: defaults)
+    let first = ImportedSampleLedger(keychain: keychain, suiteName: name)
     try await first.recordImported([sample])
 
     // A fresh instance against the same keychain/defaults must bootstrap the
     // same HMAC key rather than generating a new one, or every relaunch
     // would silently forget what's already been imported and re-deliver it.
-    let second = ImportedSampleLedger(keychain: keychain, defaults: defaults)
+    let second = ImportedSampleLedger(keychain: keychain, suiteName: name)
     let result = try await second.filterUnseen([sample])
 
     XCTAssertTrue(result.isEmpty)
@@ -60,10 +88,10 @@ final class ImportedSampleLedgerTests: XCTestCase {
 
     let ledger = ImportedSampleLedger(
       keychain: keychain,
-      defaults: UserDefaults(suiteName: "ImportedSampleLedgerTests-\(UUID().uuidString)")!
+      suiteName: "ImportedSampleLedgerTests-\(UUID())"
     )
 
-    try ledger.migrateHmacKeyForBackgroundAccess()
+    try await ledger.migrateHmacKeyForBackgroundAccess()
 
     XCTAssertEqual(try keychain.readData(account: account), keyData)
     XCTAssertEqual(
@@ -103,7 +131,7 @@ final class ImportedSampleLedgerTests: XCTestCase {
     let seeded = Dictionary(uniqueKeysWithValues: (0..<5000).map { (digest($0), baseTimestamp + Double($0)) })
     defaults.set(seeded, forKey: defaultsKey)
 
-    let ledger = ImportedSampleLedger(keychain: keychain, defaults: defaults)
+    let ledger = ImportedSampleLedger(keychain: keychain, suiteName: name)
     try await ledger.recordImported([sample(externalId: "newest-sample")], importedAt: Date(timeIntervalSince1970: baseTimestamp + 10_000))
 
     let stored = defaults.dictionary(forKey: defaultsKey) as? [String: TimeInterval]
@@ -127,7 +155,7 @@ final class ImportedSampleLedgerTests: XCTestCase {
     let digest = HMAC<SHA256>.authenticationCode(for: Data(item.externalId.utf8), using: SymmetricKey(data: data))
     let legacy = Data(digest).map { String(format: "%02x", $0) }.joined()
     defaults.set([legacy: Date().timeIntervalSince1970], forKey: "imported-sample-ledger")
-    let ledger = ImportedSampleLedger(keychain: keychain, defaults: defaults)
+    let ledger = ImportedSampleLedger(keychain: keychain, suiteName: name)
     let unseen = try await ledger.filterUnseen([item])
     XCTAssertTrue(unseen.isEmpty)
     try await ledger.recordImported([item])
@@ -145,11 +173,11 @@ final class ImportedSampleLedgerTests: XCTestCase {
     let key = "imported-sample-ledger-hmac-key"
     let storage = "imported-sample-ledger"
     let item = sample(externalId: "existing")
-    try await ImportedSampleLedger(keychain: keychain, defaults: defaults).recordImported([item])
+    try await ImportedSampleLedger(keychain: keychain, suiteName: name).recordImported([item])
     let saved = try XCTUnwrap(defaults.dictionary(forKey: storage) as? [String: Double])
     let originalKey = try XCTUnwrap(keychain.readData(account: key))
     try keychain.delete(account: key)
-    let ledger = ImportedSampleLedger(keychain: keychain, defaults: defaults)
+    let ledger = ImportedSampleLedger(keychain: keychain, suiteName: name)
     do {
       _ = try await ledger.filterUnseen([item])
       XCTFail("A missing key must not make a saved record look new")
@@ -175,7 +203,7 @@ final class ImportedSampleLedgerTests: XCTestCase {
       defaults.removePersistentDomain(forName: name)
     }
     let storage = "imported-sample-ledger"
-    let ledger = ImportedSampleLedger(keychain: keychain, defaults: defaults)
+    let ledger = ImportedSampleLedger(keychain: keychain, suiteName: name)
     let item = sample(externalId: "existing")
     try await ledger.recordImported([item])
     let original = try XCTUnwrap(defaults.dictionary(forKey: storage) as? [String: Double])
@@ -199,7 +227,7 @@ final class ImportedSampleLedgerTests: XCTestCase {
       try? keychain.deleteAll()
       defaults.removePersistentDomain(forName: name)
     }
-    let ledger = ImportedSampleLedger(keychain: keychain, defaults: defaults)
+    let ledger = ImportedSampleLedger(keychain: keychain, suiteName: name)
     let records = [sample(externalId: "one"), sample(externalId: "two")]
     try await ledger.recordImported(records)
     var saved = try XCTUnwrap(defaults.dictionary(forKey: "imported-sample-ledger"))
@@ -226,7 +254,7 @@ final class ImportedSampleLedgerTests: XCTestCase {
     try keychain.writeData(Data(repeating: 1, count: 32), account: key)
     defaults.set("damaged", forKey: storage)
     do {
-      _ = try await ImportedSampleLedger(keychain: keychain, defaults: defaults).filterUnseen([item])
+      _ = try await ImportedSampleLedger(keychain: keychain, suiteName: name).filterUnseen([item])
       XCTFail("An unreadable ledger must not look empty")
     } catch is HealthImportError {}
     XCTAssertEqual(defaults.string(forKey: storage), "damaged")
@@ -235,7 +263,7 @@ final class ImportedSampleLedgerTests: XCTestCase {
     let truncated = Data(repeating: 1, count: 4)
     try keychain.writeData(truncated, account: key)
     do {
-      _ = try await ImportedSampleLedger(keychain: keychain, defaults: defaults).filterUnseen([item])
+      _ = try await ImportedSampleLedger(keychain: keychain, suiteName: name).filterUnseen([item])
       XCTFail("An invalid key must not generate new digests")
     } catch is HealthImportError {}
     XCTAssertEqual(try keychain.readData(account: key), truncated)
@@ -243,10 +271,13 @@ final class ImportedSampleLedgerTests: XCTestCase {
   }
 
   private func makeLedger() -> ImportedSampleLedger {
-    ImportedSampleLedger(
-      keychain: SecureKeychainStore(service: "dev.ericslutz.PumpSyncTests.\(UUID().uuidString)"),
-      defaults: UserDefaults(suiteName: "ImportedSampleLedgerTests-\(UUID().uuidString)")!
-    )
+    let name = "ImportedSampleLedgerTests-\(UUID())"
+    let keychain = SecureKeychainStore(service: name)
+    addTeardownBlock {
+      try keychain.deleteAll()
+      UserDefaults(suiteName: name)?.removePersistentDomain(forName: name)
+    }
+    return ImportedSampleLedger(keychain: keychain, suiteName: name)
   }
 
   private func accessibility(of keychain: SecureKeychainStore, account: String) throws -> String? {
