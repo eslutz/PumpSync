@@ -217,38 +217,6 @@ final class NativeRefactorUITests: XCTestCase {
                     }
                     if issue.auditType == .contrast, let element,
                         self.verifyRenderedSettingsSidebarContrast(element, in: app) { return true }
-                    let version = ProcessInfo.processInfo.operatingSystemVersion
-                    if version.majorVersion == 26, version.minorVersion == 5,
-                        screen == "Performance", issue.auditType == .contrast,
-                        let element, element.exists, element.elementType == .staticText,
-                        element.label == "Performance metrics",
-                        app.navigationBars.firstMatch.exists, app.tabBars.firstMatch.exists {
-                        let frame = element.frame
-                        let appFrame = app.frame
-                        let navigationFrame = app.navigationBars.firstMatch.frame
-                        let tabFrame = app.tabBars.firstMatch.frame
-                        // Native edges can differ by floating-point rounding
-                        // (observed 4.3e-14 pt), far below one rendered pixel.
-                        let belowNavigation = frame.minY >= navigationFrame.maxY - 1e-6
-                        let geometry = "HEADER_GEOMETRY header=\(frame) app=\(appFrame) nav=\(navigationFrame) tab=\(tabFrame) "
-                            + "headerTop=\(String(format: "%.17g", Double(frame.minY))) "
-                            + "navBottom=\(String(format: "%.17g", Double(navigationFrame.maxY))) "
-                            + "contained=\(appFrame.contains(frame)) belowNavigation=\(belowNavigation) aboveTabs=\(frame.maxY < tabFrame.minY)"
-                        print(geometry)
-                        self.attachText(geometry, named: "native-performance-header-geometry")
-                        guard appFrame.contains(frame), belowNavigation,
-                            frame.maxY < tabFrame.minY,
-                            let ratio = self.renderedTextContrast(element), ratio >= 7 else { return false }
-                        // Original sRGB glyph interiors independently measure
-                        // 18.819:1. Do not accept nil/other nodes or covered text.
-                        self.attachText("RENDERED_HEADER_CONTRAST_VERIFIED ratio=\(ratio) frame=\(frame)",
-                            named: "native-performance-header-contrast")
-                        let attachment = XCTAttachment(screenshot: element.screenshot())
-                        attachment.name = "native-performance-header-rendered"
-                        attachment.lifetime = .keepAlways
-                        self.add(attachment)
-                        return true
-                    }
                     return false
                 }
             }

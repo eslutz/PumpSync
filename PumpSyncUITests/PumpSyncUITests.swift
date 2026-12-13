@@ -713,15 +713,11 @@ final class PumpSyncUITests: XCTestCase {
 
   func testRecentSyncsInLandscapeWithDarkAppearance() async throws {
     guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("Compact iPhone landscape") }
-    let previousAppearance = XCUIDevice.shared.appearance
-    defer {
-      XCUIDevice.shared.orientation = .portrait
-      XCUIDevice.shared.appearance = previousAppearance
-    }
+    useDarkAppearance()
+    addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
     let app = launchScreenshotFixture(orientation: .landscapeLeft, launchArguments: [
       "--pumpsync-screenshot-recent-syncs"
     ])
-    XCUIDevice.shared.appearance = .dark
     let syncTab = app.tabDestination("Sync")
     let settingsTab = app.tabDestination("Settings")
     let hasSideRail = syncTab.exists && settingsTab.exists
@@ -1690,14 +1686,10 @@ final class PumpSyncUITests: XCTestCase {
   }
 
   func testDarkModeCoreScreensRenderInScreenshotMode() async throws {
-    let previousAppearance = XCUIDevice.shared.appearance
-    defer { XCUIDevice.shared.appearance = previousAppearance }
+    useDarkAppearance()
     let app = launchScreenshotFixture()
 
     XCTAssertTrue(app.staticTexts["Sync"].waitForExistence(timeout: 5))
-    // Change appearance while the tested scene is in the foreground. On
-    // iOS 26 the device setting can precede the change in the launched app.
-    XCUIDevice.shared.appearance = .dark
     try await verifyDarkAppearance(named: "appearance-sync")
 
     navigate(to: "Settings", in: app)
@@ -1707,6 +1699,15 @@ final class PumpSyncUITests: XCTestCase {
     tapNavigationLink("Apple Health", in: app)
     XCTAssertTrue(app.staticTexts["PumpSync can write"].waitForExistence(timeout: 5))
     try await verifyDarkAppearance(named: "appearance-health")
+  }
+
+  /// Register cleanup with XCTest so a stop-on-failure assertion cannot
+  /// leave the next test or the simulator in a different appearance.
+  private func useDarkAppearance() {
+    let previous = XCUIDevice.shared.appearance
+    addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = previous }
+    print("APPEARANCE_BEFORE rawValue=\(previous.rawValue)")
+    XCUIDevice.shared.appearance = .dark
   }
 
   /// Check the system setting and wait for the actual grouped surfaces to change.
