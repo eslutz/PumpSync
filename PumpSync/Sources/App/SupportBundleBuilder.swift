@@ -40,6 +40,8 @@ struct SupportBundleExport: Transferable {
 
   static var transferRepresentation: some TransferRepresentation {
     DataRepresentation(exportedContentType: .utf8PlainText) { item in
+      await item.services.nativeDiagnosticsStore.waitForPendingChanges()
+      try Task.checkCancellation()
       let context = await SupportBundleBuilder.snapshot(services: item.services)
       // A share sheet may load the file after the selected account changed.
       guard context.syncMetadata?.historyScopeID == item.scope else { throw CancellationError() }

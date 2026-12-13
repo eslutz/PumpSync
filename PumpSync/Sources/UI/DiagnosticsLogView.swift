@@ -12,7 +12,7 @@ struct DiagnosticsLogView: View {
   private var content: DiagnosticsLogExport {
     switch destination {
     case .appEvents: .events(services.visibleDiagnosticEvents)
-    case .devicePerformance: .performance(services.nativeDiagnosticsStore.entries.filter(\.shouldShowInPerformanceLog))
+    case .devicePerformance: .performance(services.nativeDiagnosticsStore.visibleEntries)
     }
   }
 
@@ -24,8 +24,13 @@ struct DiagnosticsLogView: View {
     let hasRetainedEntries = destination == .appEvents
       ? !services.diagnosticsLogStore.entries.isEmpty : !services.nativeDiagnosticsStore.entries.isEmpty
     let unavailable = destination == .devicePerformance ? services.nativeDiagnosticsStore.storageMessage : nil
+    let loading = destination == .devicePerformance && services.nativeDiagnosticsStore.isLoading
     List {
-      if let unavailable {
+      if loading {
+        ProgressView("Loading reports…")
+          .frame(maxWidth: .infinity, minHeight: 44)
+          .listRowBackground(Color.clear)
+      } else if let unavailable {
         ContentUnavailableView("Reports unavailable", systemImage: "exclamationmark.triangle", description: Text(unavailable))
       } else if ids.isEmpty {
         ContentUnavailableView {

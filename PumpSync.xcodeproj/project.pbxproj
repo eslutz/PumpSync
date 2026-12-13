@@ -13,6 +13,7 @@
 		06F6C8CD0C06DA3BB0A40C00 /* InsulinConcentrationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82EBA6F0ACF9B25CEE22F5E1 /* InsulinConcentrationStore.swift */; };
 		082E619214E79A4557D5C30F /* BackgroundRefreshClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF24CD1B9507F92DF4A7EE76 /* BackgroundRefreshClient.swift */; };
 		0A860106CE1BB55F05ADBF24 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0981ABD17009F7A4A08958B4 /* SettingsView.swift */; };
+		0BBD3B536CF92561095BD4ED /* NativeDiagnosticsArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 979A9005135F03CBDC8C3636 /* NativeDiagnosticsArchive.swift */; };
 		0E6911A6F261AFD0891D2FB2 /* PreparedHealthSamples.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A3DABE575D7AC2954337AF /* PreparedHealthSamples.swift */; };
 		0EC447AEE68669C7C0CEFBF6 /* TandemCredentialForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69F0DA696C3E370C171F9E0F /* TandemCredentialForm.swift */; };
 		0ED99E75A53490C4E83A40F0 /* AppLaunchEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25627B66B5FFC3BEAD2108EE /* AppLaunchEnvironment.swift */; };
@@ -228,6 +229,7 @@
 		928FE7BF6354F5283B88FEF3 /* AppPreviewRecordingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPreviewRecordingTests.swift; sourceTree = "<group>"; };
 		94CE75F06E77B7E64182EFBE /* NativeDiagnosticsStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeDiagnosticsStoreTests.swift; sourceTree = "<group>"; };
 		9520447FA90B6CB4DC57D007 /* DiagnosticsLogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsLogView.swift; sourceTree = "<group>"; };
+		979A9005135F03CBDC8C3636 /* NativeDiagnosticsArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeDiagnosticsArchive.swift; sourceTree = "<group>"; };
 		98A7548FDBD1DD018CEAB48D /* InsulinConcentrationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsulinConcentrationView.swift; sourceTree = "<group>"; };
 		99A898B81A2311DE712DBEDA /* PreviewBoundaryRegressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewBoundaryRegressionTests.swift; sourceTree = "<group>"; };
 		9A52124EEFB59776D5D574B9 /* TwoPaneContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwoPaneContainer.swift; sourceTree = "<group>"; };
@@ -546,6 +548,7 @@
 				FA953C9736624579EC39C4D5 /* MetricKitDiagnosticsCollector.swift */,
 				8D39409ECF996DBF2DBC77E4 /* MetricKitReportAdapter.swift */,
 				E1F8C6131E6D325186968B2D /* NativeDiagnosticReport.swift */,
+				979A9005135F03CBDC8C3636 /* NativeDiagnosticsArchive.swift */,
 				E117802C7DE65061DABF6727 /* NativeDiagnosticsStore.swift */,
 				3EEA7A853AFC807A6F7153FF /* NativePerformance.swift */,
 				90FA12541E4E2A95DA61AC93 /* PumpSyncApp.swift */,
@@ -761,6 +764,7 @@
 				562C2A1D6E9BE2F7A5ACFB89 /* MetricKitDiagnosticsCollector.swift in Sources */,
 				99449EBED66D329022275AF1 /* MetricKitReportAdapter.swift in Sources */,
 				994D5DDE8A94A0A9364674AC /* NativeDiagnosticReport.swift in Sources */,
+				0BBD3B536CF92561095BD4ED /* NativeDiagnosticsArchive.swift in Sources */,
 				AFE1EEA207C7E7440827049F /* NativeDiagnosticsStore.swift in Sources */,
 				731C09A68852762F6BDA9214 /* NativePerformance.swift in Sources */,
 				0E6911A6F261AFD0891D2FB2 /* PreparedHealthSamples.swift in Sources */,

@@ -139,7 +139,7 @@ final class DiagnosticPresentationTests: XCTestCase {
 
 @MainActor
 final class ProtectedNativeDiagnosticsTests: XCTestCase {
-  func testFirstWriteFailureCanResumeMigrationWithoutRestarting() throws {
+  func testFirstWriteFailureCanResumeMigrationWithoutRestarting() async throws {
     let suite = "RecoverDiagnostics.\(UUID())"
     let defaults = UserDefaults(suiteName: suite)!
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -148,17 +148,19 @@ final class ProtectedNativeDiagnosticsTests: XCTestCase {
     defaults.set(try JSONEncoder().encode([legacy]), forKey: "native-diagnostics")
     try Data("block directory creation".utf8).write(to: directory)
     let store = NativeDiagnosticsStore(defaults: defaults, directory: directory)
+    await store.waitForPendingChanges()
     XCTAssertNotNil(store.storageMessage)
     XCTAssertNotNil(defaults.data(forKey: "native-diagnostics"))
     try FileManager.default.removeItem(at: directory)
     store.reloadIfUnavailable()
+    await store.waitForPendingChanges()
     XCTAssertNil(store.storageMessage)
     XCTAssertEqual(store.entries.count, 1)
     XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("reports.json").path))
     XCTAssertNil(defaults.data(forKey: "native-diagnostics"))
   }
 
-  func testLegacyMigrationAndClearPreserveOtherStores() throws {
+  func testLegacyMigrationAndClearPreserveOtherStores() async throws {
     let suite = "ProtectedDiagnostics.\(UUID())"
     let defaults = UserDefaults(suiteName: suite)!
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -169,15 +171,21 @@ final class ProtectedNativeDiagnosticsTests: XCTestCase {
     let events = DiagnosticsLogStore(defaults: defaults)
     events.record(source: .sync, title: "Keep event")
     let store = NativeDiagnosticsStore(defaults: defaults, directory: directory)
+    await store.waitForPendingChanges()
     XCTAssertEqual(store.entries.count, 1)
     XCTAssertNil(store.entries[0].report)
     XCTAssertNil(defaults.data(forKey: "native-diagnostics"))
     XCTAssertTrue(DiagnosticPresentation.export(store.entries[0]).contains("Only the summary"))
     XCTAssertFalse(DiagnosticPresentation.export(store.entries[0]).contains("private-marker"))
     XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
-    XCTAssertEqual(NativeDiagnosticsStore(defaults: defaults, directory: directory).entries.count, 1)
+    let before = NativeDiagnosticsStore(defaults: defaults, directory: directory)
+    await before.waitForPendingChanges()
+    XCTAssertEqual(before.entries.count, 1)
     store.clear()
-    XCTAssertTrue(NativeDiagnosticsStore(defaults: defaults, directory: directory).entries.isEmpty)
+    await store.waitForPendingChanges()
+    let after = NativeDiagnosticsStore(defaults: defaults, directory: directory)
+    await after.waitForPendingChanges()
+    XCTAssertTrue(after.entries.isEmpty)
     XCTAssertEqual(defaults.string(forKey: "sync-metadata-test"), "keep")
     XCTAssertEqual(DiagnosticsLogStore(defaults: defaults).entries.count, 1)
   }

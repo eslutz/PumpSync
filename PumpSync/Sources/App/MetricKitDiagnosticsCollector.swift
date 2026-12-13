@@ -120,7 +120,7 @@ private final class LegacyMetricKitCollector: NSObject, MXMetricManagerSubscribe
         appVersion: payload.latestApplicationVersion + (payload.includesMultipleApplicationVersions ? " (multiple versions)" : ""),
         buildNumber: payload.metaData?.applicationBuildVersion ?? "Not reported", report: report
       )
-      Task { @MainActor [store] in store.record(entry) }
+      Task { [store] in await store.record(entry) }
     }
   }
 
@@ -144,7 +144,7 @@ private final class LegacyMetricKitCollector: NSObject, MXMetricManagerSubscribe
         summary: "MetricKit delivered a native diagnostic report. Open details for retained fields.",
         appVersion: "Not reported", buildNumber: "Not reported", report: report
       )
-      Task { @MainActor [store] in store.record(entry) }
+      Task { [store] in await store.record(entry) }
     }
   }
 }
