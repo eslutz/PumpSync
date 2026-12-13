@@ -3,6 +3,61 @@ import XCTest
 
 @MainActor
 final class PreviewBoundaryRegressionTests: XCTestCase {
+  func testClosingInspectionWhileKeychainIsBlockedDoesNotFetchOrRepublishRecords() async throws {
+    let suite = "Preview.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    let persistence = FailingTandemPersistence()
+    defer {
+      defaults.removePersistentDomain(forName: suite)
+      try? persistence.keychain.deleteAll()
+    }
+    let store = await TandemCredentialStore(keychain: persistence)
+    try await store.saveValidated(.init(username: "fixture", password: "fixture", region: "us"))
+    let response = TandemSyncResponse(samples: [], effectiveMinDate: Date(), effectiveMaxDate: Date(), dataSourceMode: .tandemSource)
+    let source = DirectImportTestSource(.success(response))
+    let session = RealImportPreviewSession(dataSource: source, credentialStore: store,
+      metadataStore: .init(defaults: defaults), concentrationStore: .init(defaults: defaults))
+
+    let initialRead = persistence.pauseNextRead()
+    let initial = Task { await session.loadIfNeeded() }
+    try await initialRead.waitForRead()
+    guard case .loading = session.controller.state else {
+      initialRead.release()
+      await initial.value
+      return XCTFail("Show Cancel while Keychain is busy")
+    }
+    session.controller.cancel()
+    initialRead.release()
+    await initial.value
+    let canceledCalls = await source.callCount
+    XCTAssertEqual(canceledCalls, 0)
+    guard case .idle = session.controller.state else { return XCTFail("Late Keychain read reopened a canceled preview") }
+
+    await session.load()
+    let loadedAt = try XCTUnwrap(session.controller.loadedAt)
+
+    let canceledRead = persistence.pauseNextRead()
+    let canceled = Task { await session.load() }
+    try await canceledRead.waitForRead()
+    canceled.cancel()
+    canceledRead.release()
+    await canceled.value
+    XCTAssertFalse(session.controller.isRefreshing)
+    XCTAssertEqual(session.controller.loadedAt, loadedAt)
+
+    let refreshRead = persistence.pauseNextRead()
+    let refresh = Task { await session.load() }
+    try await refreshRead.waitForRead()
+    XCTAssertTrue(session.controller.isRefreshing)
+    session.controller.suspend()
+    refreshRead.release()
+    await refresh.value
+    XCTAssertFalse(session.controller.isRefreshing)
+    XCTAssertEqual(session.controller.loadedAt, loadedAt)
+    let calls = await source.callCount
+    XCTAssertEqual(calls, 1, "Only the explicit reload should reach Tandem")
+  }
+
   func testInspectorDoesNotAssumeAConcentrationWhenTheStoredChoiceIsUnreadable() async throws {
     let name = "Preview.\(UUID())"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
@@ -62,7 +117,7 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
     let original = try XCTUnwrap(store.currentImportSnapshot)
     let controller = ImportPreviewController(dataSource: source, currentContext: { store.currentImportSnapshot })
     let request = TandemSyncRequest(tandem: credentials, minDate: nil, maxDate: nil, timeZoneIdentifier: "UTC")
-    let task = Task { await controller.load(request: request, context: original, concentration: .u100) }
+    let task = Task { await controller.load(context: original) { (request, .u100) } }
     for _ in 0..<500 {
       if await source.callCount > 0 { break }
       try await Task.sleep(for: .milliseconds(2))
@@ -117,7 +172,7 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
     let source = DirectImportTestSource(.success(.init(samples: [], effectiveMinDate: Date(), effectiveMaxDate: Date(), dataSourceMode: .tandemSource)), held: true)
     let controller = ImportPreviewController(dataSource: source, currentContext: { context })
     let request = TandemSyncRequest(tandem: .init(username: "fixture", password: "fixture", region: "us"), minDate: nil, maxDate: nil, timeZoneIdentifier: "UTC")
-    let task = Task { await controller.load(request: request, context: context, concentration: .u100) }
+    let task = Task { await controller.load(context: context) { (request, .u100) } }
     for _ in 0..<500 {
       if await source.callCount > 0 { break }
       try await Task.sleep(for: .milliseconds(2))

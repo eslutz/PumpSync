@@ -49,7 +49,11 @@ final class ImportPreviewController {
         self.currentContext = currentContext
     }
 
-    func load(request: TandemSyncRequest, context: ImportSessionSnapshot, concentration: InsulinConcentration) async {
+    typealias Input = (request: TandemSyncRequest, concentration: InsulinConcentration)
+
+    /// The same cancellation and identity checks protect the Keychain read,
+    /// the network request and the resulting preview.
+    func load(context: ImportSessionSnapshot, prepare: @escaping @MainActor () async throws -> Input) async {
         guard !Task.isCancelled else { return }
         suspend()
         if case .ready(let plan) = state, plan.context == context, context == currentContext() {
@@ -63,23 +67,23 @@ final class ImportPreviewController {
         let id = operationID
         let task = Task { @MainActor in
             do {
-                guard !Task.isCancelled, id == operationID else { return }
-                guard context == currentContext() else { fail("Your Tandem account changed. Load the records again."); return }
+                guard canContinue(id, context: context) else { return }
+                let (request, concentration) = try await prepare()
+                guard canContinue(id, context: context) else { return }
                 let response = try await dataSource.load(request)
-                guard !Task.isCancelled, id == operationID else { return }
-                guard context == currentContext() else { fail("Your Tandem account changed. Load the records again."); return }
+                guard canContinue(id, context: context) else { return }
                 let plan = try await ImportPlanner.prepare(response: response, context: context, concentration: concentration)
-                guard !Task.isCancelled, id == operationID else { return }
-                guard context == currentContext() else { fail("Your Tandem account changed. Load the records again."); return }
+                guard canContinue(id, context: context) else { return }
                 loadedAt = Date()
                 state = .ready(plan)
             } catch {
-                guard !Task.isCancelled, id == operationID else { return }
-                if error is HealthImportError {
+                guard canContinue(id, context: context) else { return }
+                if let issue = error as? PreviewPreparationError {
+                    fail(issue.message)
+                } else if error is HealthImportError {
                     fail("Tandem returned records that could not be verified.")
                 } else {
                     let message = (error as? DirectTandemError)?.localizedDescription ?? "Records could not be loaded. Try again."
-                    validateSnapshot()
                     if case .ready = state {
                         refreshError = message
                     } else {
@@ -101,6 +105,15 @@ final class ImportPreviewController {
             // Parent cancellation can finish without a view lifecycle callback.
             if case .loading = state { state = .idle }
         }
+    }
+
+    private func canContinue(_ id: UUID, context: ImportSessionSnapshot) -> Bool {
+        guard !Task.isCancelled, id == operationID else { return false }
+        guard context == currentContext() else {
+            fail("Your Tandem account changed. Load the records again.")
+            return false
+        }
+        return true
     }
 
     func fail(_ message: String) {

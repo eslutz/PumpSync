@@ -77,7 +77,7 @@ final class ImportPreviewTests: XCTestCase {
         guard case .ready(let original) = controller.state else { return XCTFail("Expected initial snapshot") }
         let loadedAt = try XCTUnwrap(controller.loadedAt)
         await source?.setResult(.failure(.unavailable))
-        await controller.load(request: request(), context: original.context, concentration: .u500)
+        await controller.load(context: original.context) { (self.request(), .u500) }
         guard case .ready(let retained) = controller.state else { return XCTFail("Refresh failure must keep the loaded snapshot") }
         XCTAssertEqual(retained, original)
         XCTAssertEqual(retained.concentration, .u200)
@@ -111,7 +111,7 @@ final class ImportPreviewTests: XCTestCase {
         let context = snapshot()
         let dataSource = DirectImportTestSource(.failure(.unavailable), held: true)
         let loading = ImportPreviewController(dataSource: dataSource, currentContext: { context })
-        let loadingTask = Task { await loading.load(request: request(), context: context, concentration: .u100) }
+        let loadingTask = Task { await loading.load(context: context) { (self.request(), .u100) } }
         await Task.yield()
         guard case .loading = loading.state else { return XCTFail("Expected loading fixture") }
         try await capture(loading, name: "test-target-loading-light", size: CGSize(width: 402, height: 874), text: .large, color: .light, requiresReady: false)
@@ -125,7 +125,7 @@ final class ImportPreviewTests: XCTestCase {
         let source = DirectImportTestSource(.success(.init(samples: samples, effectiveMinDate: date, effectiveMaxDate: date.addingTimeInterval(7200), dataSourceMode: .tandemSource)))
         self.source = source
         let controller = ImportPreviewController(dataSource: source, currentContext: { context })
-        await controller.load(request: request(), context: context, concentration: .u200)
+        await controller.load(context: context) { (self.request(), .u200) }
         guard case .ready = controller.state else { throw DirectTandemError.invalidResponse }
         return controller
     }

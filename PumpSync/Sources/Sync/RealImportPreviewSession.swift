@@ -1,5 +1,17 @@
 import Foundation
 
+enum PreviewPreparationError: Error {
+    case signInRequired, signInUnavailable, concentrationRequired
+
+    var message: String {
+        switch self {
+        case .signInRequired: String(localized: "Validate your Tandem account in Settings to inspect records.")
+        case .signInUnavailable: String(localized: "The saved sign-in is unavailable. Check your Tandem account in Settings.")
+        case .concentrationRequired: String(localized: "Choose Insulin concentration in Settings before viewing records.")
+        }
+    }
+}
+
 @MainActor
 final class RealImportPreviewSession {
     let controller: ImportPreviewController
@@ -30,15 +42,20 @@ final class RealImportPreviewSession {
 
     func load() async {
         guard !Task.isCancelled else { return }
-        let initialContext = currentContext
-        let loaded = try? await credentialStore.load()
-        guard !Task.isCancelled else { return }
-        guard let credentials = loaded, let context = currentContext, context == initialContext else {
-            controller.fail(credentialStore.ownershipAvailable
-                ? "Validate your Tandem account in Settings to inspect records."
-                : "The saved sign-in is unavailable. Check your Tandem account in Settings.")
+        guard let context = currentContext else {
+            controller.fail(signInIssue.message)
             return
         }
+        await controller.load(context: context, prepare: prepareRequest)
+    }
+
+    private var signInIssue: PreviewPreparationError {
+        credentialStore.ownershipAvailable ? .signInRequired : .signInUnavailable
+    }
+
+    private func prepareRequest() async throws -> ImportPreviewController.Input {
+        guard let credentials = try? await credentialStore.load() else { throw signInIssue }
+        try Task.checkCancellation()
         let now = Date()
         // Preview may use a cursor only when its durable owner matches. It does
         // not mutate live sync metadata while inspecting replacement credentials.
@@ -47,13 +64,12 @@ final class RealImportPreviewSession {
         let sameOwner = owner != nil && metadata.owner == owner
         let replacingAccount = metadata.owner != nil && !sameOwner
         guard let concentration = replacingAccount ? .u100 : concentrationStore.concentration else {
-            controller.fail("Choose Insulin concentration in Settings before viewing records.")
-            return
+            throw PreviewPreparationError.concentrationRequired
         }
         let range = replacingAccount ? InitialImportRange.default : metadata.initialImportRange
         let minimum = (sameOwner ? metadata.syncWatermark : nil) ?? range.minimumDate(relativeTo: now)
         let request = TandemSyncRequest(tandem: credentials, minDate: minimum, maxDate: now,
                                         timeZoneIdentifier: TimeZone.current.identifier)
-        await controller.load(request: request, context: context, concentration: concentration)
+        return (request, concentration)
     }
 }
