@@ -9,13 +9,27 @@ final class ImportPreviewTests: XCTestCase {
 
     func testBackgroundCoverMakesDifferentPrivateScreensIndistinguishable() throws {
         func pixels(_ marker: Color, _ phase: ScenePhase, _ scheme: ColorScheme) throws -> Data {
-            let view = marker.frame(width: 220, height: 160)
+            let size = CGSize(width: 220, height: 160)
+            let width = Int(size.width), height = Int(size.height)
+            let view = marker.frame(width: size.width, height: size.height)
                 .modifier(BackgroundPrivacyCover())
                 .environment(\.scenePhase, phase)
                 .environment(\.colorScheme, scheme)
-            let renderer = ImageRenderer(content: view)
-            let image = try XCTUnwrap(renderer.cgImage)
-            return try XCTUnwrap(image.dataProvider?.data) as Data
+            // Render directly into a zeroed RGBA buffer. Asking a lazily rendered
+            // CGImage for its provider data can time out on a busy simulator.
+            var rgba = Data(count: width * height * 4)
+            try rgba.withUnsafeMutableBytes { (buffer: UnsafeMutableRawBufferPointer) in
+                let context = try XCTUnwrap(CGContext(
+                    data: buffer.baseAddress, width: width, height: height,
+                    bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+                ))
+                ImageRenderer(content: view).render { renderedSize, draw in
+                    XCTAssertEqual(renderedSize, size)
+                    draw(context)
+                }
+            }
+            return rgba
         }
         for scheme in [ColorScheme.light, .dark] {
             let activeRed = try pixels(.red, .active, scheme)
@@ -24,6 +38,10 @@ final class ImportPreviewTests: XCTestCase {
             let coveredBlue = try pixels(.blue, .background, scheme)
             XCTAssertNotEqual(activeRed, activeBlue)
             XCTAssertEqual(coveredRed, coveredBlue, "Background must conceal all of the screen")
+            let cover = try pixels(.clear, .background, scheme)
+            XCTAssertEqual(cover, coveredRed)
+            XCTAssertTrue(stride(from: 3, to: cover.count, by: 4).allSatisfy { cover[$0] == 255 },
+                          "Every pixel must be opaque even over transparent content")
             // The switcher can show the scene before it ever reaches the background.
             XCTAssertEqual(try pixels(.red, .inactive, scheme), coveredRed)
             XCTAssertEqual(try pixels(.blue, .inactive, scheme), coveredBlue)
