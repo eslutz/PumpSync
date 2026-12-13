@@ -22,7 +22,7 @@ private struct InsulinConcentrationForm<Route: Hashable>: View {
     Form {
       if concentration == nil {
         Section {
-          Text("PumpSync couldn’t read your saved choice. Select the concentration in your pump to resume syncing.")
+          Text("Select the concentration in your pump before syncing.")
             .fixedSize(horizontal: false, vertical: true)
         }
       }

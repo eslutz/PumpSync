@@ -1243,6 +1243,27 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertFalse(reason.exists)
   }
 
+  func testUnboundConcentrationRequiresAnExplicitChoiceBeforeTheFirstImport() {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-unbound-concentration",
+                                                        "--pumpsync-screenshot-initial-sync"])
+    let confirm = app.buttons["ConfirmConcentrationButton"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+    XCTAssertFalse(confirm.isEnabled)
+    XCTAssertFalse(app.buttons["Start first import"].exists)
+    for value in ["U-100", "U-200", "U-500"] {
+      let choice = app.buttons["Concentration-\(value)"]
+      revealFormControl(choice, in: app, above: confirm)
+      XCTAssertFalse(choice.isSelected)
+    }
+    attachScreenshot(named: "unbound-concentration-review", from: app)
+    let standard = app.buttons["Concentration-U-100"]
+    revealFormControl(standard, in: app, above: confirm, searchingUp: true)
+    standard.tap()
+    XCTAssertTrue(confirm.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    confirm.tap()
+    XCTAssertTrue(app.buttons["Start first import"].waitForExistence(timeout: 5))
+  }
+
   func testSetupConfirmsANonStandardConcentrationBeforeHistory() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-concentration-setup",
                                                         "--pumpsync-screenshot-initial-sync"])

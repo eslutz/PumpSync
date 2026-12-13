@@ -97,10 +97,11 @@ enum SyncOperationState: Equatable {
 protocol SyncHealthWriting {
   func refreshAuthorizationStatus()
   var hasAnyWritePermission: Bool { get }
-  /// Nil if the saved value is unrecognized. Never infer a multiplier in that case.
+  /// Nil for an unreadable or unbound choice. Never infer a multiplier in that case.
   var concentration: InsulinConcentration? { get }
   /// False until someone chooses the concentration; the first import waits for it.
   var isConcentrationConfirmed: Bool { get }
+  func reviewUnboundConcentration()
   func resetConcentrationForAccountChange()
   /// Returns the subset of samples actually written to Apple Health.
   func save(batch: HealthImportBatch) async throws -> [SampleDTO]
@@ -269,13 +270,16 @@ final class SyncCoordinator {
     guard credentialStore.ownershipAvailable else { return }
     let owner = credentialStore.accountId.map { TandemSyncOwner(accountId: $0) }
     let previous = syncMetadataStore.metadata.owner
-    if previous != nil, previous != owner {
-      // A different pump account must confirm its own concentration. Keep
-      // the choice across password changes and temporary Keychain lockout.
+    guard previous != owner else { return }
+    // Keep the choice across password changes and temporary Keychain lockout.
+    // Do not let history adoption validate a choice with no known owner.
+    if previous == nil {
+      healthKitService.reviewUnboundConcentration()
+    } else {
       healthKitService.resetConcentrationForAccountChange()
     }
     syncMetadataStore.reconcileOwner(owner)
-    if previous != owner, !isSyncing { operationState = .idle }
+    if !isSyncing { operationState = .idle }
   }
 
   private func observeHistoryOwner() {

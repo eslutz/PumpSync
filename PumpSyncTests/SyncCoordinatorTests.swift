@@ -8,6 +8,7 @@ private final class FakeHealthKitService: SyncHealthWriting {
   var saveError: Error?
   var concentration: InsulinConcentration? = .u100
   var isConcentrationConfirmed = true
+  func reviewUnboundConcentration() {} // The fake has no persisted settings.
   func resetConcentrationForAccountChange() { isConcentrationConfirmed = false }
   private(set) var savedConcentrations: [InsulinConcentration] = []
   /// External ids save() should silently drop, mirroring HealthKitService
@@ -302,6 +303,44 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertNil(metadata.metadata.lastSuccessfulSyncAt)
     XCTAssertNil(metadata.metadata.syncWatermark)
     XCTAssertTrue(coordinator.recentSyncs.isEmpty)
+  }
+
+  func testSigningInCannotAdoptAConcentrationChosenWithoutAnOwner() async throws {
+    try prepare(samples: [sample("unbound")], validated: false)
+    let concentration = InsulinConcentrationStore(defaults: defaults)
+    let recording = SubmissionRecordingHealthPersistence()
+    let adapter = HealthKitService(insulinConcentrationStore: concentration,
+      currentContext: { [account] in account?.currentImportSnapshot }, persistence: recording)
+    coordinator = makeCoordinator(health: adapter, ledger: ledger)
+    concentration.confirm(.u500)
+    try account.saveValidated(credentials)
+    let first = await coordinator.run(reason: .manual)
+    XCTAssertEqual(first, .deferred(.awaitingSetup))
+    XCTAssertEqual(metadata.metadata.owner?.accountId, try XCTUnwrap(account.accountId))
+    XCTAssertNil(metadata.metadata.lastSuccessfulSyncAt)
+    XCTAssertFalse(coordinator.shouldScheduleBackgroundRefresh)
+    XCTAssertTrue(concentration.needsAccountReview)
+    XCTAssertNil(concentration.concentration)
+    XCTAssertEqual(defaults.string(forKey: "insulinConcentration"), InsulinConcentration.u500.rawValue)
+
+    metadata = SyncMetadataStore(defaults: defaults)
+    let restarted = InsulinConcentrationStore(defaults: defaults)
+    let reopened = HealthKitService(insulinConcentrationStore: restarted,
+      currentContext: { [account] in account?.currentImportSnapshot }, persistence: recording)
+    coordinator = makeCoordinator(health: reopened, ledger: ledger)
+    let retry = await coordinator.run(reason: .manual)
+    XCTAssertEqual(retry, .deferred(.awaitingSetup))
+    restarted.confirm(.u100)
+    let automatic = await coordinator.reconcileForegroundRecovery()
+    XCTAssertEqual(automatic, .deferred(.awaitingSetup))
+    XCTAssertTrue(recording.saved.isEmpty)
+    let calls = await source.callCount
+    XCTAssertEqual(calls, 0)
+
+    let resumed = await coordinator.run(reason: .manual)
+    XCTAssertEqual(resumed, .completed)
+    XCTAssertEqual(recording.saved.count, 1)
+    XCTAssertEqual(InsulinConcentrationStore(defaults: defaults).concentration, .u100)
   }
 
   func testUnrecognizedConcentrationPausesAnExistingAccountUntilReconfirmed() async throws {

@@ -80,6 +80,10 @@ final class HealthKitService {
   var concentration: InsulinConcentration? { insulinConcentrationStore.concentration }
   var isConcentrationConfirmed: Bool { insulinConcentrationStore.isConfirmed }
 
+  func reviewUnboundConcentration() {
+    insulinConcentrationStore.requireReviewIfSaved()
+  }
+
   func resetConcentrationForAccountChange() {
     insulinConcentrationStore.resetForAccountChange()
   }

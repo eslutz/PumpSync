@@ -43,8 +43,10 @@ enum InsulinConcentration: String, CaseIterable, Identifiable {
 @Observable
 final class InsulinConcentrationStore {
   private static let defaultsKey = "insulinConcentration"
+  private static let reviewKey = "insulinConcentrationNeedsAccountReview"
 
   private let defaults: UserDefaults
+  private(set) var needsAccountReview: Bool
 
   private var savedValue: String? {
     didSet { defaults.set(savedValue, forKey: Self.defaultsKey) }
@@ -54,10 +56,17 @@ final class InsulinConcentrationStore {
   /// we cannot decode is different: no dose should be converted until reviewed.
   var concentration: InsulinConcentration? {
     get {
+      guard !needsAccountReview else { return nil }
       guard let savedValue else { return .u100 }
       return InsulinConcentration(rawValue: savedValue)
     }
-    set { savedValue = newValue?.rawValue }
+    set {
+      savedValue = newValue?.rawValue
+      if needsAccountReview {
+        needsAccountReview = false
+        defaults.removeObject(forKey: Self.reviewKey)
+      }
+    }
   }
 
   /// Setup must explicitly confirm even the default value before the first import.
@@ -66,10 +75,19 @@ final class InsulinConcentrationStore {
   init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
     savedValue = defaults.object(forKey: Self.defaultsKey).map { $0 as? String ?? "" }
+    needsAccountReview = defaults.object(forKey: Self.reviewKey) != nil
+  }
+
+  /// Keep the old choice on disk, but don't apply it to an unknown account.
+  /// Persist this before sync history binds to the new owner.
+  func requireReviewIfSaved() {
+    guard isConfirmed else { return }
+    defaults.set(true, forKey: Self.reviewKey)
+    needsAccountReview = true
   }
 
   func resetForAccountChange() {
-    savedValue = nil
+    concentration = nil
   }
 
   /// Saves the choice made in setup, the standard U-100 included.

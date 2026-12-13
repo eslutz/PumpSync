@@ -15,7 +15,9 @@ struct SetupConcentrationScreen: View {
       VStack(alignment: .leading, spacing: 20) {
         progress
         SetupHeader(systemImage: "drop", title: String(localized: "Insulin concentration"),
-                    subtitle: String(localized: "Choose the insulin in your pump, so the amounts saved in Apple Health are right."))
+                    subtitle: services.insulinConcentrationStore.needsAccountReview
+                      ? String(localized: "The previous choice wasn’t linked to this account. Choose the concentration in your pump to continue.")
+                      : String(localized: "Choose the insulin in your pump, so the amounts saved in Apple Health are right."))
       }
     } content: {
       Section {

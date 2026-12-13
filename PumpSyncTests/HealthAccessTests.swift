@@ -33,6 +33,39 @@ final class HealthAccessTests: XCTestCase {
     }
   }
 
+  func testUnboundPreferenceSurvivesMigrationButCannotBeUsedBeforeConfirmation() throws {
+    let suite = "ConcentrationMigration.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let fresh = InsulinConcentrationStore(defaults: defaults)
+    fresh.requireReviewIfSaved()
+    XCTAssertFalse(fresh.needsAccountReview)
+    for original in InsulinConcentration.allCases {
+      InsulinConcentrationStore(defaults: defaults).confirm(original)
+      let migrated = InsulinConcentrationStore(defaults: defaults)
+      migrated.requireReviewIfSaved()
+      XCTAssertEqual(defaults.string(forKey: "insulinConcentration"), original.rawValue)
+      XCTAssertTrue(migrated.needsAccountReview)
+      XCTAssertNil(migrated.concentration)
+      XCTAssertFalse(migrated.isConfirmed)
+      let reopened = InsulinConcentrationStore(defaults: defaults)
+      XCTAssertNil(reopened.concentration)
+      XCTAssertFalse(reopened.isConfirmed)
+      reopened.confirm(original)
+      let confirmed = InsulinConcentrationStore(defaults: defaults)
+      XCTAssertEqual(confirmed.concentration, original)
+      XCTAssertTrue(confirmed.isConfirmed)
+      XCTAssertFalse(confirmed.needsAccountReview)
+    }
+    let pending = InsulinConcentrationStore(defaults: defaults)
+    pending.requireReviewIfSaved()
+    pending.resetForAccountChange()
+    let disconnected = InsulinConcentrationStore(defaults: defaults)
+    XCTAssertFalse(disconnected.needsAccountReview)
+    XCTAssertFalse(disconnected.isConfirmed)
+    XCTAssertEqual(disconnected.concentration, .u100)
+  }
+
   func testInsulinConcentrationScalesInsulinForAppleHealth() {
     XCTAssertEqual(InsulinConcentration.u100.appleHealthValue(forPumpReportedValue: 1.25), 1.25)
     XCTAssertEqual(InsulinConcentration.u200.appleHealthValue(forPumpReportedValue: 1.25), 2.5)
