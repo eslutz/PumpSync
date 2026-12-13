@@ -417,10 +417,10 @@ final class DirectTandemDataSourceTests: XCTestCase {
         }
     }
 
-    /// Stop at an empty pump list and fail if an earlier rejection reaches a later endpoint.
+    /// Stop at an empty pump list or return a synthetic log body for response validation.
     private func identityExchange(callback: String = "code=fixture", expectsToken: Bool = true,
                                   payload: String = #"{"pumperId":"42"}"#, token: String = "fixture",
-                                  tokenType: String? = nil, expectedReport: String? = nil,
+                                  tokenType: String? = nil, expectedReport: String? = nil, testLogs: Bool = false,
                                   reportResponse: @Sendable @escaping () -> (Int, [String: String]) = { (200, [:]) }) async -> DirectTandemError? {
         URLProtocolStub.requestHandler = { request in
             let url = try XCTUnwrap(request.url)
@@ -439,21 +439,42 @@ final class DirectTandemDataSourceTests: XCTestCase {
                 var response = ["access_token": token, "id_token": "fixture.\(identity).fixture"]
                 response["token_type"] = tokenType
                 body = try JSONSerialization.data(withJSONObject: response)
+            case "/api/reports/bff/pump-logs/fixture-pump" where testLogs:
+                (status, headers) = reportResponse()
+                body = Data(#"{"events":[]}"#.utf8)
             default:
                 XCTAssertEqual(url.host, "source.tandemdiabetes.com")
                 XCTAssertEqual(url.path, expectedReport.map { "/api/reports/bff/pumper/" + $0 })
-                (status, headers) = reportResponse()
-                body = Data(#"{"pumps":[]}"#.utf8)
+                if testLogs {
+                    body = Data(#"{"pumps":[{"assignmentId":"fixture-pump"}]}"#.utf8)
+                } else {
+                    (status, headers) = reportResponse()
+                    body = Data(#"{"pumps":[]}"#.utf8)
+                }
             }
             return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)), body)
         }
         defer { URLProtocolStub.requestHandler = nil }
         do {
-            _ = try await dataSource(now: end).load(request())
-            XCTFail("Expected to stop before downloading a report")
+            let response = try await dataSource(now: end).load(request())
+            XCTAssertTrue(testLogs, "Expected to stop before downloading a report")
+            XCTAssertTrue(response.samples.isEmpty)
             return nil
         } catch {
             return error as? DirectTandemError
+        }
+    }
+
+    func testPendingOrPartialReportsAreNotAnEmptyPumpOrCompletedImport() async {
+        let complete = await identityExchange(expectedReport: "42", testLogs: true)
+        XCTAssertNil(complete)
+        for testLogs in [false, true] {
+            for status in [202, 206] {
+                let error = await identityExchange(expectedReport: "42", testLogs: testLogs) {
+                    (status, [:])
+                }
+                XCTAssertEqual(error, .invalidResponse, "HTTP \(status), testing event report \(testLogs)")
+            }
         }
     }
 

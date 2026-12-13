@@ -265,6 +265,9 @@ private struct TandemConnection {
                 }
             }
             try check(response, signingIn: false)
+            // These GETs request a complete report. A pending or partial response
+            // can contain valid JSON without covering the requested sync window.
+            guard response.statusCode == 200 else { throw DirectTandemError.invalidResponse }
             return data
         }
         throw DirectTandemError.unavailable
