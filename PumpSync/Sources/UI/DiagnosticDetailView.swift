@@ -2,12 +2,35 @@ import SwiftUI
 import Accessibility
 
 struct DiagnosticDetailView: View {
+  @Environment(AppServices.self) private var services
+  let entry: NativeDiagnosticEntry
+  @State private var copied = false
+
+  var body: some View {
+    let share = DiagnosticsLogExport(snapshot: .performance([entry]), services: services)
+    if share.isAvailable {
+      let text = DiagnosticPresentation.export(entry)
+      PerformanceReportContent(title: entry.title, text: text, report: entry.report,
+                               appVersion: "\(entry.appVersion) (\(entry.buildNumber))", timestamp: entry.timestamp)
+        .toolbar { DiagnosticExportActions(text: text, share: share, copied: $copied) }
+    } else {
+      Form {
+        UnavailableMessage(title: "Report unavailable", systemImage: "waveform.path.ecg",
+                           message: Text("This report is no longer available."))
+          .padding(.vertical, 24)
+      }
+      .navigationTitle("Report")
+      .navigationBarTitleDisplayMode(.inline)
+    }
+  }
+}
+
+private struct PerformanceReportContent: View {
   let title: String
   let text: String
   var report: NativeDiagnosticReport? = nil
   var appVersion: String? = nil
   var timestamp: Date? = nil
-  @State private var copied = false
 
   var body: some View {
     Form {
@@ -65,7 +88,6 @@ struct DiagnosticDetailView: View {
     }
     .scrollEdgeEffectStyle(.hard, for: .bottom)
     .navigationTitle("Report").navigationBarTitleDisplayMode(.inline)
-    .toolbar { DiagnosticExportActions(text: text, copied: $copied) }
   }
 
   private func fullDate(_ date: Date) -> String {
@@ -79,13 +101,13 @@ struct DiagnosticEventDetailView: View {
   @State private var copied = false
 
   var body: some View {
-    let metadata = services.diagnosticMetadata
-    if group.entries.allSatisfy({ $0.isVisible(in: metadata) }) {
-      eventDetail
+    let share = DiagnosticsLogExport(snapshot: .events(group.entries), services: services)
+    if share.isAvailable {
+      eventDetail(share: share)
     } else {
       Form {
         UnavailableMessage(title: "Event unavailable", systemImage: "person.crop.circle.badge.questionmark",
-                           message: Text("This event is unavailable for the current account."))
+                           message: Text("This event was cleared or belongs to another account."))
           .padding(.vertical, 24)
       }
       .navigationTitle("Event")
@@ -93,7 +115,7 @@ struct DiagnosticEventDetailView: View {
     }
   }
 
-  private var eventDetail: some View {
+  private func eventDetail(share: DiagnosticsLogExport) -> some View {
     let export = group.entries.map(DiagnosticPresentation.export).joined(separator: "\n\n")
     return Form {
       Section("Summary") {
@@ -162,7 +184,7 @@ struct DiagnosticEventDetailView: View {
       }
     }
     .navigationTitle("App event").navigationBarTitleDisplayMode(.inline)
-    .toolbar { DiagnosticExportActions(text: export, copied: $copied) }
+    .toolbar { DiagnosticExportActions(text: export, share: share, copied: $copied) }
   }
 
   private func fullDate(_ date: Date) -> String {
@@ -172,6 +194,7 @@ struct DiagnosticEventDetailView: View {
 
 private struct DiagnosticExportActions: ToolbarContent {
   let text: String
+  let share: DiagnosticsLogExport
   @Binding var copied: Bool
 
   var body: some ToolbarContent {
@@ -193,6 +216,7 @@ private struct DiagnosticExportActions: ToolbarContent {
 
   private var copyAction: some View {
     Button(copied ? "Entry copied" : "Copy entry", systemImage: copied ? "checkmark" : "doc.on.doc") {
+      guard share.isAvailable else { return }
       DiagnosticsClipboard.copy(text)
       copied = true
       AccessibilityNotification.Announcement(String(localized: "Entry copied")).post()
@@ -202,8 +226,10 @@ private struct DiagnosticExportActions: ToolbarContent {
   }
 
   private var shareAction: some View {
-    ShareLink(item: DiagnosticsRedactor.redacted(text)) { Label("Share entry", systemImage: "square.and.arrow.up") }
-      .accessibilityIdentifier("ShareDiagnosticEntry")
+    ShareLink(item: share, preview: SharePreview("Diagnostic entry")) {
+      Label("Share entry", systemImage: "square.and.arrow.up")
+    }
+    .accessibilityIdentifier("ShareDiagnosticEntry")
   }
 }
 
@@ -211,14 +237,14 @@ private struct DiagnosticExportActions: ToolbarContent {
   let report = NativeDiagnosticReport.make(from: ["cpuMetrics": ["cumulativeCPUTime": "1 sec"],
     "applicationTimeMetrics": ["cumulativeForegroundTime": "15 sec"]],
     windowStart: Date().addingTimeInterval(-86_400), windowEnd: Date())
-  NavigationStack { DiagnosticDetailView(title: "Performance metrics", text: report.json, report: report, appVersion: "1.0 (54)") }
+  NavigationStack { PerformanceReportContent(title: "Performance metrics", text: report.json, report: report, appVersion: "1.0 (54)") }
 }
 
 #Preview("Legacy performance report") {
-  NavigationStack { DiagnosticDetailView(title: "Performance metrics", text: "Legacy report summary", timestamp: Date()) }
+  NavigationStack { PerformanceReportContent(title: "Performance metrics", text: "Legacy report summary", timestamp: Date()) }
 }
 
 #Preview("Empty performance measurements") {
   let report = NativeDiagnosticReport.make(from: [:], windowStart: Date().addingTimeInterval(-86_400), windowEnd: Date())
-  NavigationStack { DiagnosticDetailView(title: "Performance metrics", text: report.json, report: report) }
+  NavigationStack { PerformanceReportContent(title: "Performance metrics", text: report.json, report: report) }
 }

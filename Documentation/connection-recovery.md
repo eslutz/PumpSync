@@ -38,4 +38,6 @@ Confirm your insulin concentration in setup or Settings, then open **Settings â†
 
 The app event log, its copy and share actions, and the support bundle show sync activity for the current account. Changing accounts hides previous sync events. In the app event log, **Log actions â†’ Clear all** removes retained events for every account on the device. Device performance reports have a separate clear action.
 
+When iOS requests the file, PumpSync checks that the selected entries are still available before handing them over. An account change or clearing the log can cancel a pending export. Clearing a log does not remove copies that have already reached the clipboard or a share destination.
+
 For local validation, use synthetic data when checking account changes, permission failures, preview cancellation, and recovery. Physical-device checks for direct-account imports and actual Apple Health writes are described in the [beta acceptance checklist](app-store/beta-acceptance.md).

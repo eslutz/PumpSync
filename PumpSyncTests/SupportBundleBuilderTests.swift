@@ -111,3 +111,82 @@ final class SupportBundleBuilderTests: XCTestCase {
     XCTAssertTrue(bundle.contains("[redacted token]"))
   }
 }
+
+@MainActor
+extension SupportBundleBuilderTests {
+    func testPendingLogDetailAndBundleCannotShareOldCountsAfterDisconnect() async throws {
+        let services = try await exportFixture()
+        let selected = services.visibleDiagnosticEvents
+        let entry = try XCTUnwrap(selected.first { $0.source == .sync })
+        let detail = DiagnosticsLogExport(snapshot: .events([entry]), services: services)
+        let log = DiagnosticsLogExport(snapshot: .events(selected), services: services)
+        let bundle = SupportBundleExport(services: services)
+        services.diagnosticsLogStore.record(source: .credential, title: "Later event")
+        let text = String(decoding: try await log.data(), as: UTF8.self)
+        XCTAssertEqual(text, selected.map(DiagnosticPresentation.export).joined(separator: "\n\n"))
+        XCTAssertTrue(text.contains("Returned 48"))
+        XCTAssertFalse(text.contains("Later event"))
+        let original = String(decoding: try await bundle.data(), as: UTF8.self)
+        XCTAssertTrue(original.contains("Returned 48"))
+        XCTAssertTrue(detail.isAvailable)
+
+        try await services.credentialStore.delete()
+        XCTAssertFalse(detail.isAvailable)
+        await assertCancelled { try await detail.data() }
+        await assertCancelled { try await log.data() }
+        await assertCancelled { try await bundle.data() }
+        let fresh = SupportBundleExport(services: services)
+        let current = String(decoding: try await fresh.data(), as: UTF8.self)
+        XCTAssertFalse(current.contains("Returned 48"))
+        XCTAssertTrue(current.contains("Later event"))
+    }
+
+    func testClearingEitherLogCancelsItsOwnPendingShare() async throws {
+        let services = try await exportFixture()
+        let log = DiagnosticsLogExport(snapshot: .events(services.visibleDiagnosticEvents), services: services)
+        let selected = services.nativeDiagnosticsStore.visibleEntries
+        let reports = DiagnosticsLogExport(snapshot: .performance(selected), services: services)
+        services.diagnosticsLogStore.clear()
+        await assertCancelled { try await log.data() }
+        let report = String(decoding: try await reports.data(), as: UTF8.self)
+        XCTAssertEqual(report, try DiagnosticPresentation.export(XCTUnwrap(selected.first)))
+        services.nativeDiagnosticsStore.clear()
+        // Start exporting immediately while the archive may still be writing.
+        await assertCancelled { try await reports.data() }
+        XCTAssertFalse(reports.isAvailable)
+    }
+
+    func testUnreadableProtectedRecordsRevokePreviouslyVisibleSyncExports() async throws {
+        let services = try await exportFixture()
+        let log = DiagnosticsLogExport(snapshot: .events(services.visibleDiagnosticEvents), services: services)
+        let bundle = SupportBundleExport(services: services)
+        XCTAssertTrue(log.isAvailable)
+        services.preferences.set(Data([0]), forKey: AppRecordKey.events.protectedName)
+        XCTAssertNil(services.appRecords.object(forKey: .events))
+        XCTAssertNil(services.diagnosticMetadata)
+        await assertCancelled { try await log.data() }
+        await assertCancelled { try await bundle.data() }
+    }
+
+    private func exportFixture(for test: StaticString = #function) async throws -> AppServices {
+        let suite = "dev.ericslutz.PumpSyncTests.exports.\(test)"
+        addTeardownBlock {
+            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+            try SecureKeychainStore(service: suite).deleteAll()
+        }
+        let scheduler = BackgroundSyncScheduler(identifier: suite, shouldSchedule: { false }, client: RefreshClientStub())
+        return try await AppServices.screenshotFixture(scheduler: scheduler, suite: suite)
+    }
+
+    private func assertCancelled(file: StaticString = #filePath, line: UInt = #line,
+                                 _ operation: () async throws -> Data) async {
+        do {
+            _ = try await operation()
+            XCTFail("Expected a stale share to be cancelled", file: file, line: line)
+        } catch is CancellationError {
+            return
+        } catch {
+            XCTFail("Unexpected transfer error: \(error)", file: file, line: line)
+        }
+    }
+}

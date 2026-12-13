@@ -9,7 +9,7 @@ struct DiagnosticsLogView: View {
   @State private var confirmsClear = false
   @State private var copied = false
 
-  private var content: DiagnosticsLogExport {
+  private var content: DiagnosticLogSnapshot {
     switch destination {
     case .appEvents: .events(services.visibleDiagnosticEvents)
     case .devicePerformance: .performance(services.nativeDiagnosticsStore.visibleEntries)
@@ -61,8 +61,7 @@ struct DiagnosticsLogView: View {
       } else if case .performance(let entries) = log {
         ForEach(entries) { entry in
           NavigationLink {
-            DiagnosticDetailView(title: entry.title, text: DiagnosticPresentation.export(entry), report: entry.report,
-                                 appVersion: "\(entry.appVersion) (\(entry.buildNumber))", timestamp: entry.timestamp)
+            DiagnosticDetailView(entry: entry)
           } label: {
             PerformanceReportRow(entry: entry)
           }
@@ -101,7 +100,8 @@ struct DiagnosticsLogView: View {
           .accessibilityValue(copied ? "Copied" : "")
           .accessibilityIdentifier("CopyDiagnosticsLog")
           .disabled(ids.isEmpty || copyRequested || unavailable != nil)
-          ShareLink(item: log, preview: SharePreview(Text(destination.title))) {
+          ShareLink(item: DiagnosticsLogExport(snapshot: log, services: services),
+                    preview: SharePreview(Text(destination.title))) {
             Label("Share all", systemImage: "square.and.arrow.up")
           }
           .accessibilityIdentifier("ShareDiagnosticsLog")

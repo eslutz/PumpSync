@@ -24,20 +24,36 @@ struct SupportBundleExport: Transferable {
   }
 
   static var transferRepresentation: some TransferRepresentation {
-    DataRepresentation(exportedContentType: .utf8PlainText) { item in
-      await item.services.nativeDiagnosticsStore.waitForPendingChanges()
-      try Task.checkCancellation()
-      let context = await SupportBundleBuilder.snapshot(services: item.services)
-      // A share sheet may load the file after the selected account changed.
-      guard context.syncMetadata?.historyScopeID == item.scope else { throw CancellationError() }
-      return Data(SupportBundleBuilder.build(context: context).utf8)
-    }
+    DataRepresentation(exportedContentType: .utf8PlainText) { try await $0.data() }
+  }
+
+  @concurrent
+  func data() async throws -> Data {
+    try Task.checkCancellation()
+    await services.nativeDiagnosticsStore.waitForPendingChanges()
+    let context = await SupportBundleBuilder.snapshot(services: services)
+    guard context.syncMetadata?.historyScopeID == scope else { throw CancellationError() }
+    let data = Data(SupportBundleBuilder.build(context: context).utf8)
+    try await validate(context)
+    return data
+  }
+
+  /// Preparing reports can outlive both a sign-out and a clear request.
+  @MainActor
+  private func validate(_ context: SupportBundleContext) async throws {
+    await services.nativeDiagnosticsStore.waitForPendingChanges()
+    try Task.checkCancellation()
+    let events = Set(services.visibleDiagnosticEvents.lazy.map(\.id))
+    let reports = Set(services.nativeDiagnosticsStore.entries.lazy.map(\.id))
+    guard services.diagnosticMetadata?.historyScopeID == scope,
+          context.appDiagnostics.allSatisfy({ events.contains($0.id) }),
+          context.nativeDiagnostics.allSatisfy({ reports.contains($0.id) }) else { throw CancellationError() }
   }
 }
 
 /// Keep the share menu cheap to render. Rebuilding and redacting up to 50
 /// MetricKit reports belongs in the requested transfer, never a view update.
-enum DiagnosticsLogExport: Transferable {
+enum DiagnosticLogSnapshot: Sendable {
   case events([DiagnosticEntry])
   case performance([NativeDiagnosticEntry])
 
@@ -65,12 +81,43 @@ enum DiagnosticsLogExport: Transferable {
     }
     return lines.joined(separator: "\n\n")
   }
+}
+
+/// A ShareLink may request bytes long after the originating view disappeared.
+/// Release only entries that are still visible. New arrivals can stay out of
+/// the requested snapshot without invalidating the original selection.
+struct DiagnosticsLogExport: Transferable {
+  let snapshot: DiagnosticLogSnapshot
+  let services: AppServices
+
+  @MainActor
+  var isAvailable: Bool {
+    let retained: Set<UUID>
+    switch snapshot {
+    case .events(let entries):
+      let metadata = services.diagnosticMetadata
+      guard entries.allSatisfy({ $0.isVisible(in: metadata) }) else { return false }
+      retained = Set(services.diagnosticsLogStore.entries.lazy.map(\.id))
+    case .performance:
+      guard services.nativeDiagnosticsStore.storageMessage == nil else { return false }
+      retained = Set(services.nativeDiagnosticsStore.visibleEntries.lazy.map(\.id))
+    }
+    let ids = snapshot.ids
+    return !ids.isEmpty && ids.allSatisfy(retained.contains)
+  }
+
+  @concurrent
+  func data() async throws -> Data {
+    try Task.checkCancellation()
+    let data = try await Data(snapshot.text().utf8)
+    if case .performance = snapshot { await services.nativeDiagnosticsStore.waitForPendingChanges() }
+    guard await isAvailable else { throw CancellationError() }
+    try Task.checkCancellation()
+    return data
+  }
 
   static var transferRepresentation: some TransferRepresentation {
-    DataRepresentation(exportedContentType: .utf8PlainText) { log in
-      let text = try await log.text()
-      return Data(text.utf8)
-    }
+    DataRepresentation(exportedContentType: .utf8PlainText) { try await $0.data() }
   }
 }
 
@@ -105,7 +152,7 @@ enum SupportBundleBuilder {
       systemVersion: AppSystemServices.systemVersion,
       deviceModel: AppSystemServices.deviceModel,
       syncMetadata: services.diagnosticMetadata,
-      appDiagnostics: services.diagnosticsLogStore.entries,
+      appDiagnostics: Array(services.visibleDiagnosticEvents.prefix(50)),
       nativeDiagnostics: Array(services.nativeDiagnosticsStore.entries.prefix(50)),
       syncAttempts: services.syncCoordinator.attemptStore.history,
       activeSyncAttempt: services.syncCoordinator.attemptStore.active

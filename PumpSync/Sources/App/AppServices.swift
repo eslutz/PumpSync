@@ -76,7 +76,7 @@ final class AppServices {
   /// Never expose the previous scope while credential ownership is unresolved.
   var diagnosticMetadata: SyncMetadata? {
     let metadata = syncMetadataStore.metadata
-    guard credentialStore.ownershipAvailable,
+    guard appRecords.isAvailable, !credentialStore.isUpdating, credentialStore.ownershipAvailable,
           credentialStore.accountId == metadata.owner?.accountId else { return nil }
     return metadata
   }
