@@ -68,7 +68,7 @@ struct DirectTandemDataSource: TandemDataSource {
         }
         let now = now()
         let end = min(now, request.maxDate ?? now)
-        let start = max(request.minDate ?? end.addingTimeInterval(-2 * 86400), now.addingTimeInterval(-14 * 86400))
+        let start = max(request.minDate ?? end.addingTimeInterval(-2 * 86400), TandemSyncRequest.earliestStart(relativeTo: now))
         guard start <= end, let zone = TimeZone(identifier: request.timeZoneIdentifier ?? "UTC") else {
             throw DirectTandemError.invalidWindow
         }

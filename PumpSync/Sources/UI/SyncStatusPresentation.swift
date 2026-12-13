@@ -13,7 +13,7 @@ extension SyncCompletion {
 
   var gapNotice: String? {
     gapBefore.map {
-      String(localized: "History before \($0.formatted(date: .abbreviated, time: .omitted)) was outside the 14-day import window.")
+      String(localized: "History before \($0.formatted(date: .abbreviated, time: .shortened)) was outside the 14-day import window.")
     }
   }
 }

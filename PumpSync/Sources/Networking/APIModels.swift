@@ -1,6 +1,12 @@
 import Foundation
 
 struct TandemSyncRequest: Encodable {
+  /// The app limits each request to the preceding 14 elapsed days, even
+  /// across a clock change. Setup and the provider must use the same floor.
+  static func earliestStart(relativeTo now: Date) -> Date {
+    now.addingTimeInterval(-14 * 24 * 60 * 60)
+  }
+
   let tandem: TandemCredentials
   let minDate: Date?
   let maxDate: Date?

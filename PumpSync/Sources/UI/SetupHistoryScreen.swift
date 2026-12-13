@@ -28,7 +28,7 @@ struct SetupHistoryScreen: View {
         }
       }
       Section {
-        Text("You choose this once. Later syncs bring in new records only.")
+        Text("You choose this once. Basal intervals use their end time.")
           .font(.footnote)
           .foregroundStyle(Color.secondaryText)
           .fixedSize(horizontal: false, vertical: true)

@@ -26,7 +26,7 @@ enum InitialImportRange: String, CaseIterable, Codable, Identifiable {
   /// Shown under the option in the first-run history list.
   var detail: String? {
     switch self {
-    case .startFromNow: return String(localized: "Only records from now on")
+    case .startFromNow: return String(localized: "Records ending now or later")
     case .pastTwoWeeks: return String(localized: "The most Tandem history PumpSync imports")
     case .pastTwoDays, .pastWeek: return nil
     }
@@ -41,7 +41,10 @@ enum InitialImportRange: String, CaseIterable, Codable, Identifiable {
     case .pastWeek:
       return startOfDay(daysBeforeNow: 7, relativeTo: now, calendar: calendar)
     case .pastTwoWeeks:
-      return startOfDay(daysBeforeNow: 14, relativeTo: now, calendar: calendar)
+      // Align the first request with the actual window. A normal 14-day
+      // selection at midday must not produce a warning about missing history.
+      return max(startOfDay(daysBeforeNow: 14, relativeTo: now, calendar: calendar),
+                 TandemSyncRequest.earliestStart(relativeTo: now))
     }
   }
 
