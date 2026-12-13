@@ -99,18 +99,39 @@ final class DirectTandemDataSourceTests: XCTestCase {
         XCTAssertEqual(samples.map(\.type), ["insulin.bolus"])
     }
 
-    func testTiedRequestsUseFirstSourceOrderAndLinkOnlyOnce() throws {
+    func testEquivalentTiedRequestsUseFirstSourceOrderAndLinkOnlyOnce() throws {
         let data = Data(#"""
         {"events":[
-          {"eventCode":64,"sequenceNumber":2,"pumpDateTime":"2026-11-01T08:00:00","eventProperties":{"bolusId":9,"carbAmount":31}},
+          {"eventCode":64,"sequenceNumber":2,"pumpDateTime":"2026-11-01T08:00:00","eventProperties":{"bolusId":9,"carbAmount":12.0}},
           {"eventCode":64,"sequenceNumber":1,"pumpDateTime":"2026-11-01T08:00:00","eventProperties":{"bolusId":9,"carbAmount":12}},
           {"eventCode":20,"sequenceNumber":3,"pumpDateTime":"2026-11-01T08:00:00","eventProperties":{"bolusId":9,"insulinDelivered":1}},
           {"eventCode":21,"sequenceNumber":4,"pumpDateTime":"2026-11-01T08:20:00","eventProperties":{"bolusId":9,"insulinDelivered":1}}
         ]}
         """#.utf8)
         let samples = try TandemPumpReports.samples(data, pump: "fixture", zone: .gmt, window: start...end)
-        XCTAssertEqual(samples.filter { $0.type == "nutrition.carbohydrates" }.map(\.value), [12])
+        let carbs = samples.filter { $0.type == "nutrition.carbohydrates" }
+        XCTAssertEqual(carbs.map(\.value), [12])
+        XCTAssertEqual(carbs.first?.externalId, "tandem-carb-9-64-0-1")
         XCTAssertEqual(samples.filter { $0.type == "insulin.bolus" }.count, 2)
+    }
+
+    func testConflictingCarbRequestsCannotChooseAnAmountBySourceOrder() throws {
+        let request = #"{"eventCode":64,"sequenceNumber":1,"pumpDateTime":"2026-11-01T08:00:00","eventProperties":{"bolusId":9,"carbAmount":12}}"#
+        let delivery = #"{"eventCode":20,"sequenceNumber":4,"pumpDateTime":"2026-11-01T08:20:00","eventProperties":{"bolusId":9,"insulinDelivered":1}}"#
+        let newer = #"{"eventCode":64,"sequenceNumber":3,"pumpDateTime":"2026-11-01T08:10:00","eventProperties":{"bolusId":9,"carbAmount":25}}"#
+        func samples(_ rows: [String]) throws -> [SampleDTO] {
+            let data = Data(#"{"events":[\#(rows.joined(separator: ","))]}"#.utf8)
+            return try TandemPumpReports.samples(data, pump: "fixture", zone: .gmt, window: start...end)
+        }
+        for otherAmount in ["31", "0", "null"] {
+            let other = #"{"eventCode":64,"sequenceNumber":2,"pumpDateTime":"2026-11-01T08:00:00","eventProperties":{"bolusId":9,"carbAmount":\#(otherAmount)}}"#
+            for rows in [[request, other, delivery], [delivery, other, request]] {
+                XCTAssertThrowsError(try samples(rows)) { XCTAssertEqual($0 as? DirectTandemError, .invalidResponse) }
+            }
+            // Unlinked requests never create a sample. A later request for a reused ID can resolve a prior tie.
+            XCTAssertTrue(try samples([request, other]).isEmpty)
+            XCTAssertEqual(try samples([delivery, other, newer, request]).map(\.value), [25, 1])
+        }
     }
 
     func testAnUnreadableReportCannotAdvanceTheImportAsAnEmptySuccess() throws {
@@ -140,6 +161,8 @@ final class DirectTandemDataSourceTests: XCTestCase {
         // basis for treating the 05:00 rate as continuous through 08:00.
         for unreadable in [
             #""eventCode":3,"sequenceNumber":2,"eventProperties":{"commandedBasalRate":null}"#,
+            #""eventCode":"3","sequenceNumber":2,"eventProperties":{"commandedBasalRate":0}"#,
+            #""eventCode":"279","sequenceNumber":2,"eventProperties":{"commandedRate":0}"#,
             #""eventCode":279,"sequenceNumber":2,"eventProperties":{"commandedRate":"bad"}"#,
             #""eventCode":3,"sequenceNumber":2,"eventProperties":{"commandedBasalRate":-1}"#,
             #""eventCode":279,"sequenceNumber":2"#,

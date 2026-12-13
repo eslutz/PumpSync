@@ -110,8 +110,18 @@ enum TandemPumpReports {
                     }
                 }
                 self = .event(event)
-            } else if let values = try? decoder.container(keyedBy: Event.Keys.self),
-                      let code = try? values.decode(Int32.self, forKey: .eventCode), code == 3 || code == 279 {
+                return
+            }
+
+            // A string instead of the numeric event code is enough to mark
+            // a possible boundary, never enough to accept a new rate.
+            guard let values = try? decoder.container(keyedBy: Event.Keys.self) else {
+                self = .unusable
+                return
+            }
+            let code = (try? values.decode(Int32.self, forKey: .eventCode))
+                ?? (try? values.decode(String.self, forKey: .eventCode)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            if code == 3 || code == 279 {
                 self = .unknownBasalChange(try? values.decode(String.self, forKey: .pumpDateTime))
             } else {
                 self = .unusable
@@ -174,6 +184,11 @@ enum TandemPumpReports {
     private struct Point {
         let event: Event
         let timestamp: PumpTimestamp
+
+        var carbohydrates: Decimal? {
+            guard let value = event.eventProperties.carbAmount, value > 0 else { return nil }
+            return value
+        }
 
         func sample(pump: String, prefix: String, type: String, value: Decimal, unit: String, metadata: [String: String]) -> StampedSample {
             let sample = SampleDTO(externalId: prefix + "-" + event.sourceID, type: type, value: value, unit: unit,
@@ -242,16 +257,20 @@ enum TandemPumpReports {
         let timeline = try timeline(events, zone: zone)
         let tickWindow = utcTicks(window.lowerBound)...utcTicks(window.upperBound)
         var samples = try basalSamples(in: timeline, pump: pump, window: tickWindow)
-        var requests = [Int64: Point]()
+        var requests = [Int64: (point: Point, conflictingAmount: Bool)]()
         var linked = Set<String>()
         for point in timeline.points where tickWindow.contains(point.timestamp.ticks) {
             try Task.checkCancellation()
             let properties = point.event.eventProperties
             guard let id = properties.bolusId else { continue }
             if point.event.eventCode == 64 {
-                // Keep the first source ID at a tie. Reused IDs replace an
-                // earlier request only once their own timestamp is reached.
-                if requests[id]?.timestamp.ticks != point.timestamp.ticks { requests[id] = point }
+                // Preserve the first source ID for equivalent repeats. A new
+                // timestamp supersedes a tie before a later delivery uses it.
+                if let prior = requests[id], prior.point.timestamp.ticks == point.timestamp.ticks {
+                    if prior.point.carbohydrates != point.carbohydrates { requests[id]?.conflictingAmount = true }
+                } else {
+                    requests[id] = (point, false)
+                }
                 continue
             }
             guard point.event.eventCode == 20 || point.event.eventCode == 21,
@@ -262,8 +281,10 @@ enum TandemPumpReports {
                                             "completionStatusRaw": String(properties.completionStatus ?? 0),
                                             "isExtended": point.event.eventCode == 21 ? "True" : "False"]))
             }
-            guard let request = requests[id] else { continue }
-            if let carbs = request.event.eventProperties.carbAmount, carbs > 0, linked.insert(request.event.sourceID).inserted {
+            guard let match = requests[id] else { continue }
+            guard !match.conflictingAmount else { throw DirectTandemError.invalidResponse }
+            let request = match.point
+            if let carbs = request.carbohydrates, linked.insert(request.event.sourceID).inserted {
                 samples.append(request.sample(pump: pump, prefix: "tandem-carb-\(id)", type: "nutrition.carbohydrates",
                                               value: carbs, unit: "g", metadata: ["bolusId": String(id)]))
             }
