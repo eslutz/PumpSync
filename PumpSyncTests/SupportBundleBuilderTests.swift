@@ -151,6 +151,8 @@ extension SupportBundleBuilderTests {
         let report = String(decoding: try await reports.data(), as: UTF8.self)
         XCTAssertEqual(report, try DiagnosticPresentation.export(XCTUnwrap(selected.first)))
         services.nativeDiagnosticsStore.clear()
+        XCTAssertFalse(reports.isAvailable, "A queued clear must immediately revoke access to the old reports")
+        XCTAssertTrue(SupportBundleBuilder.snapshot(services: services).nativeDiagnostics.isEmpty)
         // Start exporting immediately while the archive may still be writing.
         await assertCancelled { try await reports.data() }
         XCTAssertFalse(reports.isAvailable)

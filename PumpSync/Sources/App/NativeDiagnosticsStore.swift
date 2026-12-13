@@ -53,10 +53,16 @@ final class NativeDiagnosticsStore {
   private let defaults: UserDefaults
   private var archive: NativeDiagnosticsArchive
   @ObservationIgnored private var pending: Task<Void, Never>?
+  private var pendingClears = 0
   private(set) var isLoading = false
 
   var entries: [NativeDiagnosticEntry] { archive.entries }
-  var visibleEntries: [NativeDiagnosticEntry] { archive.visibleEntries }
+  // A clear revokes permission to display, copy or share reports before
+  // the queued disk write finishes. Preserve the archive for recovery.
+  var visibleEntries: [NativeDiagnosticEntry] {
+    guard pendingClears == 0, archive.recovery == nil else { return [] }
+    return archive.visibleEntries
+  }
 
   var storageMessage: String? {
     switch archive.recovery {
@@ -93,6 +99,7 @@ final class NativeDiagnosticsStore {
   }
 
   func clear() {
+    pendingClears += 1
     enqueue(.clear)
   }
 
@@ -117,6 +124,7 @@ final class NativeDiagnosticsStore {
       case .store(let data): defaults.set(data, forKey: Self.defaultsKey)
       }
       archive = updated
+      if case .clear = change { pendingClears -= 1 }
       isLoading = false
     }
     pending = task

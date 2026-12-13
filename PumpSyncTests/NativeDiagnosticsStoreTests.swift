@@ -146,6 +146,43 @@ final class NativeDiagnosticsStoreTests: XCTestCase {
     XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
   }
 
+  func testPendingOrFailedClearHidesReportsUntilStorageRecovers() async throws {
+    let suite = "NativeDiagnosticsStoreTests-\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appendingPathComponent(suite)
+    let directory = root.appendingPathComponent("reports")
+    let backup = root.appendingPathComponent("original")
+    defer { defaults.removePersistentDomain(forName: suite); try? files.removeItem(at: root) }
+    let store = NativeDiagnosticsStore(defaults: defaults, directory: directory)
+    let entry = NativeDiagnosticEntry(kind: .hang, title: "Report", summary: "Hang", appVersion: "1", buildNumber: "2")
+    await store.record(entry)
+    XCTAssertEqual(store.visibleEntries, [entry])
+
+    // Simulate loss of write access without changing the saved report.
+    try files.moveItem(at: directory, to: backup)
+    try Data("blocked".utf8).write(to: directory)
+    store.clear()
+    XCTAssertTrue(store.visibleEntries.isEmpty)
+    await store.waitForPendingChanges()
+    XCTAssertNotNil(store.storageMessage)
+    XCTAssertTrue(store.visibleEntries.isEmpty)
+    XCTAssertEqual(store.entries, [entry])
+
+    try files.removeItem(at: directory)
+    try files.moveItem(at: backup, to: directory)
+    store.reloadIfUnavailable()
+    await store.waitForPendingChanges()
+    XCTAssertNil(store.storageMessage)
+    XCTAssertEqual(store.visibleEntries, [entry])
+    store.clear()
+    store.clear()
+    XCTAssertTrue(store.visibleEntries.isEmpty)
+    await store.waitForPendingChanges()
+    XCTAssertTrue(store.entries.isEmpty)
+    XCTAssertTrue(store.visibleEntries.isEmpty)
+  }
+
   func testMalformedLegacyReportsRemainAvailableForRecovery() async throws {
     let suite = "NativeDiagnosticsStoreTests-\(UUID())"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -44,7 +44,7 @@ struct SupportBundleExport: Transferable {
     await services.nativeDiagnosticsStore.waitForPendingChanges()
     try Task.checkCancellation()
     let events = Set(services.visibleDiagnosticEvents.lazy.map(\.id))
-    let reports = Set(services.nativeDiagnosticsStore.entries.lazy.map(\.id))
+    let reports = Set(services.nativeDiagnosticsStore.visibleEntries.lazy.map(\.id))
     guard services.diagnosticMetadata?.historyScopeID == scope,
           context.appDiagnostics.allSatisfy({ events.contains($0.id) }),
           context.nativeDiagnostics.allSatisfy({ reports.contains($0.id) }) else { throw CancellationError() }
@@ -99,7 +99,6 @@ struct DiagnosticsLogExport: Transferable {
       guard entries.allSatisfy({ $0.isVisible(in: metadata) }) else { return false }
       retained = Set(services.diagnosticsLogStore.entries.lazy.map(\.id))
     case .performance:
-      guard services.nativeDiagnosticsStore.storageMessage == nil else { return false }
       retained = Set(services.nativeDiagnosticsStore.visibleEntries.lazy.map(\.id))
     }
     let ids = snapshot.ids
@@ -153,7 +152,7 @@ enum SupportBundleBuilder {
       deviceModel: AppSystemServices.deviceModel,
       syncMetadata: services.diagnosticMetadata,
       appDiagnostics: Array(services.visibleDiagnosticEvents.prefix(50)),
-      nativeDiagnostics: Array(services.nativeDiagnosticsStore.entries.prefix(50)),
+      nativeDiagnostics: Array(services.nativeDiagnosticsStore.visibleEntries.prefix(50)),
       syncAttempts: services.syncCoordinator.attemptStore.history,
       activeSyncAttempt: services.syncCoordinator.attemptStore.active
     )

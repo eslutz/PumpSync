@@ -126,6 +126,7 @@ struct DiagnosticsLogView: View {
   }
 
   private func clear() {
+    copyRequested = false
     if destination == .appEvents { services.diagnosticsLogStore.clear() }
     else { services.nativeDiagnosticsStore.clear() }
     copied = false
