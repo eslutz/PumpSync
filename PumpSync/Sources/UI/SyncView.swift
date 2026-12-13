@@ -19,7 +19,7 @@ struct SyncView: View {
 
   var body: some View {
     let state = coordinator.dashboardState
-    let lastSuccess = coordinator.dashboardLastSuccess
+    let lastSuccess = coordinator.lastSuccessfulSyncAt
     let recent = coordinator.recentSyncs
     let calendar = localCalendar
     TimelineView(.explicit(transitionDates(lastSuccess: lastSuccess, state: state, runs: recent))) { context in

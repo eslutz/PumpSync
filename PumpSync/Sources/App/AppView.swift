@@ -49,7 +49,7 @@ struct AppView: View {
 
   private var visibleHomeTitleIsInline: Bool? {
     guard selectedTab == .sync, syncPath.isEmpty, services.credentialStore.ownershipAvailable,
-          services.syncCoordinator.dashboardLastSuccess != nil || services.syncCoordinator.isSyncing else { return nil }
+          services.syncCoordinator.lastSuccessfulSyncAt != nil || services.syncCoordinator.isSyncing else { return nil }
     return layout.arrangement == .twoPane
   }
 
@@ -140,7 +140,7 @@ struct AppView: View {
       switch state {
       case .succeeded, .failed:
         announcement = SyncHomeStatus.make(
-          state: state, lastSuccess: services.syncCoordinator.dashboardLastSuccess,
+          state: state, lastSuccess: services.syncCoordinator.lastSuccessfulSyncAt,
           health: HealthAccessSummary(services.healthKitService.writePermissions), now: .now)?.announcement
       case .running(let progress):
         if case .running = oldState { announcement = nil }

@@ -68,12 +68,19 @@ private final class SubmissionRecordingHealthPersistence: HealthSamplePersisting
 }
 
 @MainActor
-private final class FailingSyncSampleLedger: SyncSampleLedger {
-  private(set) var commitCount = 0
-  func filterUnseen(_ samples: [SampleDTO]) throws -> [SampleDTO] { samples }
-  func recordImported(_ samples: [SampleDTO], importedAt: Date) throws {
-    commitCount += 1
-    throw KeychainStoreError.invalidData
+private final class ControlledSyncSampleLedger: SyncSampleLedger {
+  var onFilter: (() async throws -> Void)?
+  var onCommit: (() async throws -> Void)?
+  private(set) var commits: [[SampleDTO]] = []
+
+  func filterUnseen(_ samples: [SampleDTO]) async throws -> [SampleDTO] {
+    try await onFilter?()
+    return samples
+  }
+
+  func recordImported(_ samples: [SampleDTO], importedAt: Date) async throws {
+    commits.append(samples)
+    try await onCommit?()
   }
 }
 
@@ -533,7 +540,7 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(calls, 1)
     try await account.saveValidated(.init(username: "different", password: "synthetic", region: "us"))
     XCTAssertEqual(coordinator.dashboardState, .idle)
-    XCTAssertNil(coordinator.dashboardLastSuccess)
+    XCTAssertNil(coordinator.lastSuccessfulSyncAt)
     await source.setResult(.success(.init(samples: [], effectiveMinDate: boundary, effectiveMaxDate: boundary, dataSourceMode: .tandemSource)))
     let replacement = await coordinator.run(reason: .manual)
     XCTAssertEqual(replacement, .deferred(.awaitingSetup))
@@ -584,7 +591,7 @@ final class SyncCoordinatorTests: XCTestCase {
     try await prepare()
     let first = await coordinator.run(reason: .manual)
     XCTAssertEqual(first, .completed)
-    let success = try XCTUnwrap(coordinator.dashboardLastSuccess)
+    let success = try XCTUnwrap(coordinator.lastSuccessfulSyncAt)
     health.hasAnyWritePermission = false
     guard case .failed(let denied) = coordinator.dashboardState else { return XCTFail("Lost current Health status") }
     XCTAssertEqual(denied.recovery, .health)
@@ -597,7 +604,7 @@ final class SyncCoordinatorTests: XCTestCase {
     guard case .failed(let disconnected) = coordinator.dashboardState else { return XCTFail("Lost current sign-in status") }
     XCTAssertEqual(disconnected.recovery, .account)
     XCTAssertFalse(coordinator.dashboardState.permitsManualSync(at: Date()))
-    XCTAssertEqual(coordinator.dashboardLastSuccess, success)
+    XCTAssertEqual(coordinator.lastSuccessfulSyncAt, success)
   }
 
   func testChangedHealthAccessWithOneRemainingPermissionOffersRetryAndRetainsWatermark() async throws {
@@ -782,13 +789,72 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(coordinator.attemptStore.history.first?.importCheckpoint, .ledgerCommitCompleted)
   }
 
+  func testCredentialRevisionChangeWhileFilteringStopsBeforeHealthSubmission() async throws {
+    try await prepare(samples: [sample("stale")])
+    let account = try XCTUnwrap(account)
+    let oldRevision = account.revision
+    let nextValidation = try XCTUnwrap(account.validatedAt).addingTimeInterval(1)
+    let filtering = ControlledSyncSampleLedger()
+    filtering.onFilter = { [credentials] in try await account.saveValidated(credentials, validatedAt: nextValidation) }
+    coordinator = makeCoordinator(health: health, ledger: filtering)
+
+    let outcome = await coordinator.run(reason: .manual)
+
+    XCTAssertNotEqual(account.revision, oldRevision)
+    XCTAssertEqual(outcome, .contextReplaced)
+    XCTAssertTrue(health.savedConcentrations.isEmpty)
+    XCTAssertTrue(filtering.commits.isEmpty)
+    XCTAssertNil(metadata.metadata.syncWatermark)
+    XCTAssertNil(metadata.metadata.lastSuccessfulSyncAt)
+  }
+
+  func testLeaseRevokedDuringLedgerCommitRetainsWritesWithoutAdvancingHistory() async throws {
+    let submitted = sample("submitted")
+    try await prepare(samples: [submitted])
+    let lease = SyncExecutionLease(kind: .foreground)
+    let committing = ControlledSyncSampleLedger()
+    committing.onCommit = { lease.revoke() }
+    coordinator = makeCoordinator(health: health, ledger: committing)
+
+    let outcome = await coordinator.run(reason: .manual, lease: lease)
+
+    XCTAssertEqual(outcome, .canceled)
+    XCTAssertEqual(committing.commits, [[submitted]])
+    XCTAssertTrue(metadata.metadata.hasSavedRecords)
+    XCTAssertNil(metadata.metadata.syncWatermark)
+    XCTAssertNil(metadata.metadata.lastSuccessfulSyncAt)
+    XCTAssertEqual(coordinator.attemptStore.history.first?.importCheckpoint, .ledgerCommitCompleted)
+  }
+
+  func testDeduplicationAndPartialAccessKeepDistinctCountsAndPreserveTheWindow() async throws {
+    let alreadySaved = sample("earlier")
+    let allowed = sample("allowed")
+    let denied = sample("denied")
+    try await prepare(samples: [alreadySaved, allowed, denied, allowed])
+    try await ledger.recordImported([alreadySaved])
+    health.droppedExternalIds = [denied.externalId]
+
+    let result = await coordinator.run(reason: .manual)
+
+    XCTAssertEqual(result, .completed)
+    let attempt = try XCTUnwrap(coordinator.attemptStore.history.first)
+    XCTAssertEqual(attempt.returnedCount, 4)
+    XCTAssertEqual(attempt.duplicateCount, 2)
+    XCTAssertEqual(attempt.importedCount, 1)
+    XCTAssertEqual(attempt.permissionSkippedCount, 1)
+    let remaining = try await ledger.filterUnseen([alreadySaved, allowed, denied])
+    XCTAssertEqual(remaining, [denied])
+    XCTAssertEqual(metadata.metadata.syncWatermark, boundary.addingTimeInterval(-86400))
+  }
+
   func testLedgerFailureAfterHealthSaveDoesNotPublishSuccess() async throws {
     try await prepare(samples: [sample("confirmed")])
-    let failing = FailingSyncSampleLedger()
+    let failing = ControlledSyncSampleLedger()
+    failing.onCommit = { throw KeychainStoreError.invalidData }
     coordinator = makeCoordinator(health: health, ledger: failing)
     let result = await coordinator.run(reason: .manual)
     XCTAssertEqual(result, .failed)
-    XCTAssertEqual(failing.commitCount, 1)
+    XCTAssertEqual(failing.commits, [[sample("confirmed")]])
     XCTAssertNil(metadata.metadata.lastSuccessfulSyncAt)
     XCTAssertTrue(metadata.metadata.hasSavedRecords, "Apple Health kept the records, so the screen must not say none were saved")
     XCTAssertEqual(coordinator.attemptStore.history.first?.importCheckpoint, .ledgerCommitStarted)
