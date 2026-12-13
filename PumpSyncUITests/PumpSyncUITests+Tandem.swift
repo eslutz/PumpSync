@@ -176,7 +176,10 @@ extension PumpSyncUITests {
             XCTAssertTrue(disclosure.label.contains(phrase))
         }
         XCTAssertGreaterThanOrEqual(disclosure.frame.height, 0.85 * footnote)
-        XCTAssertGreaterThanOrEqual(disclosure.frame.maxY, app.navigationBars.firstMatch.frame.maxY + footnote)
+        // A side rail does not necessarily expose a horizontal navigation bar.
+        // Keep the whole note inside the window and at least one line clear of any top bar.
+        XCTAssertTrue(window.contains(disclosure.frame), "The disclosure stays inside the visible window")
+        XCTAssertGreaterThanOrEqual(disclosure.frame.maxY, unobscuredContent(in: app).minY + footnote)
         XCTAssertLessThanOrEqual(disclosure.frame.maxY, connect.frame.minY - 8)
         let buttonRatio = try XCTUnwrap(renderedTextContrast(connect, centeredButtonTitle: true))
         let noteRatio = try XCTUnwrap(renderedTextContrast(disclosure))
