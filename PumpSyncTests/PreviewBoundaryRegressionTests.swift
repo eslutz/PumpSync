@@ -120,6 +120,53 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
     guard case .failed = preview.controller.state else { return XCTFail("Removed account retained its snapshot") }
   }
 
+  func testInspectionHonorsARestoredSyncDeadlineWithoutChangingHistory() async throws {
+    let suite = "Preview.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    let keychain = SecureKeychainStore(service: suite)
+    defer {
+      defaults.removePersistentDomain(forName: suite)
+      try? keychain.deleteAll()
+    }
+    let store = await TandemCredentialStore(keychain: keychain)
+    try await store.saveValidated(.init(username: "fixture", password: "fixture", region: "us"))
+    let metadata = SyncMetadataStore(defaults: defaults)
+    let now = Date()
+    let owner = TandemSyncOwner(accountId: try XCTUnwrap(store.accountId))
+    metadata.recordSuccess(sampleCount: 1, importedCount: 1, completedAt: now, watermark: now, owner: owner)
+    metadata.recordFailure(.init(message: "Wait", recovery: .waitAndRetry, retryAfter: now.addingTimeInterval(300)))
+    let restored = SyncMetadataStore(defaults: defaults)
+    let before = restored.metadata
+    let source = DirectImportTestSource(.success(.init(samples: [], effectiveMinDate: now, effectiveMaxDate: now, dataSourceMode: .tandemSource)))
+    let session = RealImportPreviewSession(dataSource: source, credentialStore: store, metadataStore: restored,
+                                           concentrationStore: .init(defaults: defaults))
+    await session.loadIfNeeded()
+    await session.load()
+    let whileWaiting = await source.callCount
+    XCTAssertEqual(whileWaiting, 0)
+    XCTAssertEqual(restored.metadata, before)
+    guard case .failed(let message) = session.controller.state else { return XCTFail("Explain the wait") }
+    XCTAssertTrue(message.localizedCaseInsensitiveContains("wait"))
+    let deadline = try XCTUnwrap(before.lastRetryAfter)
+    XCTAssertTrue(message.contains(deadline.formatted(date: .abbreviated, time: .standard)))
+    restored.recordFailure(.init(message: "Wait", recovery: .waitAndRetry, retryAfter: now.addingTimeInterval(-1)))
+    let expired = restored.metadata
+    await session.load()
+    let afterExpiry = await source.callCount
+    XCTAssertEqual(afterExpiry, 1)
+    XCTAssertEqual(restored.metadata, expired)
+    guard case .ready = session.controller.state else { return XCTFail("Inspection should recover after the deadline") }
+
+    restored.recordFailure(.init(message: "Wait", recovery: .waitAndRetry, retryAfter: deadline))
+    let loadedAt = try XCTUnwrap(session.controller.loadedAt)
+    await session.load()
+    let refreshCalls = await source.callCount
+    XCTAssertEqual(refreshCalls, 1)
+    XCTAssertEqual(session.controller.loadedAt, loadedAt)
+    XCTAssertEqual(session.controller.refreshError, message)
+    guard case .ready = session.controller.state else { return XCTFail("A temporary wait preserves the last preview") }
+  }
+
   func testInspectorDiscardsAnInFlightDownloadWhenTheAccountChanges() async throws {
     let keychain = SecureKeychainStore(service: "InFlightPreview.\(UUID())")
     defer { try? keychain.deleteAll() }

@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Security
+import Synchronization
 
 protocol TandemDataSource: Sendable {
     func load(_ request: TandemSyncRequest) async throws -> TandemSyncResponse
@@ -40,6 +41,8 @@ enum DirectTandemError: Error, LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .credentialsRejected: "Tandem did not accept this sign-in. Check your username and password."
+        case .rateLimited(let deadline?) where deadline > .now:
+            String(localized: "Tandem asked PumpSync to wait. Try again after \(deadline.formatted(date: .abbreviated, time: .standard)).")
         case .rateLimited: "Tandem asked PumpSync to wait. Try again later."
         case .serviceUnavailable: "Tandem is temporarily unavailable. Try again later."
         case .accessDenied: "Tandem did not grant access to pump reports for this account."
@@ -53,6 +56,7 @@ enum DirectTandemError: Error, LocalizedError, Equatable {
 }
 
 struct DirectTandemDataSource: TandemDataSource {
+    private let retryWindows = TandemRetryWindows()
     private let configuration: @Sendable () -> URLSessionConfiguration
     private let now: @Sendable () -> Date
 
@@ -77,6 +81,8 @@ struct DirectTandemDataSource: TandemDataSource {
             throw DirectTandemError.invalidWindow
         }
         let endpoints = TandemEndpoints(region)
+        let account = retryWindows.scope(for: request.tandem)
+        try retryWindows.check(account, at: now)
         do {
             for attempt in 0...1 {
                 let settings = configuration()
@@ -88,7 +94,8 @@ struct DirectTandemDataSource: TandemDataSource {
                 settings.timeoutIntervalForRequest = 30
                 let session = URLSession(configuration: settings, delegate: StopTandemRedirects(), delegateQueue: nil)
                 defer { session.invalidateAndCancel() }
-                let connection = TandemConnection(endpoints: endpoints, session: session, now: self.now)
+                let connection = TandemConnection(endpoints: endpoints, session: session, now: self.now,
+                                                  retryWindows: retryWindows, account: account)
                 let identity = try await connection.signIn(request.tandem)
                 do {
                     let pumpData = try await connection.report("pumper", id: identity.pumperId, token: identity.token)
@@ -158,10 +165,40 @@ private struct TandemEndpoints {
 
 private enum TandemReportError: Error { case expiredToken }
 
+/// The same data source serves sign-in, inspection and import. A wait on
+/// one path applies to the others. Keep only a keyed, process-local identity
+/// for the account and region, never the username or password.
+private final class TandemRetryWindows: Sendable {
+    private let key = SymmetricKey(size: .bits256)
+    private let deadlines = Mutex<[Data: Date]>([:])
+
+    func scope(for credentials: TandemCredentials) -> Data {
+        let identifier = Data("\(credentials.region)\u{0}\(credentials.username)".utf8)
+        return Data(HMAC<SHA256>.authenticationCode(for: identifier, using: key))
+    }
+
+    func check(_ account: Data, at now: Date) throws {
+        if let deadline = deadlines.withLock({ $0[account] }), now < deadline {
+            throw DirectTandemError.rateLimited(retryAfter: deadline)
+        }
+    }
+
+    func record(_ deadline: Date, for account: Data, at now: Date) {
+        guard deadline > now else { return }
+        deadlines.withLock { dates in
+            dates = dates.filter { $0.value > now }
+            // A slower response cannot shorten a wait from another request.
+            dates[account] = max(dates[account] ?? deadline, deadline)
+        }
+    }
+}
+
 private struct TandemConnection {
     let endpoints: TandemEndpoints
     let session: URLSession
     let now: @Sendable () -> Date
+    let retryWindows: TandemRetryWindows
+    let account: Data
 
     func signIn(_ credentials: TandemCredentials) async throws -> TandemReportAuthorization {
         var login = URLRequest(url: endpoints.accounts.appending(path: "login"))
@@ -257,7 +294,7 @@ private struct TandemConnection {
             if attempt < 2 {
                 // Respect a server deadline before considering the short fallback
                 // for transient errors. Longer waits belong to the sync coordinator.
-                if [429, 503].contains(response.statusCode), let deadline = retryDeadline(from: response) {
+                if [429, 503].contains(response.statusCode), let deadline = observeRetryDeadline(from: response) {
                     let delay = max(0, deadline.timeIntervalSince(now()))
                     guard delay <= 10 else { throw DirectTandemError.rateLimited(retryAfter: deadline) }
                     try await Task.sleep(for: .seconds(delay))
@@ -279,6 +316,8 @@ private struct TandemConnection {
 
     private func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         try Task.checkCancellation()
+        // Another path can receive a deadline while this exchange is in flight.
+        try retryWindows.check(account, at: now())
         let (data, response) = try await session.data(for: request)
         try Task.checkCancellation()
         guard let response = response as? HTTPURLResponse else { throw DirectTandemError.invalidResponse }
@@ -289,13 +328,19 @@ private struct TandemConnection {
         switch response.statusCode {
         case 200..<300: return
         case 401, 403: throw signingIn ? DirectTandemError.credentialsRejected : DirectTandemError.accessDenied
-        case 429: throw DirectTandemError.rateLimited(retryAfter: retryDeadline(from: response))
+        case 429: throw DirectTandemError.rateLimited(retryAfter: observeRetryDeadline(from: response))
         case 503:
-            if let deadline = retryDeadline(from: response) { throw DirectTandemError.rateLimited(retryAfter: deadline) }
+            if let deadline = observeRetryDeadline(from: response) { throw DirectTandemError.rateLimited(retryAfter: deadline) }
             throw DirectTandemError.serviceUnavailable
         case 500...599: throw DirectTandemError.serviceUnavailable
         default: throw DirectTandemError.invalidResponse
         }
+    }
+
+    private func observeRetryDeadline(from response: HTTPURLResponse) -> Date? {
+        guard let deadline = retryDeadline(from: response) else { return nil }
+        retryWindows.record(deadline, for: account, at: now())
+        return deadline
     }
 
     /// Retry-After can contain a delay in seconds or an absolute HTTP date.

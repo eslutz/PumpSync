@@ -75,6 +75,11 @@ final class RealImportPreviewSession {
         let metadata = metadataStore.metadata
         let concentration = try Self.inspectionConcentration(for: credentialStore, metadata: metadata, store: concentrationStore)
         let now = Date()
+        // A sync may have received a deadline before the app relaunched.
+        // Read it only after checking account ownership. Do not mutate history.
+        if let deadline = metadata.lastRetryAfter, deadline > now {
+            throw DirectTandemError.rateLimited(retryAfter: deadline)
+        }
         let minimum = metadata.syncWatermark ?? metadata.initialImportRange.minimumDate(relativeTo: now)
         let request = TandemSyncRequest(tandem: credentials, minDate: minimum, maxDate: now,
                                         timeZoneIdentifier: TimeZone.current.identifier)
