@@ -148,7 +148,7 @@ extension PumpSyncUITests {
         if category == .large, !UIAccessibility.isBoldTextEnabled, window.width >= 375, window.height >= 667 {
             XCTAssertTrue(disclosure.exists)
             XCTAssertLessThanOrEqual(
-                disclosure.frame.maxY, connect.frame.minY - 8,
+                disclosure.frame.maxY, connect.frame.setupContentMaxY,
                 "At standard text the entire note should appear above Connect without scrolling")
         }
         attachScreenshot(named: "sign-in-initial", from: app)
@@ -165,7 +165,7 @@ extension PumpSyncUITests {
             XCTAssertTrue(field.isHittable)
             XCTAssertEqual(field.placeholderValue, "Required")
             XCTAssertGreaterThanOrEqual(field.frame.height, 0.85 * body)
-            XCTAssertLessThanOrEqual(field.frame.maxY, connect.frame.minY - 8)
+            XCTAssertLessThanOrEqual(field.frame.maxY, connect.frame.setupContentMaxY)
         }
         XCTAssertEqual(email.label, "Tandem Source email")
         attachScreenshot(named: "sign-in-fields", from: app)
@@ -180,7 +180,7 @@ extension PumpSyncUITests {
         // Keep the whole note inside the window and at least one line clear of any top bar.
         XCTAssertTrue(window.contains(disclosure.frame), "The disclosure stays inside the visible window")
         XCTAssertGreaterThanOrEqual(disclosure.frame.maxY, unobscuredContent(in: app).minY + footnote)
-        XCTAssertLessThanOrEqual(disclosure.frame.maxY, connect.frame.minY - 8)
+        XCTAssertLessThanOrEqual(disclosure.frame.maxY, connect.frame.setupContentMaxY)
         let buttonRatio = try XCTUnwrap(renderedTextContrast(connect, centeredButtonTitle: true))
         let noteRatio = try XCTUnwrap(renderedTextContrast(disclosure))
         print("SIGNIN_TEST category=\(category.rawValue) note=\(disclosure.frame) contrast=\(noteRatio) button=\(buttonRatio)")

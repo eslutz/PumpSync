@@ -317,7 +317,7 @@ final class PumpSyncUITests: XCTestCase {
                     && element.frame.midY >= tabBar.frame.minY - 8
                 // The pinned bar includes an 8-point inset before its button. Being
                 // hittable in that inset can still leave the last line under the edge.
-                let overlapsPinnedAction = pinnedAction.map { element.frame.maxY > $0.frame.minY - 8 } ?? false
+                let overlapsPinnedAction = pinnedAction.map { element.frame.maxY > $0.frame.setupContentMaxY } ?? false
                 if element.isHittable && !isBehindBottomTabBar && !overlapsPinnedAction { return }
                 let distanceToCenter = element.frame.midY - app.frame.midY
                 let distance = min(0.4, max(0.08, abs(distanceToCenter) / max(1, scroll.frame.height)))

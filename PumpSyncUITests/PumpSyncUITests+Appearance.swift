@@ -9,6 +9,14 @@ extension PumpSyncUITests {
         XCTAssertFalse(meetsMinimumHitTargetDimension(43.999))
     }
 
+    func testPinnedActionAllowsOnlyFloatingPointPrecisionError() {
+        let button = CGRect(x: 16, y: 542.6666666666666, width: 350, height: 93.33333333333333)
+        let note = CGRect(x: 20, y: 168, width: 362, height: 366.66666666666674)
+        XCTAssertGreaterThan(note.maxY, button.minY - 8)
+        XCTAssertLessThanOrEqual(note.maxY, button.setupContentMaxY)
+        XCTAssertGreaterThan(note.maxY + 0.001, button.setupContentMaxY)
+    }
+
     func testCoreScreensRenderInScreenshotMode() {
         let app = launchScreenshotFixture()
 

@@ -84,7 +84,7 @@ extension PumpSyncUITests {
             } else if UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory {
                 attachScreenshot(named: "welcome-\(name)", from: app)
             }
-            XCTAssertLessThanOrEqual(element.frame.maxY, action.frame.minY - 8, "\(name) should end above Get started")
+            XCTAssertLessThanOrEqual(element.frame.maxY, action.frame.setupContentMaxY, "\(name) should end above Get started")
         }
         XCTAssertTrue(action.isHittable)
         attachScreenshot(named: "welcome-privacy", from: app)
@@ -446,7 +446,7 @@ extension PumpSyncUITests {
                 let row = app.buttons["HistoryRange-" + item]
                 XCTAssertTrue(row.waitForExistence(timeout: 5))
                 XCTAssertTrue(meetsMinimumHitTargetDimension(row.frame.height), "Small hit area for \(item)")
-                XCTAssertLessThanOrEqual(row.frame.maxY, action.frame.minY - 8, "\(item) starts behind the pinned bar")
+                XCTAssertLessThanOrEqual(row.frame.maxY, action.frame.setupContentMaxY, "\(item) starts behind the pinned bar")
                 XCTAssertTrue(row.isHittable, item)
             }
             attachScreenshot(named: "initial-import-all-choices", from: app)
@@ -470,12 +470,12 @@ extension PumpSyncUITests {
         revealFormControl(last, in: app, above: action)
         XCTAssertTrue(last.isHittable)
         XCTAssertTrue(last.label.contains("Past 14 days"))
-        XCTAssertLessThanOrEqual(last.frame.maxY, action.frame.minY - 8, "The last range must end above the action bar")
+        XCTAssertLessThanOrEqual(last.frame.maxY, action.frame.setupContentMaxY, "The last range must end above the action bar")
         let footer = app.staticTexts["SetupHistoryFooter"]
         revealFormControl(footer, in: app, above: action)
         XCTAssertTrue(footer.exists, "The last line must be reachable")
         XCTAssertTrue(footer.isHittable)
-        XCTAssertLessThanOrEqual(footer.frame.maxY, action.frame.minY - 8, "The footer ends above the action bar")
+        XCTAssertLessThanOrEqual(footer.frame.maxY, action.frame.setupContentMaxY, "The footer ends above the action bar")
         attachScreenshot(named: "setup-action-bar-scrolled-to-end", from: app)
     }
 

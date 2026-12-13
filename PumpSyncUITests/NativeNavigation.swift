@@ -1,4 +1,12 @@
+import CoreGraphics
 import XCTest
+
+extension CGRect {
+    /// The action bar begins eight points above the button. At 3× scale,
+    /// adding the origin and height of a text frame can round one bit above
+    /// the exact boundary. Allow only floating-point noise, never a pixel.
+    var setupContentMaxY: CGFloat { minY - 8 + 1e-9 }
+}
 
 @MainActor
 extension XCUIApplication {
