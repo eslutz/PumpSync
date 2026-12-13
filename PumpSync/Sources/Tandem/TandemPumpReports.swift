@@ -74,10 +74,19 @@ enum TandemPumpReports {
         var mostRecent = Set<String>()
         var latest = Int64.min
         var latestUnidentified: Int64?
+        var unranked = Set<String?>()
         for pump in devices {
             let activity = pump.maxDateOfEvents.flatMap { PumpTimestamp($0, zone: zone)?.ticks }
                 ?? pump.lastUploadDate.flatMap { PumpTimestamp($0, zone: zone)?.ticks }
-            guard let id = pump.assignmentId, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            let id = pump.assignmentId.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+            // An unused pump need not have activity. A supplied but unreadable
+            // date cannot establish that a different pump was used earlier.
+            if activity == nil, [pump.maxDateOfEvents, pump.lastUploadDate].contains(where: {
+                $0?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            }) {
+                unranked.insert(id)
+            }
+            guard let id else {
                 if let activity { latestUnidentified = max(latestUnidentified ?? .min, activity) }
                 continue
             }
@@ -95,7 +104,9 @@ enum TandemPumpReports {
         // An array position cannot distinguish two equally recent assignments.
         // A later entry can still resolve an earlier tie, so check only at the end.
         guard let selected = mostRecent.first else { throw DirectTandemError.noPump }
-        guard mostRecent.count == 1 else { throw DirectTandemError.ambiguousPump }
+        guard mostRecent.count == 1, unranked.allSatisfy({ $0 == selected }) else {
+            throw DirectTandemError.ambiguousPump
+        }
         return selected
     }
 

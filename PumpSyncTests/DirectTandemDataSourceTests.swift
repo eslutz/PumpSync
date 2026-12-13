@@ -393,6 +393,28 @@ final class DirectTandemDataSourceTests: XCTestCase {
         }
     }
 
+    func testUnreadableActivityIsNotEvidenceForAnOlderAssignment() throws {
+        let known = ["assignmentId": "known", "maxDateOfEvents": "2026-11-01T04:00:00Z"]
+        let malformed = ["assignmentId": "other", "maxDateOfEvents": "2026-11-31T04:00:00Z"]
+        let unidentified = ["lastUploadDate": "unreadable"]
+        for uncertain in [malformed, unidentified] {
+            for pumps in [[known, uncertain], [uncertain, known]] {
+                XCTAssertThrowsError(try selectPump(pumps)) { error in
+                    XCTAssertEqual(error as? DirectTandemError, .ambiguousPump)
+                }
+            }
+        }
+        // One identifiable pump needs no ordering. A valid upload timestamp
+        // can still establish the order if the event timestamp is damaged.
+        XCTAssertEqual(try selectPump([malformed]), "other")
+        let repeated = ["assignmentId": "known", "lastUploadDate": "unreadable"]
+        XCTAssertEqual(try selectPump([known, repeated]), "known")
+        var fallback = malformed
+        fallback["lastUploadDate"] = "2026-11-01T05:00:00Z"
+        XCTAssertEqual(try selectPump([known, fallback]), "other")
+        XCTAssertEqual(try selectPump([known, ["assignmentId": "unused", "lastUploadDate": "  "]]), "known")
+    }
+
     func testUnidentifiedLatestActivityStopsBeforeAnyLogDownload() async {
         let pumps = Data(#"""
         {"pumps":[{"assignmentId":"fixture-pump","lastUploadDate":"2026-11-01T04:00:00Z"},
