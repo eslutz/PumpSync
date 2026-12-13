@@ -119,7 +119,7 @@ struct AppView: View {
     .onChange(of: settingsRoutes) { previous, current in
       if previous.contains(.manageTandemConnection), !current.contains(.manageTandemConnection),
          settingsSelection == .tandemAccount, tandemAccountDraft.hasChanges {
-        tandemAccountDraft.discard(credentialStore: services.credentialStore, diagnostics: services.diagnosticsLogStore)
+        tandemAccountDraft.discard()
       }
     }
     .onChange(of: services.syncMetadataStore.metadata.historyScopeID) { _, _ in

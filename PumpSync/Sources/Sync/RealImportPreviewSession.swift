@@ -30,8 +30,10 @@ final class RealImportPreviewSession {
 
     func load() async {
         guard !Task.isCancelled else { return }
-        guard let credentials = try? credentialStore.load(), credentialStore.hasValidatedCredentials,
-              let context = currentContext else {
+        let initialContext = currentContext
+        let loaded = try? await credentialStore.load()
+        guard !Task.isCancelled else { return }
+        guard let credentials = loaded, let context = currentContext, context == initialContext else {
             controller.fail(credentialStore.ownershipAvailable
                 ? "Validate your Tandem account in Settings to inspect records."
                 : "The saved sign-in is unavailable. Check your Tandem account in Settings.")

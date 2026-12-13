@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-struct SecureKeychainStore {
+struct SecureKeychainStore: Sendable {
   let service: String
 
   func readData(account: String) throws -> Data? {

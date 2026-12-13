@@ -59,7 +59,8 @@ final class AppServices {
     metricKitDiagnosticsCollector = MetricKitDiagnosticsCollector(store: nativeDiagnostics, isEnabled: fixturePersistence == nil)
     foregroundRecovery = ForegroundRecoveryController(setVisible: sync.setForegroundActive) {
       guard fixturePersistence == nil else { return }
-      credentialStore.refreshStatus()
+      await credentialStore.refreshStatus()
+      guard !Task.isCancelled else { return }
       nativeDiagnostics.reloadIfUnavailable()
       health.refreshAuthorizationStatus()
       scheduler.updateSchedule(trigger: "appActive")
@@ -69,6 +70,7 @@ final class AppServices {
         diagnostics.record(source: .sync, severity: .warning, title: "Ledger key migration deferred")
         return
       }
+      guard !Task.isCancelled else { return }
       _ = await sync.reconcileForegroundRecovery()
     }
   }
@@ -89,24 +91,35 @@ final class AppServices {
 
   static func live() -> AppServices {
     let keychain = SecureKeychainStore(service: "dev.ericslutz.PumpSync")
-    let credentials = TandemCredentialStore(keychain: InstallScopedCredentialStorage(keychain: keychain))
+    let credentials = TandemCredentialStore(pending: keychain) { protectedDataAvailable in
+      // A locked launch can postpone fresh-install cleanup until the next read.
+      _ = try InstallStateReconciler.reconcile(protectedDataAvailable: protectedDataAvailable) {
+        try keychain.deleteAll()
+      }
+    }
     return AppServices(dataSource: DirectTandemDataSource(), ledger: ImportedSampleLedger(keychain: keychain),
                        credentialStore: credentials, defaults: .standard)
   }
 
 #if DEBUG
-  static func screenshotFixture() -> AppServices {
+  @concurrent
+  private static func damageFixtureSignIn(_ keychain: SecureKeychainStore) async throws {
+    try keychain.writeData(Data("invalid".utf8), account: "tandem-source-credentials")
+  }
+
+  static func screenshotFixture() async -> AppServices {
     let suite = "dev.ericslutz.PumpSync.screenshots"
     let defaults = UserDefaults(suiteName: suite)!
     defaults.removePersistentDomain(forName: suite)
     let keychain = SecureKeychainStore(service: suite)
-    let store = TandemCredentialStore(keychain: keychain)
+    let store = await TandemCredentialStore(keychain: keychain)
     let arguments = ProcessInfo.processInfo.arguments
     do {
-      try store.delete()
+      if store.readIssue == .invalidRecord { try await store.removeInvalidRecord() }
+      else { try await store.delete() }
       if !arguments.contains("--pumpsync-screenshot-new-account") {
         let credentials = TandemCredentials(username: "demo@pumpsync.app", password: "synthetic-only", region: "us")
-        try store.saveValidated(credentials)
+        try await store.saveValidated(credentials)
       }
     } catch { preconditionFailure("Could not prepare the isolated test account") }
     let invalidConcentration = arguments.contains("--pumpsync-screenshot-invalid-concentration")
@@ -191,14 +204,14 @@ final class AppServices {
     } else if AppLaunchEnvironment.isScreenshotSyncFailure {
       services.syncCoordinator.applyScreenshotFailure()
     } else if arguments.contains("--pumpsync-screenshot-settings-failure") || arguments.contains("--pumpsync-screenshot-connection-failure") {
-      store.invalidateValidation()
+      await store.invalidateValidation()
       services.syncCoordinator.applyScreenshotFailure(recovery: .account)
     }
     if arguments.contains("--pumpsync-screenshot-unreadable-account") {
       // Simulate damage to the isolated fixture after it has established its own history.
       do {
-        try keychain.writeData(Data("invalid".utf8), account: "tandem-source-credentials")
-        store.refreshStatus()
+        try await damageFixtureSignIn(keychain)
+        await store.refreshStatus()
       } catch { preconditionFailure("Could not prepare the isolated invalid sign-in") }
     }
     let diagnosticsLogStore = services.diagnosticsLogStore
@@ -247,34 +260,6 @@ final class AppServices {
     return services
   }
 #endif
-}
-
-/// Recheck the install marker before credential access. If iOS protects Keychain at launch,
-/// the later unlocked read must complete fresh-install cleanup before it can return credentials.
-@MainActor
-private struct InstallScopedCredentialStorage: TandemCredentialPersistence {
-  let keychain: SecureKeychainStore
-
-  private func prepare() throws {
-    _ = try InstallStateReconciler.reconcile(protectedDataAvailable: AppSystemServices.isProtectedDataAvailable) {
-      try keychain.deleteAll()
-    }
-  }
-
-  func readData(account: String) throws -> Data? {
-    try prepare()
-    return try keychain.readData(account: account)
-  }
-
-  func writeData(_ data: Data, account: String) throws {
-    try prepare()
-    try keychain.writeData(data, account: account)
-  }
-
-  func delete(account: String) throws {
-    try prepare()
-    try keychain.delete(account: account)
-  }
 }
 
 #if DEBUG

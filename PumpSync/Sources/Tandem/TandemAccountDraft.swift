@@ -18,9 +18,11 @@ final class TandemAccountDraft {
   var isShowingPassword = false
   var baselineUsername = ""
   var baselineRegion = TandemRegion.us
+  private var baselineRevision: Int?
   var edit: Edit?
   var setupError: SetupError?
   @ObservationIgnored let validation = CredentialValidationLifetime()
+  @ObservationIgnored private var generation = 0
 
   /// Something entered or running that reloading from the saved sign-in would lose.
   var hasChanges: Bool {
@@ -29,10 +31,12 @@ final class TandemAccountDraft {
 
   /// Leaving the page must not fetch a fresh copy of the sign-in.
   func clear() {
+    generation &+= 1
     validation.cancel()
     username = ""
     baselineUsername = ""
     baselineRegion = .us
+    baselineRevision = nil
     password = ""
     isShowingPassword = false
     edit = nil
@@ -41,19 +45,29 @@ final class TandemAccountDraft {
   }
 
   /// Cancel within the account page returns to the current saved summary.
-  func discard(credentialStore: TandemCredentialStore, diagnostics: DiagnosticsLogStore) {
+  func discard() {
+    let saved = (baselineUsername, baselineRegion, baselineRevision)
     clear()
-    load(credentialStore: credentialStore, diagnostics: diagnostics)
+    (baselineUsername, baselineRegion, baselineRevision) = saved
+    username = baselineUsername
   }
 
-  func load(credentialStore: TandemCredentialStore, diagnostics: DiagnosticsLogStore) {
-    password = ""
-    isShowingPassword = false
-    username = ""
-    baselineUsername = ""
-    baselineRegion = .us
+  func load(credentialStore: TandemCredentialStore, diagnostics: DiagnosticsLogStore) async {
+    guard !Task.isCancelled, !validation.isRunning else { return }
+    let revision = credentialStore.revision
+    if let baselineRevision, baselineRevision != revision { clear() }
+    guard !hasChanges, baselineRevision != revision else { return }
+    guard credentialStore.hasStoredCredentials else {
+      clear()
+      baselineRevision = revision
+      return
+    }
+    let current = generation
     do {
-      guard let credentials = try credentialStore.load() else { return }
+      let credentials = try await credentialStore.load()
+      // A resize, navigation or user edit may have occurred during the read.
+      guard current == generation, !Task.isCancelled, !hasChanges, let credentials,
+            revision == credentialStore.revision else { return }
       // The password is intentionally not loaded into view state: doing so
       // put the plaintext password one tap ("Show password") away from
       // anyone with momentary access to an unlocked device. The entered
@@ -61,6 +75,7 @@ final class TandemAccountDraft {
       username = credentials.username
       baselineUsername = credentials.username
       baselineRegion = TandemRegion(rawValue: credentials.region) ?? .us
+      baselineRevision = credentialStore.revision
     } catch {
       diagnostics.record(error: error, source: .credential, title: "Credentials unavailable")
     }
@@ -73,6 +88,10 @@ final class TandemAccountDraft {
                        diagnostics: DiagnosticsLogStore) async -> Bool {
     guard !Task.isCancelled, credentialStore.ownershipAvailable else { return false }
     let revision = credentialStore.revision
+    if let baselineRevision, revision != baselineRevision {
+      clear()
+      return false
+    }
     do {
       // New accounts find their region. Reconnecting and updating the saved password validate the existing account.
       let credentials: TandemCredentials
@@ -85,11 +104,13 @@ final class TandemAccountDraft {
       }
       try Task.checkCancellation()
       guard revision == credentialStore.revision else { throw CredentialSaveError.changed }
-      try credentialStore.saveValidated(credentials, replacing: revision)
+      try await credentialStore.saveValidated(credentials, replacing: revision)
+      guard !Task.isCancelled else { return false }
       edit = nil
       username = credentials.username
       baselineUsername = credentials.username
       baselineRegion = TandemRegion(rawValue: credentials.region) ?? .us
+      baselineRevision = credentialStore.revision
       password = ""
       isShowingPassword = false
       alert = nil
@@ -99,7 +120,7 @@ final class TandemAccountDraft {
     } catch {
       guard !Task.isCancelled else { return false }
       if revision != credentialStore.revision || error is CredentialSaveError {
-        discard(credentialStore: credentialStore, diagnostics: diagnostics)
+        clear()
         return false
       }
       isShowingPassword = false

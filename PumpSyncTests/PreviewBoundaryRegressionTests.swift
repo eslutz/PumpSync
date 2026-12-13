@@ -11,8 +11,8 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
       defaults.removePersistentDomain(forName: name)
       try? keychain.deleteAll()
     }
-    let credentials = TandemCredentialStore(keychain: keychain)
-    try credentials.saveValidated(.init(username: "fixture", password: "fixture", region: "us"))
+    let credentials = await TandemCredentialStore(keychain: keychain)
+    try await credentials.saveValidated(.init(username: "fixture", password: "fixture", region: "us"))
     defaults.set("unknown", forKey: "insulinConcentration")
     let source = DirectImportTestSource(.failure(.unavailable))
     let preview = RealImportPreviewSession(dataSource: source, credentialStore: credentials,
@@ -27,8 +27,8 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
   func testInspectionUsesOnlyCurrentAccountCursorAndLeavesHistoryUntouched() async throws {
     let keychain = SecureKeychainStore(service: "Preview.\(UUID())")
     defer { try? keychain.deleteAll() }
-    let credentials = TandemCredentialStore(keychain: keychain)
-    try credentials.saveValidated(.init(username: "fixture", password: "fixture", region: "us"))
+    let credentials = await TandemCredentialStore(keychain: keychain)
+    try await credentials.saveValidated(.init(username: "fixture", password: "fixture", region: "us"))
     let account = try XCTUnwrap(credentials.accountId)
     let defaults = UserDefaults(suiteName: "Preview.\(UUID())")!
     let metadata = SyncMetadataStore(defaults: defaults)
@@ -46,7 +46,7 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
       XCTAssertEqual(metadata.metadata, before)
       guard case .ready = preview.controller.state else { return XCTFail("Expected read-only inspection") }
     }
-    try credentials.delete()
+    try await credentials.delete()
     preview.controller.validateSnapshot()
     guard case .failed = preview.controller.state else { return XCTFail("Removed account retained its snapshot") }
   }
@@ -54,11 +54,11 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
   func testInspectorDiscardsAnInFlightDownloadWhenTheAccountChanges() async throws {
     let keychain = SecureKeychainStore(service: "InFlightPreview.\(UUID())")
     defer { try? keychain.deleteAll() }
-    let store = TandemCredentialStore(keychain: keychain)
+    let store = await TandemCredentialStore(keychain: keychain)
     let response = TandemSyncResponse(samples: [], effectiveMinDate: Date(), effectiveMaxDate: Date(), dataSourceMode: .tandemSource)
     let source = DirectImportTestSource(.success(response), held: true)
     let credentials = TandemCredentials(username: "fixture", password: "fixture", region: "us")
-    try store.saveValidated(credentials)
+    try await store.saveValidated(credentials)
     let original = try XCTUnwrap(store.currentImportSnapshot)
     let controller = ImportPreviewController(dataSource: source, currentContext: { store.currentImportSnapshot })
     let request = TandemSyncRequest(tandem: credentials, minDate: nil, maxDate: nil, timeZoneIdentifier: "UTC")
@@ -69,7 +69,7 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
     }
     let calls = await source.callCount
     XCTAssertEqual(calls, 1)
-    try store.saveValidated(.init(username: "replacement", password: "fixture", region: "us"))
+    try await store.saveValidated(.init(username: "replacement", password: "fixture", region: "us"))
     controller.validateSnapshot()
     guard case .failed = controller.state else {
       await source.release()
@@ -91,8 +91,8 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
       try? keychain.deleteAll()
       defaults.removePersistentDomain(forName: suite)
     }
-    let store = TandemCredentialStore(keychain: keychain)
-    try store.saveValidated(.init(username: "fixture", password: "fixture", region: "us"))
+    let store = await TandemCredentialStore(keychain: keychain)
+    try await store.saveValidated(.init(username: "fixture", password: "fixture", region: "us"))
     let metadata = SyncMetadataStore(defaults: defaults)
     metadata.reconcileOwner(.init(accountId: UUID()))
     metadata.setInitialImportRange(.pastWeek)

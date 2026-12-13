@@ -152,7 +152,7 @@ final class SyncCoordinator {
     let metadata = syncMetadataStore.metadata
     guard metadata.lastSuccessfulSyncAt != nil, metadata.owner != nil,
           healthKitService.concentration != nil else { return false }
-    if credentialStore.readIssue == .unavailable { return true }
+    if !credentialStore.hasLoadedStatus || credentialStore.readIssue == .unavailable { return true }
     return ownsDisplayedHistory && credentialStore.hasValidatedCredentials
   }
 
@@ -324,6 +324,7 @@ final class SyncCoordinator {
       guard lease.isValid, lease.kind != .foreground || foregroundActive else { return .deferred(.executionLeaseExpired) }
     }
     if let execution { return await execution.result(for: lease) }
+    guard !credentialStore.isUpdating else { return .contextReplaced }
     reconcileHistoryOwner()
     if isRateLimited { return .deferred(.rateLimited) }
     if isAwaitingSetup(for: reason) { return .deferred(.awaitingSetup) }
@@ -355,7 +356,7 @@ final class SyncCoordinator {
   }
 
   private func startSync(reason: SyncTriggerReason) -> SyncExecution? {
-    guard execution == nil, !isSyncing else { return nil }
+    guard execution == nil, !isSyncing, !credentialStore.isUpdating else { return nil }
     reconcileHistoryOwner()
     guard !isRateLimited, !isAwaitingSetup(for: reason),
           let concentration = healthKitService.concentration else { return nil }
@@ -396,7 +397,13 @@ final class SyncCoordinator {
     healthKitService.refreshAuthorizationStatus()
 
     attemptStore.advance(operationID: intent.operationID, stage: .validating)
-    guard let credentials = try? credentialStore.load(), let context = intent.context,
+    let loadedCredentials = try? await credentialStore.load()
+    if let stopped = stoppedOutcome(intent) { recordCancellation(reason: reason); return stopped }
+    if let context = intent.context, credentialStore.isUpdating || credentialStore.accountId != context.accountId {
+      operationState = .idle
+      return .contextReplaced
+    }
+    guard let credentials = loadedCredentials, let context = intent.context,
           let current = credentialStore.currentImportSnapshot else {
       fail("Validate your Tandem account before syncing.", recovery: .account)
       return .blocked(.credentials)
@@ -532,7 +539,13 @@ final class SyncCoordinator {
         var retryAfter: Date?
         switch providerError {
         case .credentialsRejected:
-          credentialStore.invalidateValidation()
+          await credentialStore.invalidateValidation()
+          if let stopped = stoppedOutcome(intent) { recordCancellation(reason: reason); return stopped }
+          // The rejected revision cannot publish a failure for a replacement.
+          guard credentialStore.accountId == context.accountId, !credentialStore.hasValidatedCredentials else {
+            operationState = .idle
+            return .contextReplaced
+          }
           recovery = .account
         case .rateLimited(let deadline):
           recovery = .waitAndRetry
@@ -601,6 +614,12 @@ final class SyncCoordinator {
   }
 
   func performBackgroundSync(lease: SyncExecutionLease) async -> Bool {
+    // Cold background launches have no active scene to resolve the owner.
+    guard lease.isValid, !Task.isCancelled else { return false }
+    if !credentialStore.hasLoadedStatus || credentialStore.readIssue == .unavailable {
+      await credentialStore.refreshStatus()
+    }
+    guard credentialStore.ownershipAvailable else { return false }
     let outcome = await run(reason: .background, lease: lease)
     return outcome.succeeded || outcome == .skippedFresh
   }

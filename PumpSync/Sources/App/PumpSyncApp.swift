@@ -2,39 +2,52 @@ import SwiftUI
 
 @main
 struct PumpSyncApp: App {
-  @State private var services: AppServices
+  @State private var services: AppServices?
   @Environment(\.scenePhase) private var scenePhase
 
   init() {
 #if DEBUG
-    let services = AppLaunchEnvironment.isScreenshotMode ? AppServices.screenshotFixture() : AppServices.live()
-#else
-    let services = AppServices.live()
+    if AppLaunchEnvironment.isScreenshotMode { return }
 #endif
-    if services.previewSource == .tandemSource {
-      services.backgroundSyncScheduler.register { [coordinator = services.syncCoordinator] lease in
-        await coordinator.performBackgroundSync(lease: lease)
-      }
+    let live = AppServices.live()
+    live.backgroundSyncScheduler.register { [coordinator = live.syncCoordinator] lease in
+      await coordinator.performBackgroundSync(lease: lease)
     }
-    _services = State(initialValue: services)
+    _services = State(initialValue: live)
   }
 
   var body: some Scene {
     WindowGroup {
-      AppView()
-        .environment(services)
-        .defaultAppStorage(services.preferences)
-        .onChange(of: services.syncCoordinator.shouldScheduleBackgroundRefresh) { _, _ in
-          if services.previewSource == .tandemSource {
-            services.backgroundSyncScheduler.updateSchedule(trigger: "eligibilityChanged")
-          }
-        }
-        .onChange(of: scenePhase, initial: true) { _, phase in
-          services.foregroundRecovery.setScenePhase(phase)
-          if phase == .background, services.previewSource == .tandemSource {
-            services.backgroundSyncScheduler.updateSchedule(trigger: "appBackground")
-          }
-        }
+      if let services {
+        root(services)
+      } else {
+#if DEBUG
+        ProgressView().task { services = await AppServices.screenshotFixture() }
+#endif
+      }
+    }
+  }
+
+  private func root(_ services: AppServices) -> some View {
+    Group {
+      if services.credentialStore.hasLoadedStatus {
+        AppView()
+      } else {
+        ProgressView("Checking saved sign-in…")
+      }
+    }
+    .environment(services)
+    .defaultAppStorage(services.preferences)
+    .onChange(of: services.syncCoordinator.shouldScheduleBackgroundRefresh) { _, _ in
+      if services.previewSource == .tandemSource {
+        services.backgroundSyncScheduler.updateSchedule(trigger: "eligibilityChanged")
+      }
+    }
+    .onChange(of: scenePhase, initial: true) { _, phase in
+      services.foregroundRecovery.setScenePhase(phase)
+      if phase == .background, services.previewSource == .tandemSource {
+        services.backgroundSyncScheduler.updateSchedule(trigger: "appBackground")
+      }
     }
   }
 }

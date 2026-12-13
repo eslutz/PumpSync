@@ -2,8 +2,7 @@ import CryptoKit
 import Foundation
 import Observation
 
-@MainActor
-protocol TandemCredentialPersistence {
+protocol TandemCredentialPersistence: Sendable {
   func readData(account: String) throws -> Data?
   func writeData(_ data: Data, account: String) throws
   func delete(account: String) throws
@@ -11,63 +10,155 @@ protocol TandemCredentialPersistence {
 
 extension SecureKeychainStore: TandemCredentialPersistence {}
 
+/// The observable state contains no sign-in values. Only callers that request
+/// the credentials explicitly receive the transient result of a Keychain read.
 @MainActor
 @Observable
 final class TandemCredentialStore {
+  enum ReadIssue: Sendable { case unavailable, invalidRecord }
+
+  private let vault: CredentialVault
+  private var status: CredentialStatus?
+  private(set) var isUpdating = false
+  var hasLoadedStatus: Bool { status != nil }
+  var readIssue: ReadIssue? { status?.readIssue }
+  var ownershipAvailable: Bool { hasLoadedStatus && readIssue == nil }
+  var revision: Int { status?.revision ?? 0 }
+  var accountId: UUID? { status?.accountId }
+  var hasStoredCredentials: Bool { accountId != nil }
+  var hasValidatedCredentials: Bool { validatedAt != nil }
+  var validatedAt: Date? { status?.validatedAt }
+  var region: TandemRegion? { status?.region }
+
+  /// Cold launch registers background work before any blocking Keychain access.
+  init(pending keychain: any TandemCredentialPersistence, prepare: @escaping @Sendable (Bool) throws -> Void) {
+    vault = CredentialVault(keychain: keychain, prepare: prepare)
+  }
+
+  convenience init(keychain: any TandemCredentialPersistence) async {
+    self.init(pending: keychain) { _ in }
+    await refreshStatus()
+  }
+
+  func refreshStatus() async {
+    _ = try? await perform(.refresh)
+  }
+
+  func load() async throws -> TandemCredentials? {
+    try await perform(.load)
+  }
+
+  func saveValidated(_ credentials: TandemCredentials, validatedAt: Date = Date(), replacing expectedRevision: Int? = nil) async throws {
+    try await update(.save(credentials, validatedAt, replacing: expectedRevision ?? revision))
+  }
+
+  func delete(matching expectedRevision: Int? = nil) async throws {
+    try await update(.delete(expectedRevision ?? revision))
+  }
+
+  func removeInvalidRecord() async throws {
+    guard readIssue == .invalidRecord else { return }
+    try await update(.removeInvalid)
+  }
+
+  func invalidateValidation() async {
+    try? await update(.invalidate(revision))
+  }
+
+  private func update(_ command: CredentialVault.Command) async throws {
+    guard !isUpdating else { throw CredentialSaveError.changed }
+    isUpdating = true
+    defer { isUpdating = false }
+    _ = try await perform(command)
+  }
+
+  private func perform(_ command: CredentialVault.Command) async throws -> TandemCredentials? {
+    let reply = await vault.perform(command, protectedDataAvailable: AppSystemServices.isProtectedDataAvailable)
+    // Responses can resume on the main actor in a different order. Never
+    // publish an older sign-in or pass its password to an awaiting caller.
+    guard reply.status.revision >= revision else { throw CredentialSaveError.changed }
+    if status != reply.status { status = reply.status }
+    return try reply.result.get()
+  }
+}
+
+private struct CredentialStatus: Equatable, Sendable {
+  var revision = 0
+  var readIssue: TandemCredentialStore.ReadIssue?
+  var accountId: UUID?
+  var validatedAt: Date?
+  var region: TandemRegion?
+}
+
+/// Each command runs without suspension, including the final ownership
+/// check and write. Keychain IPC never blocks the main actor.
+private actor CredentialVault {
+  enum Command: Sendable {
+    case refresh, load, removeInvalid
+    case save(TandemCredentials, Date, replacing: Int)
+    case delete(Int), invalidate(Int)
+  }
+
   private static let account = "tandem-source-credentials"
   private static let validationAccount = "tandem-source-credential-validation"
-
   private let keychain: any TandemCredentialPersistence
-  private(set) var revision = 0
-  // Compare Keychain revisions without keeping the saved password in the
-  // observable service for the entire process lifetime. Nothing here persists.
+  private let prepare: @Sendable (Bool) throws -> Void
+  private var status = CredentialStatus()
   private let comparisonKey = SymmetricKey(size: .bits256)
-  @ObservationIgnored private var observedRecord: HMAC<SHA256>.MAC?
-  @ObservationIgnored private var rejectedRecord: HMAC<SHA256>.MAC?
-  private(set) var accountId: UUID?
-  enum ReadIssue { case unavailable, invalidRecord }
-  private(set) var readIssue: ReadIssue? = .unavailable
-  var ownershipAvailable: Bool { readIssue == nil }
-  private(set) var hasStoredCredentials = false
-  private(set) var hasValidatedCredentials = false
-  private(set) var validatedAt: Date?
-  /// The Tandem Source region found at sign-in.
-  private(set) var region: TandemRegion?
+  private var observedRecord: HMAC<SHA256>.MAC?
+  private var rejectedRecord: HMAC<SHA256>.MAC?
 
-  init(keychain: any TandemCredentialPersistence) {
+  init(keychain: any TandemCredentialPersistence, prepare: @escaping @Sendable (Bool) throws -> Void) {
     self.keychain = keychain
-    refreshStatus()
+    self.prepare = prepare
+  }
+
+  func perform(_ command: Command, protectedDataAvailable: Bool)
+    -> (status: CredentialStatus, result: Result<TandemCredentials?, Error>) {
+    let result = Result<TandemCredentials?, Error> {
+      do { try prepare(protectedDataAvailable) }
+      catch {
+        clearStatus(issue: .unavailable)
+        throw error
+      }
+      switch command {
+      case .refresh: _ = try load()
+      case .load: return try load()
+      case .removeInvalid: try removeInvalidRecord()
+      case let .save(credentials, date, revision):
+        try saveValidated(credentials, validatedAt: date, replacing: revision)
+      case .delete(let revision):
+        _ = try load()
+        guard status.revision == revision else { throw CredentialSaveError.changed }
+        try delete()
+      case .invalidate(let revision):
+        if status.revision == revision { invalidateValidation() }
+      }
+      return nil
+    }
+    return (status, result)
   }
 
   private func fingerprint(_ data: Data) -> HMAC<SHA256>.MAC {
     HMAC<SHA256>.authenticationCode(for: data, using: comparisonKey)
   }
 
-  private func clearStatus(issue: ReadIssue?) {
-    if observedRecord != nil { revision &+= 1 }
+  private func clearStatus(issue: TandemCredentialStore.ReadIssue?) {
+    if observedRecord != nil || status.readIssue != issue { status.revision &+= 1 }
     observedRecord = nil
-    readIssue = issue
-    accountId = nil
-    hasStoredCredentials = false
-    hasValidatedCredentials = false
-    validatedAt = nil
-    region = nil
+    status = CredentialStatus(revision: status.revision, readIssue: issue)
   }
 
   private func apply(_ record: TandemStoredCredentialRecord, data: Data) {
     let fingerprint = fingerprint(data)
-    let isValid = record.status == .validated && record.validatedAt != nil && rejectedRecord != fingerprint
-    if observedRecord != fingerprint || hasValidatedCredentials != isValid { revision &+= 1 }
+    let date = record.status == .validated && rejectedRecord != fingerprint ? record.validatedAt : nil
+    if observedRecord != fingerprint || status.validatedAt != date { status.revision &+= 1 }
     observedRecord = fingerprint
-    readIssue = nil
-    accountId = record.accountId
-    hasStoredCredentials = true
-    region = TandemRegion(rawValue: record.region)
-    hasValidatedCredentials = isValid
-    validatedAt = isValid ? record.validatedAt : nil
+    status = CredentialStatus(revision: status.revision, accountId: record.accountId, validatedAt: date,
+                              region: TandemRegion(rawValue: record.region))
   }
 
-  func load() throws -> TandemCredentials? {
+  private func load() throws -> TandemCredentials? {
     let data: Data
     do {
       guard let stored = try keychain.readData(account: Self.account) else {
@@ -91,23 +182,25 @@ final class TandemCredentialStore {
 
   /// After the person confirms removal, recheck that Keychain is readable and
   /// the record is still invalid. A recovered sign-in must never be removed.
-  func removeInvalidRecord() throws {
-    guard readIssue == .invalidRecord else { return }
+  private func removeInvalidRecord() throws {
+    guard status.readIssue == .invalidRecord else { return }
     refreshStatus()
-    guard readIssue == .invalidRecord else { return }
+    guard status.readIssue == .invalidRecord else { return }
     try delete()
   }
 
-  func saveValidated(_ credentials: TandemCredentials, validatedAt: Date = Date(), replacing expectedRevision: Int? = nil) throws {
+  private func saveValidated(_ credentials: TandemCredentials, validatedAt: Date, replacing expectedRevision: Int) throws {
     let previous = try load()
-    if let expectedRevision, revision != expectedRevision { throw CredentialSaveError.changed }
+    guard status.revision == expectedRevision else { throw CredentialSaveError.changed }
     guard TandemRegion(rawValue: credentials.region) != nil, !credentials.username.isEmpty,
           !credentials.password.isEmpty else { throw KeychainStoreError.invalidData }
     let sameAccount = previous?.username == credentials.username && previous?.region == credentials.region
     let record = TandemStoredCredentialRecord(
       username: credentials.username, password: credentials.password, region: credentials.region,
-      accountId: sameAccount ? accountId ?? UUID() : UUID(), status: .validated, validatedAt: validatedAt
+      accountId: sameAccount ? status.accountId ?? UUID() : UUID(), status: .validated, validatedAt: validatedAt
     )
+    // Cancellation can arrive while a protected Keychain read is blocked.
+    try Task.checkCancellation()
     // Publish the new identity only after the atomic Keychain upsert succeeds.
     let data = try persist(record)
     rejectedRecord = nil
@@ -122,7 +215,7 @@ final class TandemCredentialStore {
     return data
   }
 
-  func delete() throws {
+  private func delete() throws {
     // Attempt both deletions independently. Earlier builds also kept a separate
     // validation record holding the username; removing the account removes it too.
     var firstError: Error?
@@ -146,7 +239,7 @@ final class TandemCredentialStore {
 
   /// Invalidate only the exact sign-in rejected by Tandem. Never restore an
   /// older password over a changed or deleted Keychain record.
-  func invalidateValidation() {
+  private func invalidateValidation() {
     guard let observedRecord else { return }
     rejectedRecord = observedRecord
     do {
@@ -165,7 +258,7 @@ final class TandemCredentialStore {
     }
   }
 
-  func refreshStatus() {
+  private func refreshStatus() {
     // load() publishes the unavailable state on read or decoding failure.
     _ = try? load()
   }

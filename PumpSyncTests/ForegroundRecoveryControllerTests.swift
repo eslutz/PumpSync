@@ -56,27 +56,34 @@ final class ForegroundRecoveryControllerTests: XCTestCase {
       attempts += 1
       if attempts == 1 { await withCheckedContinuation { continuation = $0 } }
     }
-    controller.reconcileRecovery()
+    controller.retryConnection()
     await Task.yield()
     XCTAssertEqual(attempts, 0)
     controller.setScenePhase(.active)
     await waitUntil { continuation != nil }
-    controller.reconcileRecovery()
-    controller.reconcileRecovery()
+    controller.retryConnection()
+    controller.retryConnection()
     await Task.yield()
     XCTAssertEqual(attempts, 1)
     continuation?.resume()
     await waitUntil { !controller.isRecovering }
-    controller.reconcileRecovery()
+    controller.retryConnection()
     await waitUntil { !controller.isRecovering }
     XCTAssertEqual(attempts, 2)
     controller.setScenePhase(.background)
-    controller.reconcileRecovery()
+    controller.retryConnection()
     await Task.yield()
     XCTAssertEqual(attempts, 2)
     controller.setScenePhase(.active)
     await waitUntil { !controller.isRecovering }
     XCTAssertEqual(attempts, 3)
+    controller.setScenePhase(.inactive)
+    controller.retryConnection()
+    await Task.yield()
+    XCTAssertEqual(attempts, 3)
+    controller.setScenePhase(.active)
+    await waitUntil { !controller.isRecovering }
+    XCTAssertEqual(attempts, 4)
   }
 
   private func waitUntil(_ predicate: () -> Bool) async {

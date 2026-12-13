@@ -119,15 +119,15 @@ final class SyncHistoryOwnershipTests: XCTestCase {
     XCTAssertEqual(store.metadata.cursorResetReason, .legacyUnbound)
   }
 
-  func testLegacyCursorMigrationBeforeAndAfterCredentialReplacementPreservesLiveLedgerAndPreferences() throws {
+  func testLegacyCursorMigrationBeforeAndAfterCredentialReplacementPreservesLiveLedgerAndPreferences() async throws {
     for replaceBeforeMigration in [false, true] {
       let suite = "HistoryMigration.\(UUID().uuidString)"
       let defaults = UserDefaults(suiteName: suite)!
       defer { defaults.removePersistentDomain(forName: suite) }
       let keychain = SecureKeychainStore(service: suite)
       defer { try? keychain.deleteAll() }
-      let credentials = TandemCredentialStore(keychain: keychain)
-      try credentials.saveValidated(.init(username: "original", password: "fixture", region: "us"))
+      let credentials = await TandemCredentialStore(keychain: keychain)
+      try await credentials.saveValidated(.init(username: "original", password: "fixture", region: "us"))
       let ledgerBytes = ["existing-digest": 123.0]
       defaults.set(ledgerBytes, forKey: "imported-sample-ledger")
       let concentration = InsulinConcentrationStore(defaults: defaults)
@@ -135,7 +135,7 @@ final class SyncHistoryOwnershipTests: XCTestCase {
       let preference = defaults.string(forKey: "insulinConcentration")
       // This is the actual pre-ownership on-disk shape, not a newly bound fixture.
       defaults.set(Data(#"{"lastAttemptAt":10,"lastSuccessfulSyncAt":20,"lastSampleCount":7,"lastImportedCount":6,"syncWatermark":15,"initialImportRange":"pastTwoWeeks"}"#.utf8), forKey: "sync-metadata")
-      if replaceBeforeMigration { try credentials.saveValidated(.init(username: "replacement", password: "fixture", region: "us")) }
+      if replaceBeforeMigration { try await credentials.saveValidated(.init(username: "replacement", password: "fixture", region: "us")) }
       let metadata = SyncMetadataStore(defaults: defaults)
       let owner = TandemSyncOwner(accountId: try XCTUnwrap(credentials.accountId))
       metadata.reconcileOwner(owner)

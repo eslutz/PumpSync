@@ -20,7 +20,7 @@ struct ImportSessionSnapshot: Equatable {
 
 extension TandemCredentialStore {
     var currentImportSnapshot: ImportSessionSnapshot? {
-        guard ownershipAvailable, hasValidatedCredentials, let accountId else { return nil }
+        guard !isUpdating, ownershipAvailable, hasValidatedCredentials, let accountId else { return nil }
         return ImportSessionSnapshot(accountId: accountId, credentialRevision: revision)
     }
 }

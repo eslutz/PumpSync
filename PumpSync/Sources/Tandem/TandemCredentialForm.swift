@@ -11,7 +11,7 @@ struct TandemCredentialForm: View {
   /// Settings shares one draft between its stack and split view; elsewhere the form keeps its own.
   @Environment(\.tandemAccountDraft) private var sharedDraft
   @State private var ownDraft = TandemAccountDraft()
-  @State private var isConfirmingDisconnect = false
+  @State private var disconnectRevision: Int?
   private var draft: TandemAccountDraft { sharedDraft ?? ownDraft }
 
   @AccessibilityFocusState private var errorFocused: Bool
@@ -38,17 +38,17 @@ struct TandemCredentialForm: View {
               discardDraft()
               if screen == .syncRecovery { dismiss() }
             }
+            .disabled(services.credentialStore.isUpdating)
           }
         }
       }
       // A shared draft outlives this view: Settings discards it when its page is left, so an edit survives the page
       // being rebuilt in the other container on resize.
-      .onAppear { if sharedDraft == nil || !draft.hasChanges { load() } }
-      .onDisappear { if sharedDraft == nil { draft.clear() } }
-      .onChange(of: services.credentialStore.readIssue) { _, issue in
-        draft.clear()
-        if issue == nil { load() }
+      .task(id: profileRevision) {
+        if services.credentialStore.readIssue != nil { draft.clear() }
+        else { await draft.load(credentialStore: services.credentialStore, diagnostics: services.diagnosticsLogStore) }
       }
+      .onDisappear { if sharedDraft == nil { draft.clear() } }
       .onChange(of: scenePhase) { _, newPhase in
         if newPhase != .active {
           draft.isShowingPassword = false
@@ -77,10 +77,19 @@ struct TandemCredentialForm: View {
       }
   }
 
+  // A successful validation changes the stored revision. Wait until its
+  // draft updates have finished before refreshing the saved account page.
+  private var profileRevision: Int? {
+    if isValidating && services.credentialStore.readIssue == nil { return nil }
+    return services.credentialStore.revision
+  }
+
   private var showsSavedAccount: Bool { services.credentialStore.hasStoredCredentials && !isEditing }
   private var isSetupForm: Bool { setupProgress != nil && !showsSavedAccount }
 
-  private var accountActionsDisabled: Bool { isValidating || services.syncCoordinator.hasActiveSyncExecution }
+  private var accountActionsDisabled: Bool {
+    isValidating || services.credentialStore.isUpdating || services.syncCoordinator.hasActiveSyncExecution
+  }
 
   private var navigationTitle: LocalizedStringKey {
     if setupProgress != nil { return "" }
@@ -96,6 +105,8 @@ struct TandemCredentialForm: View {
   private var accountScreen: some View {
     if let issue = services.credentialStore.readIssue {
       TandemSignInUnavailableView(issue: issue)
+    } else if services.credentialStore.hasStoredCredentials && draft.baselineUsername.isEmpty && !draft.hasChanges {
+      ProgressView("Checking saved sign-in…")
     } else if let progress = setupProgress {
       SetupStepLayout {
         VStack(alignment: .leading, spacing: 20) {
@@ -197,17 +208,22 @@ struct TandemCredentialForm: View {
             .redacted(reason: scenePhase == .active ? [] : .privacy)
         }
         Section {
-          Button("Disconnect Tandem", role: .destructive) { isConfirmingDisconnect = true }
+          Button("Disconnect Tandem", role: .destructive) {
+            disconnectRevision = services.credentialStore.revision
+          }
             .foregroundStyle(Color.statusNegative)
             .disabled(accountActionsDisabled)
             .accessibilityIdentifier("DisconnectTandemAccount")
         }
       }
     }
-    .alert("Disconnect Tandem?", isPresented: $isConfirmingDisconnect) {
+    .alert("Disconnect Tandem?", isPresented: Binding(
+      get: { disconnectRevision != nil },
+      set: { if !$0 { disconnectRevision = nil } }
+    ), presenting: disconnectRevision) { revision in
       Button("Cancel", role: .cancel) {}
-      Button("Disconnect", role: .destructive, action: disconnect)
-    } message: {
+      Button("Disconnect", role: .destructive) { Task { await disconnect(revision: revision) } }
+    } message: { _ in
       Text("PumpSync will remove the saved Tandem sign-in from this device and stop syncing. Records already in Apple Health will stay there.")
     }
   }
@@ -283,9 +299,7 @@ struct TandemCredentialForm: View {
   }
 
   private var canUsePrimaryAction: Bool {
-    Self.actionState(username: currentCredentials.username, password: draft.password) == .save
-      && !isValidating
-      && !services.syncCoordinator.hasActiveSyncExecution
+    !accountActionsDisabled && Self.actionState(username: currentCredentials.username, password: draft.password) == .save
   }
 
   private var primaryActionTitle: String {
@@ -307,23 +321,22 @@ struct TandemCredentialForm: View {
 
   private func discardDraft() {
     focusedField = nil
-    draft.discard(credentialStore: services.credentialStore, diagnostics: services.diagnosticsLogStore)
+    draft.discard()
   }
 
-  private func load() {
-    draft.load(credentialStore: services.credentialStore, diagnostics: services.diagnosticsLogStore)
-  }
-
-  private func disconnect() {
+  private func disconnect(revision: Int) async {
     guard !accountActionsDisabled else {
       draft.alert = CredentialAlert(title: String(localized: "Sync in progress"),
                               message: String(localized: "Disconnect Tandem after the current sync finishes."))
       return
     }
     do {
-      try services.credentialStore.delete()
+      try await services.credentialStore.delete(matching: revision)
       draft.clear()
       dismiss()
+    } catch CredentialSaveError.changed {
+      draft.alert = CredentialAlert(title: String(localized: "Tandem account changed"),
+                                    message: String(localized: "Review the current account before disconnecting."))
     } catch {
       services.diagnosticsLogStore.record(error: error, source: .credential, title: "Credentials removal failed")
       draft.alert = CredentialAlert(

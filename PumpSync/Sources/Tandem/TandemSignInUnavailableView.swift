@@ -5,6 +5,7 @@ struct TandemSignInUnavailableView: View {
   @Environment(AppServices.self) private var services
   @State private var confirmingRemoval = false
   @State private var removalFailed = false
+  @State private var isChecking = false
   let issue: TandemCredentialStore.ReadIssue
 
   private var message: LocalizedStringKey {
@@ -20,9 +21,15 @@ struct TandemSignInUnavailableView: View {
     } description: {
       Text(message).foregroundStyle(Color.secondaryText)
     } actions: {
-      Button("Check again") {
-        services.credentialStore.refreshStatus()
-        if services.credentialStore.readIssue != nil {
+      Button("Check again") { isChecking = true }
+      .disabled(isChecking || services.credentialStore.isUpdating)
+      .task(id: isChecking) {
+        guard isChecking else { return }
+        await services.credentialStore.refreshStatus()
+        isChecking = false
+        if services.credentialStore.ownershipAvailable {
+          services.foregroundRecovery.retryConnection()
+        } else if !Task.isCancelled {
           AccessibilityNotification.Announcement(String(localized: "Tandem sign-in is still unavailable.")).post()
         }
       }
@@ -39,13 +46,13 @@ struct TandemSignInUnavailableView: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .disabled(services.syncCoordinator.hasActiveSyncExecution)
+        .disabled(isChecking || services.credentialStore.isUpdating || services.syncCoordinator.hasActiveSyncExecution)
         .accessibilityIdentifier("RemoveInvalidSignIn")
       }
     }
     .alert("Remove saved sign-in?", isPresented: $confirmingRemoval) {
       Button("Cancel", role: .cancel) {}
-      Button("Remove", role: .destructive) { removeInvalidSignIn() }
+      Button("Remove", role: .destructive) { Task { await removeInvalidSignIn() } }
     } message: {
       Text("This clears the saved sign-in and resets setup on this device. Records already in Apple Health will stay there.")
     }
@@ -56,10 +63,10 @@ struct TandemSignInUnavailableView: View {
     }
   }
 
-  private func removeInvalidSignIn() {
+  private func removeInvalidSignIn() async {
     guard !services.syncCoordinator.hasActiveSyncExecution else { return }
     do {
-      try services.credentialStore.removeInvalidRecord()
+      try await services.credentialStore.removeInvalidRecord()
     } catch {
       removalFailed = true
       services.diagnosticsLogStore.record(error: error, source: .credential, title: "Credentials removal failed")

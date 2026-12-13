@@ -7,7 +7,6 @@ final class ForegroundRecoveryController {
   private let recover: () async -> Void
   private var phase: ScenePhase = .background
   private var needsRecovery = true
-  private var pendingReconciliation = false
   private var operationID: UUID?
   private var task: Task<Void, Never>?
 
@@ -27,18 +26,14 @@ final class ForegroundRecoveryController {
       operationID = nil
       needsRecovery = true
     } else if next == .active {
-      if pendingReconciliation || needsRecovery { startRecovery() }
+      if needsRecovery { startRecovery() }
     }
   }
 
+  /// Finish checks skipped while credentials were inaccessible. If iOS
+  /// interrupted the retry, wait for an active scene before attempting sync.
   func retryConnection() {
-    guard phase != .background else { return }
-    startRecovery()
-  }
-
-  func reconcileRecovery() {
     guard task == nil else { return }
-    pendingReconciliation = true
     needsRecovery = true
     guard phase == .active else { return }
     startRecovery()
@@ -47,7 +42,6 @@ final class ForegroundRecoveryController {
   private func startRecovery() {
     guard task == nil else { return }
     needsRecovery = false
-    pendingReconciliation = false
     let id = UUID()
     operationID = id
     task = Task { [weak self] in
