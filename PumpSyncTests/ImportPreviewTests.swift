@@ -86,6 +86,25 @@ final class ImportPreviewTests: XCTestCase {
         XCTAssertFalse(controller.isRefreshing)
     }
 
+    func testRejectedReportAccessClearsTheRetainedPreview() async throws {
+        let date = Date(timeIntervalSince1970: 1_791_158_400)
+        let sample = SampleDTO(externalId: "previous", type: "insulin.bolus", value: 1, unit: "IU",
+                               startAt: date, endAt: date, metadata: [:], source: .init(deviceId: "Test pump", eventIds: ["previous"]))
+        for rejection in [DirectTandemError.credentialsRejected, .accessDenied] {
+            let controller = try await rendererController(samples: [sample], date: date)
+            guard case .ready(let original) = controller.state else { return XCTFail("Expected the initial snapshot") }
+            XCTAssertEqual(controller.recordsNewestFirst.count, 1)
+            await source?.setResult(.failure(rejection))
+            await controller.load(context: original.context) { (self.request(), .u200) }
+            guard case .failed(let message) = controller.state else { return XCTFail("Do not show records after access is denied") }
+            XCTAssertEqual(message, rejection.localizedDescription)
+            XCTAssertTrue(controller.recordsNewestFirst.isEmpty)
+            XCTAssertNil(controller.refreshError)
+            XCTAssertNil(controller.loadedAt)
+            XCTAssertFalse(controller.isRefreshing)
+        }
+    }
+
     func testCaptureTestTargetPreviewRendererEvidence() async throws {
         let date = Date(timeIntervalSince1970: 1_791_158_400)
         let samples = [

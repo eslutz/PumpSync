@@ -48,13 +48,14 @@ struct DeveloperView: View {
     if services.syncCoordinator.hasActiveSyncExecution {
       return String(localized: "Wait for the current sync to finish before inspecting source data.")
     }
-    if !services.credentialStore.hasValidatedCredentials {
-      return String(localized: "Save and validate your Tandem account before inspecting source data.")
+    do {
+      _ = try RealImportPreviewSession.inspectionConcentration(
+        for: services.credentialStore, metadata: services.syncMetadataStore.metadata, store: services.insulinConcentrationStore
+      )
+      return nil
+    } catch {
+      return error.message
     }
-    if services.insulinConcentrationStore.concentration == nil {
-      return String(localized: "Choose your insulin concentration in Settings before inspecting source data.")
-    }
-    return nil
   }
 
   private var appVersion: String {

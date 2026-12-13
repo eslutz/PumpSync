@@ -78,18 +78,7 @@ final class ImportPreviewController {
                 state = .ready(plan)
             } catch {
                 guard canContinue(id, context: context) else { return }
-                if let issue = error as? PreviewPreparationError {
-                    fail(issue.message)
-                } else if error is HealthImportError {
-                    fail("Tandem returned records that could not be verified.")
-                } else {
-                    let message = (error as? DirectTandemError)?.localizedDescription ?? "Records could not be loaded. Try again."
-                    if case .ready = state {
-                        refreshError = message
-                    } else {
-                        fail(message)
-                    }
-                }
+                handleLoadFailure(error)
             }
         }
         self.task = task
@@ -104,6 +93,24 @@ final class ImportPreviewController {
             isRefreshing = false
             // Parent cancellation can finish without a view lifecycle callback.
             if case .loading = state { state = .idle }
+        }
+    }
+
+    private func handleLoadFailure(_ error: Error) {
+        if let issue = error as? PreviewPreparationError {
+            fail(issue.message)
+        } else if error is HealthImportError {
+            fail("Tandem returned records that could not be verified.")
+        } else {
+            let provider = error as? DirectTandemError
+            let message = provider?.localizedDescription ?? "Records could not be loaded. Try again."
+            // A temporary outage can leave the last successful download visible.
+            // Access denial invalidates the records already on screen.
+            if case .ready = state, provider != .credentialsRejected, provider != .accessDenied {
+                refreshError = message
+            } else {
+                fail(message)
+            }
         }
     }
 

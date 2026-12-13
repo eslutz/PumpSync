@@ -15,8 +15,12 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
     try await store.saveValidated(.init(username: "fixture", password: "fixture", region: "us"))
     let response = TandemSyncResponse(samples: [], effectiveMinDate: Date(), effectiveMaxDate: Date(), dataSourceMode: .tandemSource)
     let source = DirectImportTestSource(.success(response))
+    let metadata = SyncMetadataStore(defaults: defaults)
+    metadata.reconcileOwner(.init(accountId: try XCTUnwrap(store.accountId)))
+    let concentration = InsulinConcentrationStore(defaults: defaults)
+    concentration.confirm(.u100)
     let session = RealImportPreviewSession(dataSource: source, credentialStore: store,
-      metadataStore: .init(defaults: defaults), concentrationStore: .init(defaults: defaults))
+      metadataStore: metadata, concentrationStore: concentration)
 
     let initialRead = persistence.pauseNextRead()
     let initial = Task { await session.loadIfNeeded() }
@@ -70,13 +74,16 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
     try await credentials.saveValidated(.init(username: "fixture", password: "fixture", region: "us"))
     defaults.set("unknown", forKey: "insulinConcentration")
     let source = DirectImportTestSource(.failure(.unavailable))
+    let metadata = SyncMetadataStore(defaults: defaults)
+    metadata.recordSuccess(sampleCount: 1, importedCount: 1, completedAt: Date(), watermark: Date(),
+                           owner: .init(accountId: try XCTUnwrap(credentials.accountId)))
     let preview = RealImportPreviewSession(dataSource: source, credentialStore: credentials,
-      metadataStore: .init(defaults: defaults), concentrationStore: .init(defaults: defaults))
+      metadataStore: metadata, concentrationStore: .init(defaults: defaults))
     await preview.load()
     let calls = await source.callCount
     XCTAssertEqual(calls, 0)
     guard case .failed(let message) = preview.controller.state else { return XCTFail("Expected a recovery message") }
-    XCTAssertTrue(message.contains("Insulin concentration"))
+    XCTAssertTrue(message.localizedCaseInsensitiveContains("insulin concentration"))
   }
 
   func testInspectionUsesOnlyCurrentAccountCursorAndLeavesHistoryUntouched() async throws {
@@ -85,7 +92,9 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
     let credentials = await TandemCredentialStore(keychain: keychain)
     try await credentials.saveValidated(.init(username: "fixture", password: "fixture", region: "us"))
     let account = try XCTUnwrap(credentials.accountId)
-    let defaults = UserDefaults(suiteName: "Preview.\(UUID())")!
+    let suite = "Preview.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
     let metadata = SyncMetadataStore(defaults: defaults)
     let cursor = Date().addingTimeInterval(-600)
     let source = DirectImportTestSource(.success(.init(samples: [], effectiveMinDate: cursor, effectiveMaxDate: Date(), dataSourceMode: .tandemSource)))
@@ -94,12 +103,17 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
       metadata.recordSuccess(sampleCount: 1, importedCount: 1, completedAt: Date(), watermark: cursor, owner: .init(accountId: sameAccount ? account : UUID()))
       let before = metadata.metadata
       await preview.load()
-      let lastRequest = await source.requests.last
-      let expected = sameAccount ? cursor : before.initialImportRange.minimumDate(relativeTo: Date())
-      // The default range starts from now, so allow for the time the load took.
-      XCTAssertEqual(try XCTUnwrap(lastRequest?.minDate).timeIntervalSince1970, expected.timeIntervalSince1970, accuracy: 5)
+      let requests = await source.requests
       XCTAssertEqual(metadata.metadata, before)
-      guard case .ready = preview.controller.state else { return XCTFail("Expected read-only inspection") }
+      if sameAccount {
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(requests.last?.minDate, cursor)
+        guard case .ready(let plan) = preview.controller.state else { return XCTFail("Expected read-only inspection") }
+        XCTAssertEqual(plan.concentration, .u100, "Keep the established default for a prior successful import")
+      } else {
+        XCTAssertTrue(requests.isEmpty)
+        guard case .failed = preview.controller.state else { return XCTFail("Never inspect a previous account's history") }
+      }
     }
     try await credentials.delete()
     preview.controller.validateSnapshot()
@@ -158,13 +172,45 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
     let preview = RealImportPreviewSession(dataSource: source, credentialStore: store,
                                            metadataStore: metadata, concentrationStore: concentration)
     await preview.load()
-    let last = await source.requests.last
-    let request = try XCTUnwrap(last)
-    XCTAssertEqual(request.minDate, request.maxDate)
-    guard case .ready(let plan) = preview.controller.state else { return XCTFail("Expected a read-only snapshot") }
-    XCTAssertEqual(plan.concentration, .u100)
+    let requests = await source.requests
+    XCTAssertTrue(requests.isEmpty)
+    guard case .failed = preview.controller.state else { return XCTFail("No conversion until the new account is ready") }
     XCTAssertEqual(metadata.metadata, before)
     XCTAssertEqual(concentration.concentration, .u500)
+  }
+
+  func testInspectorWaitsForConfirmationBeforeConvertingFirstAccountRecords() async throws {
+    let name = "Preview.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+    let keychain = SecureKeychainStore(service: name)
+    defer {
+      try? keychain.deleteAll()
+      defaults.removePersistentDomain(forName: name)
+    }
+    let store = await TandemCredentialStore(keychain: keychain)
+    try await store.saveValidated(.init(username: "fixture", password: "fixture", region: "us"))
+    let metadata = SyncMetadataStore(defaults: defaults)
+    metadata.reconcileOwner(.init(accountId: try XCTUnwrap(store.accountId)))
+    let concentration = InsulinConcentrationStore(defaults: defaults)
+    let before = metadata.metadata
+    let source = DirectImportTestSource(.success(.init(samples: [], effectiveMinDate: Date(), effectiveMaxDate: Date(), dataSourceMode: .tandemSource)))
+    let preview = RealImportPreviewSession(dataSource: source, credentialStore: store,
+                                           metadataStore: metadata, concentrationStore: concentration)
+    await preview.load()
+    let blockedCalls = await source.callCount
+    XCTAssertEqual(blockedCalls, 0)
+    guard case .failed(let message) = preview.controller.state else { return XCTFail("Setup still needs a choice") }
+    XCTAssertTrue(message.contains("Sync"))
+
+    concentration.confirm(.u200)
+    await preview.load()
+    guard case .ready(let plan) = preview.controller.state else { return XCTFail("Expected an inspection") }
+    XCTAssertEqual(plan.concentration, .u200)
+    let requests = await source.requests
+    XCTAssertEqual(requests.count, 1)
+    let request = try XCTUnwrap(requests.first)
+    XCTAssertEqual(request.minDate, request.maxDate)
+    XCTAssertEqual(metadata.metadata, before)
   }
 
   func testStaleCompletionCannotRepublishClosedPreview() async throws {

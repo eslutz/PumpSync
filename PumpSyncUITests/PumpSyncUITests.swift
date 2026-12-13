@@ -1229,6 +1229,30 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertEqual(progress.label, "Step 4 of 4, Choose history")
   }
 
+  func testSourceInspectionWaitsForConfirmationDuringSetup() {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-concentration-setup",
+                                                        "--pumpsync-screenshot-initial-sync"])
+    let confirm = app.buttons["ConfirmConcentrationButton"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+    navigate(to: "Settings", in: app)
+    tapNavigationLink("Support and diagnostics", in: app)
+    let inspect = app.buttons["Inspect source data"]
+    let reason = app.staticTexts["InspectSourceDataUnavailableReason"]
+    XCTAssertTrue(inspect.waitForExistence(timeout: 5))
+    XCTAssertFalse(inspect.isEnabled)
+    XCTAssertTrue(reason.waitForExistence(timeout: 5))
+    XCTAssertTrue(reason.label.contains("Sync"))
+
+    navigate(to: "Sync", in: app)
+    revealFormControl(confirm, in: app)
+    confirm.tap()
+    XCTAssertTrue(app.buttons["Start first import"].waitForExistence(timeout: 5))
+    navigate(to: "Settings", in: app)
+    XCTAssertTrue(inspect.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    XCTAssertFalse(reason.exists)
+    XCTAssertFalse(app.staticTexts["PreviewSafetyNotice"].exists)
+  }
+
   func testUnreadableConcentrationNeedsAChoiceBeforeAnExistingAccountCanSync() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-invalid-concentration"])
     let sync = app.buttons["SyncNowButton"]
