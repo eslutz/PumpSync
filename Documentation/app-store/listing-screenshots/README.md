@@ -35,6 +35,8 @@ All three scripts find their simulator the same way, through `Scripts/ios/select
 
 Each run writes its result bundle and attachments to a new temporary directory. To choose paths on iPhone or iPad, set `RESULT_BUNDLE` to an unused path and `ATTACHMENTS_DIR` to an empty or new directory. On Duo, `WORK_DIR` holds separate run directories and reusable build data. Set `OUTPUT_DIR` to a separate folder to review captures without changing the listing assets.
 
+The landscape iPad and open Duo runs use a temporary capture helper on the Mac’s loopback interface to get the full display size. Each run passes the test runner a new private URL and closes the helper when the test command exits. Keep result bundles local. Use a simulator without personal information or notifications because these captures include the entire display.
+
 The iPhone screenshots for App Store Connect's iPhone with Dynamic Island (medium display) group, named `iphone-dynamic-island-medium-…`, are captured from the iPhone 18 Pro simulator at its native `1206 × 2622` resolution.
 
 ```sh

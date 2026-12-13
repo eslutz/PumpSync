@@ -49,9 +49,34 @@ elif args[1] == "spawn":
     else:
         assert args[4] == "write"
         prefs[args[6]] = args[-1] == "true"
+elif args[1] == "io":
+    assert args[3:-1] == ["screenshot", "--display=primary", "--mask=ignored"]
+    Path(args[-1]).write_bytes(b"example frame")
 elif args[1] not in ["bootstatus", "shutdown"]:
     raise SystemExit(f"Unexpected simulator operation {args[1]}")
 state.write_text(json.dumps(prefs))
+'''
+
+
+# Run as a child of the real loopback server. The fixture does not open Xcode.
+FRAME_CHECK = r'''#!/usr/bin/env python3
+import hashlib, http.client, os
+from urllib.parse import urlsplit
+
+endpoint = urlsplit(os.environ["TEST_RUNNER_PUMPSYNC_LISTING_SCREENSHOT_URL"])
+assert endpoint.scheme == "http" and endpoint.hostname == "127.0.0.1" and endpoint.port
+assert endpoint.path.startswith("/screenshot/") and len(endpoint.path.split("/")[-1]) >= 32
+for path in ["/screenshot", "/screenshot/invalid", endpoint.path]:
+    connection = http.client.HTTPConnection(endpoint.hostname, endpoint.port, timeout=4)
+    connection.request("GET", path)
+    response = connection.getresponse()
+    if path == endpoint.path:
+        assert response.status == 200 and response.getheader("Cache-Control") == "no-store"
+        assert response.getheader("Content-Type") == "image/png" and response.read() == b"example frame"
+    else:
+        assert response.status == 404
+    connection.close()
+print(hashlib.sha256(endpoint.path.encode()).hexdigest())
 '''
 
 
@@ -115,6 +140,20 @@ echo '{"streams":[{"width":200,"height":100}],"format":{"duration":"12.4"}}'
             if device == "ipad":
                 assert MEDUSA + " -bool false" in trace and CHAMOIS + " -bool false" in trace
     print("PASS: listing scripts preserve unrelated files, status, appearance and iPad windowing")
+
+    executable("check-frame", FRAME_CHECK)
+    digests = set()
+    for _ in range(2):
+        calls.write_text("")
+        check = subprocess.run(
+            ["python3", str(ios / "capture-listing-framebuffer.py"), "fixture", "primary", "check-frame"],
+            env=env, text=True, capture_output=True, timeout=15)
+        assert check.returncode == 0, check
+        assert "/screenshot/" not in check.stdout + check.stderr
+        assert calls.read_text().count("io fixture screenshot") == 1
+        digests.add(check.stdout.strip())
+    assert len(digests) == 2
+    print("PASS: native display requests need a new private URL for each run")
 
     failure, trace = run(PREVIEW, "ipad")
     assert failure.returncode == 42 and MEDUSA in trace

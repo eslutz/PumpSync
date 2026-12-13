@@ -3131,11 +3131,21 @@ final class PumpSyncUITests: XCTestCase {
       return
     }
 
-    let url = try XCTUnwrap(URL(string: captureURL))
+    guard let url = URL(string: captureURL), url.scheme == "http", url.host() == "127.0.0.1",
+          url.port != nil, url.user() == nil, url.password() == nil, url.query() == nil, url.fragment() == nil,
+          url.path().hasPrefix("/screenshot/"), url.lastPathComponent.count >= 32 else {
+      return XCTFail("A native display capture requires a local simulator helper")
+    }
     let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-    let (png, response) = try await URLSession.shared.data(for: request)
-    let status = try XCTUnwrap(response as? HTTPURLResponse).statusCode
-    XCTAssertEqual(status, 200, "Could not capture the native simulator display")
+    let session = URLSession(configuration: .ephemeral)
+    defer { session.finishTasksAndInvalidate() }
+    // A thrown URL error can include the complete private route in a test log.
+    guard let (png, response) = try? await session.data(for: request) else {
+      return XCTFail("The local simulator capture helper did not respond")
+    }
+    guard (response as? HTTPURLResponse)?.statusCode == 200, response.mimeType == "image/png" else {
+      return XCTFail("Could not capture the native simulator display")
+    }
     let attachment = XCTAttachment(data: try opaquePNG(png), uniformTypeIdentifier: UTType.png.identifier)
     attachment.name = name
     attachment.lifetime = .keepAlways
