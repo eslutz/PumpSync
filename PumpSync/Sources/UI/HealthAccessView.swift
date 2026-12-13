@@ -85,7 +85,7 @@ private struct HealthAccessContent: View {
 
       if permissions.contains(where: { $0.status == .sharingDenied || $0.status == .sharingAuthorized }) {
         Section {
-          HealthInstructionRows(steps: HealthAccessCopy.healthAppInstructionSteps)
+          HealthInstructionRows(purpose: .settings)
           OpenHealthButton()
         } header: {
           SectionHeader("Change access in the Health app")
@@ -105,9 +105,10 @@ private struct HealthAccessContent: View {
 }
 
 struct HealthInstructionRows: View {
-  let steps: [String]
+  let purpose: DeviceCopy.HealthAccessPurpose
 
   var body: some View {
+    let steps = DeviceCopy.healthAppInstructions(DeviceCopy.current, for: purpose)
     ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
       HStack(alignment: .firstTextBaseline, spacing: 12) {
         Image(systemName: "\(index + 1).circle.fill")

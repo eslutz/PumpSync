@@ -293,6 +293,14 @@ extension PumpSyncUITests {
         XCTAssertEqual(app.descendants(matching: .any)["SetupProgress"].firstMatch.label, "Step 2 of 4, Apple Health")
         let openHealth = app.buttons["OpenHealthApp"]
         XCTAssertTrue(openHealth.exists)
+        let step = app.descendants(matching: .any)["HealthAccessStep1"].firstMatch
+        revealFormControl(step, in: app, above: openHealth)
+        let destination = UIDevice.current.userInterfaceIdiom == .pad ? "Profile" : "picture or initials"
+        XCTAssertTrue(step.label.contains("Summary") && step.label.contains(destination), step.label)
+        attachScreenshot(named: "setup-health-profile", from: app)
+        let choice = app.descendants(matching: .any)["HealthAccessStep3"].firstMatch
+        revealFormControl(choice, in: app, above: openHealth)
+        XCTAssertTrue(choice.label.contains("Insulin Delivery, Carbohydrates, or both"), choice.label)
         // On compact screens the Health app steps push Check again below the fold.
         let checkAgain = app.buttons["CheckHealthAccessAgain"]
         revealFormControl(checkAgain, in: app, above: openHealth)

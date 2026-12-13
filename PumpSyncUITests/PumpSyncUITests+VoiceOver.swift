@@ -13,7 +13,10 @@ extension PumpSyncUITests {
         attachScreenshot(named: "review-health-instructions", from: app)
         try enableVoiceOver()
         let healthSpeech = try recordVoiceOverScreen("health-updated-instructions", maximum: 24)
-        XCTAssertTrue(healthSpeech.contains { $0.contains("Open the Health app") })
+        let destination = UIDevice.current.userInterfaceIdiom == .pad ? "Profile" : "picture or initials"
+        XCTAssertTrue(healthSpeech.contains {
+            $0.contains("Open the Health app") && $0.contains("Summary") && $0.contains(destination)
+        })
         try voiceOver.disable()
         tapBack(in: app)
         tapNavigationLink("Support and diagnostics", in: app)

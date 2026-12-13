@@ -155,11 +155,15 @@ final class HealthAccessTests: XCTestCase {
   }
 
   func testHealthAccessInstructionsAreReadableSteps() {
-    XCTAssertEqual(HealthAccessCopy.healthAppInstructionSteps, [
-      "Open the Health app and tap your picture.",
-      "Tap Apps under Privacy, then PumpSync.",
-      "Turn each permission on or off."
-    ])
+    for (device, profile) in [
+      (DeviceCopy.Device.iPhone, "Open the Health app. Tap Summary, then your picture or initials."),
+      (.iPad, "Open the Health app. Tap Summary in the sidebar, then Profile.")
+    ] {
+      let steps = [profile, "Tap Apps under Privacy, then PumpSync."]
+      XCTAssertEqual(DeviceCopy.healthAppInstructions(device, for: .settings), steps + ["Turn each permission on or off."])
+      XCTAssertEqual(DeviceCopy.healthAppInstructions(device, for: .setup),
+                     steps + ["Turn on Insulin Delivery, Carbohydrates, or both."])
+    }
   }
 
   func testHealthSampleMetadataUsesStableSyncIdentity() {
@@ -255,6 +259,27 @@ extension HealthAccessTests {
     XCTAssertEqual(service.writePermissions.map(\.status), [.sharingAuthorized, .sharingDenied])
     XCTAssertTrue(service.hasAnyWritePermission)
     XCTAssertFalse(service.canRequestAccess)
+    XCTAssertTrue(store.saved.isEmpty)
+  }
+
+  func testDiagnosticsTreatEitherHealthWritePermissionAsUsable() async throws {
+    let name = "HealthAccessTests.permissions.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let log = DiagnosticsLogStore(defaults: defaults)
+    let store = RecordingHealthPersistence()
+    let service = HealthKitService(insulinConcentrationStore: try makeTestConcentration(), diagnostics: log, persistence: store)
+    for (insulin, carbs) in [(false, true), (true, false), (true, true), (false, false)] {
+      store.isUndecided = true
+      store.permitsInsulin = insulin
+      store.permitsCarbs = carbs
+      await service.manageWriteAccess()
+      let entry = try XCTUnwrap(log.entries.first)
+      XCTAssertEqual(service.hasAnyWritePermission, insulin || carbs)
+      XCTAssertEqual(entry.severity, insulin || carbs ? .info : .warning)
+      XCTAssertEqual(entry.title, insulin || carbs ? "Health write access authorized" : "No Health write access granted")
+    }
+    XCTAssertEqual(log.entries.count, 4)
     XCTAssertTrue(store.saved.isEmpty)
   }
 

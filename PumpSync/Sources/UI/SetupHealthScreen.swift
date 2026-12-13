@@ -8,12 +8,6 @@ struct SetupHealthScreen: View {
     private var health: HealthKitService { services.healthKitService }
     private var isPreRequest: Bool { health.canRequestAccess && !health.hasAnyWritePermission }
 
-    private static let healthAppSteps = [
-        String(localized: "Tap your picture, then Apps."),
-        String(localized: "Tap PumpSync."),
-        String(localized: "Turn on Insulin Delivery and Carbohydrates.")
-    ]
-
     var body: some View {
         SetupStepLayout {
             VStack(alignment: .leading, spacing: 20) {
@@ -108,7 +102,7 @@ struct SetupHealthScreen: View {
                 message: String(localized: "PumpSync can’t save anything until Insulin Delivery or Carbohydrates is turned on."))
         }
         Section {
-            HealthInstructionRows(steps: Self.healthAppSteps)
+            HealthInstructionRows(purpose: .setup)
                 .listRowSeparator(.hidden)
         } header: {
             SectionHeader("Turn it on in the Health app")

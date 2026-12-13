@@ -65,9 +65,12 @@ final class HealthKitService {
       try await persistence.requestWriteAuthorization(for: types)
       // A completed sheet says nothing about the user's individual choices.
       refreshAuthorizationStatus()
-      let granted = writePermissions.allSatisfy { $0.status == .sharingAuthorized }
-      diagnostics?.record(source: .health, severity: granted ? .info : .warning,
-                          title: granted ? "Health write access authorized" : "Health authorization incomplete")
+      // Choosing either type is sufficient. Keep the individual choices out of diagnostics.
+      if hasAnyWritePermission {
+        diagnostics?.record(source: .health, title: "Health write access authorized")
+      } else {
+        diagnostics?.record(source: .health, severity: .warning, title: "No Health write access granted")
+      }
     } catch {
       refreshAuthorizationStatus()
       if canRequestAccess {
