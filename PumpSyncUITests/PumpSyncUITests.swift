@@ -1705,7 +1705,7 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "design-review-adaptive-final-content", from: app)
   }
 
-  func testAccessibilityAuditsCoreScreens() throws {
+  func testAccessibilityAuditsCoreScreens() {
     continueAfterFailure = true
     defer { continueAfterFailure = false }
     let app = launchScreenshotFixture()
@@ -1716,13 +1716,8 @@ final class PumpSyncUITests: XCTestCase {
       evidence.lifetime = .keepAlways
       add(evidence)
     }
-    func auditUnobscuredContent(screen: String) throws {
-      do {
-      // Native Form/Label nodes on iOS 27 can report unsupported scaling or
-      // predicted clipping even when every word grows and remains reachable.
-      // The required standard/max-system-size typography test measures that
-      // behavior directly; keep contrast, hit targets and semantics audited here.
-      try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .sufficientElementDescription]) { issue in
+    func auditUnobscuredContent(screen: String) {
+      func handleIssue(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
         // Native floating navigation intentionally blends the scrolled content
         // beneath its pill. Audit that text after revealing it, not while it is
         // physically covered by navigation. Never suppress hit/label issues.
@@ -1799,7 +1794,21 @@ final class PumpSyncUITests: XCTestCase {
         print("ACCESSIBILITY_AUDIT: \(issue.compactDescription) · \(element.label) · \(element.frame)")
         return false
       }
-      } catch { XCTFail("Accessibility audit failed on \(screen): \(error)") }
+      // A combined audit timed out on iOS 26 after scrolling a Form. Give
+      // pixel analysis its own pass, just as the Settings detail audits do.
+      // Keep both passes mandatory, including when the first one fails.
+      let audits: [(String, XCUIAccessibilityAuditType)] = [
+        ("contrast", .contrast),
+        ("interaction", [.hitRegion, .sufficientElementDescription])
+      ]
+      for (name, types) in audits {
+        do {
+          try app.performAccessibilityAudit(for: types, handleIssue)
+        } catch {
+          attachScreenshot(named: "core-audit-error-\(screen)-\(name)", from: app)
+          XCTFail("\(name) audit failed on \(screen): \(error)")
+        }
+      }
     }
     func restartAtSettings() {
       // Audits returned the same unresolvable AX identity on six destinations
@@ -1812,19 +1821,24 @@ final class PumpSyncUITests: XCTestCase {
       navigate(to: "Settings", in: app)
       XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
     }
-    try auditUnobscuredContent(screen: "Sync")
+    auditUnobscuredContent(screen: "Sync")
     restartAtSettings()
-    try auditUnobscuredContent(screen: "Settings-top")
+    auditUnobscuredContent(screen: "Settings-top")
     app.swipeUp()
-    try auditUnobscuredContent(screen: "Settings-scrolled")
+    auditUnobscuredContent(screen: "Settings-scrolled")
     for title in ["Tandem account", "Apple Health", "Insulin concentration", "Data and privacy", "How PumpSync works", "Support and diagnostics"] {
       restartAtSettings()
       tapNavigationLink(title, in: app)
       XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
       attachScreenshot(named: "accessibility-audit-" + title, from: app)
-      try auditUnobscuredContent(screen: title + "-top")
+      auditUnobscuredContent(screen: title + "-top")
       app.swipeUp()
-      try auditUnobscuredContent(screen: title + "-scrolled")
+      if title == "Data and privacy" {
+        let policy = app.descendants(matching: .any)["DataHandlingPrivacyPolicy"].firstMatch
+        XCTAssertTrue(policy.wait(for: \.isHittable, toEqual: true, timeout: 5))
+      }
+      attachScreenshot(named: "accessibility-audit-" + title + "-scrolled", from: app)
+      auditUnobscuredContent(screen: title + "-scrolled")
       tapBack(in: app)
       XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
     }

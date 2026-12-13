@@ -12,7 +12,7 @@ struct DataHandlingView: View {
 
         GuideRow(
           title: "Shared with Tandem",
-          detail: "Your sign-in goes directly to Tandem to sync or inspect records. When you connect, PumpSync may try both US and EU servers.",
+          detail: "PumpSync signs in to Tandem to sync or inspect records. Setup may try US and EU servers.",
           systemImage: "lock.shield"
         )
       } header: {
@@ -31,7 +31,7 @@ struct DataHandlingView: View {
 
         GuideRow(
           title: "Duplicate prevention",
-          detail: "A local record of past imports helps prevent duplicates. It stays on this device after you disconnect Tandem.",
+          detail: "PumpSync remembers past imports on this device even after you disconnect Tandem.",
           systemImage: "checkmark.seal"
         )
       } header: {
