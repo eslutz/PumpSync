@@ -19,7 +19,11 @@ actor ImportedSampleLedger {
     self.keychain = keychain
     // Open the domain here so no mutable defaults instance crosses actors.
     // A failed test-domain open must never fall back to live history.
-    defaults = if let suiteName { UserDefaults(suiteName: suiteName) } else { .standard }
+    if let suiteName {
+      defaults = UserDefaults(suiteName: suiteName)
+    } else {
+      defaults = .standard
+    }
   }
 
   func filterUnseen(_ samples: [SampleDTO]) throws -> [SampleDTO] {
