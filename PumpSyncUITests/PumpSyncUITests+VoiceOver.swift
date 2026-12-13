@@ -506,6 +506,35 @@ extension PumpSyncUITests {
             "VoiceOver moves to the chosen page's title: \(speech)", file: file, line: line)
     }
 
+    func testVoiceOverIdentifiesTheSavedAccountBeforeRequestingItsPassword() throws {
+        guard #available(iOS 27.0, *) else { throw unsupportedVoiceOverService }
+        let voiceOver = XCUIDevice.shared.voiceOverService
+        defer { try? voiceOver.disable() }
+        try voiceOver.disable()
+        let app = launchScreenshotFixture()
+        navigate(to: "Settings", in: app)
+        tapNavigationLink("Tandem account", in: app)
+        let email = try XCTUnwrap(savedTandemEmail(in: app).value as? String)
+        tapEditTandemAccount(in: app)
+        XCTAssertTrue(app.secureTextFields["Tandem password"].waitForExistence(timeout: 5))
+        try enableVoiceOver()
+        try focusVoiceOver("Tandem email")
+        let speech = try recordVoiceOverScreen("saved-account-password", maximum: 12, fromCurrentFocus: true)
+        let heading = try XCTUnwrap(speech.first)
+        XCTAssertTrue(heading.hasPrefix("Tandem email") && heading.contains("Heading"), heading)
+        XCTAssertEqual(heading.components(separatedBy: email).count - 1, 1, heading)
+        let password = try XCTUnwrap(speech.firstIndex {
+            $0.contains("Tandem password") && $0.localizedCaseInsensitiveContains("secure text field")
+        })
+        let note = try XCTUnwrap(speech.firstIndex { $0.contains("PumpSync checks this sign-in") })
+        let save = try XCTUnwrap(speech.firstIndex { $0.hasPrefix("Save") && $0.contains("Button") })
+        let show = try XCTUnwrap(speech.firstIndex { $0.contains("Show password") && $0.contains("Button") })
+        XCTAssertGreaterThan(password, 0)
+        XCTAssertLessThan(password, show)
+        XCTAssertLessThan(show, note)
+        XCTAssertLessThan(note, save)
+    }
+
     func testVoiceOverNamesTandemFieldsAndAnnouncesTheRegionalDisclosure() throws {
         guard #available(iOS 27.0, *) else { throw unsupportedVoiceOverService }
         let voiceOver = XCUIDevice.shared.voiceOverService

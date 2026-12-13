@@ -162,9 +162,9 @@ extension PumpSyncUITests {
         XCTAssertTrue(savedTandemEmail(in: app).waitForExistence(timeout: 5), "Tandem account opens by default")
         tapEditTandemAccount(in: app)
         let passwordCell = app.cells.containing(.secureTextField, identifier: "Tandem password").firstMatch
-        let save = app.buttons["Save changes"]
+        let save = app.buttons["ConnectTandemButton"]
         XCTAssertTrue(passwordCell.waitForExistence(timeout: 5))
-        XCTAssertTrue(save.exists)
+        XCTAssertEqual(save.label, "Save")
         if passwordCell.frame.width <= 521 {
             XCTAssertEqual(save.frame.minX, passwordCell.frame.minX, accuracy: 2, "The pinned button shares the cards' edges")
             XCTAssertEqual(save.frame.maxX, passwordCell.frame.maxX, accuracy: 2, "The pinned button shares the cards' edges")

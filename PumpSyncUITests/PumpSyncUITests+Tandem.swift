@@ -16,8 +16,11 @@ extension PumpSyncUITests {
         XCTAssertTrue(savedTandemEmail(in: app).exists)
         XCTAssertFalse(app.textFields["TandemSourceEmailField"].exists)
         let password = app.secureTextFields["Tandem password"]
-        revealFormControl(password, in: app, above: app.buttons["ConnectTandemButton"])
+        let signIn = app.buttons["ConnectTandemButton"]
+        XCTAssertEqual(signIn.label, "Sign in")
+        revealFormControl(password, in: app, above: signIn)
         XCTAssertTrue(password.isHittable)
+        attachScreenshot(named: "saved-account-reconnect", from: app)
     }
 
     func testUnreadableSignInRequiresConfirmationToResetSetup() {
@@ -111,21 +114,29 @@ extension PumpSyncUITests {
         XCTAssertEqual(savedTandemEmail(in: app).value as? String, email)
     }
 
-    func testSavedAccountEditingCancelPreservesSavedSummary() {
+    func testSavedAccountEditingCancelPreservesSavedSummary() throws {
         let app = launchScreenshotFixture()
         navigate(to: "Settings", in: app)
         tapNavigationLink("Tandem account", in: app)
-        XCTAssertTrue(savedTandemEmail(in: app).exists)
+        let email = try XCTUnwrap(savedTandemEmail(in: app).value as? String)
+        XCTAssertFalse(email.isEmpty)
         XCTAssertFalse(app.secureTextFields["Tandem password"].exists)
         tapEditTandemAccount(in: app)
         let password = app.secureTextFields["Tandem password"]
         let save = app.buttons["ConnectTandemButton"]
+        XCTAssertTrue(password.waitForExistence(timeout: 5))
+        XCTAssertEqual(save.label, "Save")
+        let heading = savedTandemEmail(in: app)
+        XCTAssertEqual(heading.value as? String, email)
+        let contrast = try XCTUnwrap(renderedTextContrast(heading))
+        print("SAVED_ACCOUNT heading contrast=\(contrast) password=\(password.frame) action=\(save.frame)")
+        XCTAssertGreaterThanOrEqual(contrast, 4.5)
+        attachScreenshot(named: "saved-password-first-view", from: app)
         revealFormControl(password, in: app, above: save)
         XCTAssertLessThanOrEqual(password.frame.maxY, save.frame.setupContentMaxY)
         XCTAssertFalse(app.buttons["TandemRegionPicker"].exists, "The region is detected at sign-in")
         XCTAssertEqual(password.value as? String, "Required")
         XCTAssertFalse(save.isEnabled)
-        attachScreenshot(named: "saved-password-before-edit", from: app)
         password.tap()
         password.typeText("unsaved-password\n")
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 5))
@@ -135,6 +146,7 @@ extension PumpSyncUITests {
         cancelTandemEditing(in: app)
         XCTAssertTrue(savedTandemEmail(in: app).waitForExistence(timeout: 3))
         XCTAssertFalse(password.exists)
+        XCTAssertEqual(savedTandemEmail(in: app).value as? String, email)
         XCTAssertTrue(app.buttons["ManageTandemConnection"].exists)
         tapEditTandemAccount(in: app)
         revealFormControl(password, in: app, dismissingPasswordPrompt: true, above: save)

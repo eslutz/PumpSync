@@ -206,12 +206,7 @@ struct TandemCredentialForm: View {
           managementLink("Switch Tandem account", detail: "Sign in with a different email.", edit: .switchAccount)
             .accessibilityIdentifier("SwitchTandemAccount")
         } header: {
-          Text(draft.baselineUsername)
-            .textCase(nil)
-            .foregroundStyle(Color.secondaryText)
-            .fixedSize(horizontal: false, vertical: true)
-            .privacySensitive()
-            .redacted(reason: scenePhase == .active ? [] : .privacy)
+          TandemAccountEmail(username: draft.baselineUsername, style: .heading)
         }
         Section {
           Button("Disconnect Tandem", role: .destructive) {
@@ -314,8 +309,8 @@ struct TandemCredentialForm: View {
     }
 
     switch edit {
-    case .updatePassword, .setup: return String(localized: "Save changes")
-    case .reconnect: return String(localized: "Sign in again")
+    case .updatePassword, .setup: return String(localized: "Save")
+    case .reconnect: return String(localized: "Sign in")
     case .switchAccount: return String(localized: "Switch account")
     case nil: return draft.setupError == nil ? String(localized: "Connect") : String(localized: "Try again")
     }
@@ -388,16 +383,24 @@ private struct TandemAccountDetails: View {
 }
 
 struct TandemAccountEmail: View {
+  enum Style { case row, heading }
+
   @Environment(\.scenePhase) private var scenePhase
   let username: String
+  var style: Style = .row
 
   var body: some View {
-    LabeledContent("Email") {
-      Text(username)
-        .foregroundStyle(.primary)
-        .fixedSize(horizontal: false, vertical: true)
+    let address = Text(username).fixedSize(horizontal: false, vertical: true)
+    Group {
+      switch style {
+      case .row:
+        LabeledContent("Email") { address.foregroundStyle(.primary) }
+      case .heading:
+        // Hiding a LabeledContent label in a section header still makes VoiceOver read it.
+        address.textCase(nil).foregroundStyle(Color.secondaryText)
+      }
     }
-    .accessibilityElement(children: .combine)
+    .accessibilityElement(children: .ignore)
     .accessibilityLabel("Tandem email")
     .accessibilityValue(username)
     .accessibilityIdentifier("SavedTandemEmail")

@@ -96,8 +96,18 @@ extension PumpSyncUITests {
         navigate(to: "Settings", in: app)
         tapNavigationLink("Tandem account", in: app)
         tapEditTandemAccount(in: app)
-        reveal(app.buttons["Save changes"])
-        XCTAssertFalse(app.buttons["Save changes"].isEnabled)
+        let save = app.buttons["ConnectTandemButton"]
+        let password = app.secureTextFields["Tandem password"]
+        XCTAssertTrue(password.waitForExistence(timeout: 5))
+        // The fixture's saved address and only editable field fit together in portrait.
+        let window = app.windowFrame
+        if window.height > window.width {
+            XCTAssertTrue(password.isHittable)
+            XCTAssertLessThanOrEqual(password.frame.maxY, save.frame.setupContentMaxY)
+        }
+        reveal(save)
+        XCTAssertEqual(save.label, "Save")
+        XCTAssertFalse(save.isEnabled)
         cancelTandemEditing(in: app)
         tapBack(in: app)
         tapNavigationLink("Insulin concentration", in: app)

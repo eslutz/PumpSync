@@ -13,15 +13,13 @@ struct TandemCredentialFields: View {
 
     var body: some View {
         Section {
-            if usesSavedEmail {
-                TandemAccountEmail(username: draft.baselineUsername)
-            } else {
+            if !usesSavedEmail {
                 emailField
             }
 
-            HStack {
+            HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Password")
+                    Text(usesSavedEmail ? "Tandem password" : "Password")
                         .font(.footnote)
                         .foregroundStyle(fieldCaptionColor)
                         .fixedSize(horizontal: false, vertical: true)
@@ -37,6 +35,7 @@ struct TandemCredentialFields: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .accessibilityLabel("Tandem password")
+                    .accessibilitySortPriority(1)
                     .accessibilityHint("Enter the password for your pump account")
                     .privacySensitive()
                     .redacted(reason: scenePhase == .active ? [] : .privacy)
@@ -57,6 +56,8 @@ struct TandemCredentialFields: View {
                 .buttonStyle(.borderless)
                 .disabled(draft.password.isEmpty)
             }
+            // With a wrapped caption the eye can sit above the text field in reading order.
+            .accessibilityElement(children: .contain)
             if offersReset {
                 Link(destination: resetPasswordURL) {
                     Text("Reset password in Tandem Source")
@@ -67,9 +68,8 @@ struct TandemCredentialFields: View {
                 .accessibilityIdentifier("ResetTandemPassword")
             }
         } header: {
-            if !isSetupForm {
-                Text("Tandem Source")
-                    .foregroundStyle(Color.secondaryText)
+            if usesSavedEmail {
+                TandemAccountEmail(username: draft.baselineUsername, style: .heading)
             }
         } footer: {
             Group {
