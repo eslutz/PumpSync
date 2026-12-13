@@ -134,6 +134,14 @@ final class PumpSyncUITests: XCTestCase {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
     try enableVoiceOver()
     let initialSpeech = try recordVoiceOverScreen("initial-import", maximum: 24)
+    XCTAssertEqual(initialSpeech.filter { $0.contains("Step 4 of 4") && $0.contains("Choose history") }.count, 1)
+    if !app.buttons["SetupProgress"].exists {
+      for title in ["Connect Tandem", "Apple Health", "Confirm insulin"] {
+        let step = try XCTUnwrap(initialSpeech.first { $0.contains(title) })
+        XCTAssertTrue(step.contains("Completed"), step)
+        XCTAssertFalse(step.localizedCaseInsensitiveContains("selected"), step)
+      }
+    }
     let historySpeech = try XCTUnwrap(initialSpeech.first { $0.contains("Past 14 days") })
     XCTAssertEqual(historySpeech.components(separatedBy: "Past 14 days").count - 1, 1)
     let actionIndex = try XCTUnwrap(initialSpeech.firstIndex { $0.contains("Start first import") })
@@ -1417,21 +1425,34 @@ final class PumpSyncUITests: XCTestCase {
     revealFormControl(lastRange, in: app, above: app.buttons["SyncNowButton"])
     lastRange.tap()
 
-    for (number, description) in [(3, "Confirm insulin"), (2, "Apple Health"), (1, "Connect Tandem")] {
-      let step = app.buttons["SetupStep-\(number)"]
-      revealFormControl(step, in: app, searchingUp: true)
-      step.tap()
+    let category = UIApplication.shared.preferredContentSizeCategory
+    let usesMenu = category.isAccessibilityCategory || category == .extraExtraLarge || category == .extraExtraExtraLarge
+    func revisit(_ number: Int, _ description: String) {
+      if usesMenu {
+        let menu = app.buttons["SetupProgress"]
+        revealFormControl(menu, in: app, searchingUp: true)
+        menu.tap()
+        let option = app.descendants(matching: .any)["SetupStep-\(number)"].firstMatch
+        XCTAssertTrue(option.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        if number == 3 { attachScreenshot(named: "review-setup-menu", from: app) }
+        option.tap()
+      } else {
+        let step = app.buttons["SetupStep-\(number)"]
+        revealFormControl(step, in: app, searchingUp: true)
+        if number < 4 { XCTAssertEqual(step.value as? String, "Completed") }
+        step.tap()
+      }
       XCTAssertTrue(progress.wait(for: \.label, toEqual: "Step \(number) of 4, \(description)", timeout: 5))
     }
+    revisit(3, "Confirm insulin")
+    revisit(2, "Apple Health")
+    revisit(1, "Connect Tandem")
     // The saved account action can be below the fold on compact screens.
     let edit = app.buttons["EditSavedTandemAccount"]
     revealFormControl(edit, in: app, above: app.buttons["ContinueFromTandemButton"])
     XCTAssertTrue(edit.isHittable)
 
-    let history = app.buttons["SetupStep-4"]
-    revealFormControl(history, in: app, searchingUp: true)
-    history.tap()
-    XCTAssertTrue(progress.wait(for: \.label, toEqual: "Step 4 of 4, Choose history", timeout: 5))
+    revisit(4, "Choose history")
     revealFormControl(lastRange, in: app, above: app.buttons["SyncNowButton"])
     XCTAssertTrue(lastRange.isSelected)
   }

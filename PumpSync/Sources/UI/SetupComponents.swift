@@ -9,8 +9,16 @@ struct SetupStepIndicator: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @ScaledMetric(relativeTo: .footnote) private var markerSize: CGFloat = 28
 
-  private static let titles: [LocalizedStringResource] = ["Connect Tandem", "Apple Health",
-                                                          "Confirm insulin", "Choose history"]
+  private static let stepCount = SyncView.SetupStep.allCases.count
+
+  private func stepTitle(_ step: SyncView.SetupStep) -> LocalizedStringResource {
+    switch step {
+    case .tandem: "Connect Tandem"
+    case .health: "Apple Health"
+    case .concentration: "Confirm insulin"
+    case .history: "Choose history"
+    }
+  }
 
   var body: some View {
     Group {
@@ -37,8 +45,10 @@ struct SetupStepIndicator: View {
       }
     }
     .accessibilityElement(children: .contain)
-    .accessibilityLabel(Text("Step \(current.rawValue) of \(Self.titles.count), \(String(localized: Self.titles[current.rawValue - 1]))"))
-    .accessibilityIdentifier("SetupProgress")
+  }
+
+  private var currentStepLabel: Text {
+    Text("Step \(current.rawValue) of \(Self.stepCount), \(String(localized: stepTitle(current)))")
   }
 
   /// At large sizes a four-column track breaks words, and a vertical list
@@ -49,27 +59,30 @@ struct SetupStepIndicator: View {
       if allowsNavigation && !steps.isEmpty {
         Menu {
           ForEach(steps, id: \.self) { step in
-            Button { onSelect(step) } label: { Text(Self.titles[step.rawValue - 1]) }
+            Button { onSelect(step) } label: { Text(stepTitle(step)) }
+              .accessibilityValue(state(step) == .done ? Text("Completed") : Text(""))
               .accessibilityIdentifier("SetupStep-\(step.rawValue)")
           }
         } label: {
           Label {
-            Text("Step \(current.rawValue) of \(Self.titles.count)")
+            Text("Step \(current.rawValue) of \(Self.stepCount)")
           } icon: {
             Image(systemName: "chevron.up.chevron.down")
           }
           .font(.subheadline.weight(.semibold))
           .frame(minHeight: 44)
         }
-        .accessibilityLabel("Review setup steps")
-        .accessibilityIdentifier("ReviewSetupSteps")
+        .accessibilityLabel(currentStepLabel)
+        .accessibilityHint("Review setup steps")
+        .accessibilityIdentifier("SetupProgress")
       } else {
-        Text("Step \(current.rawValue) of \(Self.titles.count)")
+        Text("Step \(current.rawValue) of \(Self.stepCount)")
           .font(.subheadline.weight(.semibold))
           .foregroundStyle(Color.secondaryText)
-          .accessibilityHidden(true)
+          .accessibilityLabel(currentStepLabel)
+          .accessibilityIdentifier("SetupProgress")
       }
-      ProgressView(value: Double(current.rawValue), total: Double(Self.titles.count))
+      ProgressView(value: Double(current.rawValue), total: Double(Self.stepCount))
         .accessibilityHidden(true)
     }
   }
@@ -83,8 +96,15 @@ struct SetupStepIndicator: View {
           .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
-      .accessibilityLabel(Text(Self.titles[step.rawValue - 1]))
+      .accessibilityLabel(Text(stepTitle(step)))
+      .accessibilityValue(state(step) == .done ? Text("Completed") : Text(""))
       .accessibilityIdentifier("SetupStep-\(step.rawValue)")
+    } else if step == current {
+      // VoiceOver visits the children of a container, skipping its own label.
+      label()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(currentStepLabel)
+        .accessibilityIdentifier("SetupProgress")
     } else {
       label().accessibilityHidden(true)
     }
@@ -97,7 +117,7 @@ struct SetupStepIndicator: View {
 
   private func title(_ step: SyncView.SetupStep) -> some View {
     let state = state(step)
-    return Text(Self.titles[step.rawValue - 1])
+    return Text(stepTitle(step))
       .font(.footnote.weight(state == .current ? .semibold : .regular))
       .foregroundStyle(state == .current ? Color.primary : Color.secondaryText)
       .fixedSize(horizontal: false, vertical: true)
@@ -117,7 +137,10 @@ struct SetupStepIndicator: View {
       switch state {
       case .done:
         Circle().fill(Color.statusPositive)
-        Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(Color.onStatusPositive)
+        Image(systemName: "checkmark")
+          .font(.caption.weight(.bold))
+          .foregroundStyle(Color.onStatusPositive)
+          .accessibilityHidden(true)
       case .current:
         Circle().fill(Color("ProminentActionColor"))
         Text(step.rawValue.formatted()).font(.subheadline.weight(.bold)).foregroundStyle(.white)
@@ -292,9 +315,9 @@ private struct SetupActionBar<Actions: View>: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      // A form can sit behind both this control and the system tab bar. Use
-      // the system's defined edge to keep text out of the gap between them.
-      .scrollEdgeEffectStyle(.hard, for: .bottom)
+      // Let the system blend the bar into a wide pane. In a single column
+      // keep scrolling text out of the gap between the button and tab bar.
+      .scrollEdgeEffectStyle(layout.arrangement == .twoPane ? .automatic : .hard, for: .bottom)
       .safeAreaBar(edge: .bottom, spacing: 0) {
         VStack(spacing: 12) { actions }
           .frame(maxWidth: width)
