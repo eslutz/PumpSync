@@ -145,11 +145,6 @@ struct SyncHistoryPresentation {
   let permissionSkipped: Int?
   let resetDescription: String?
 
-  var countsSummary: String? {
-    guard lastSuccess != nil else { return nil }
-    return DiagnosticPresentation.counts(returned: returned, imported: imported, skipped: permissionSkipped)
-  }
-
   init(metadata: SyncMetadata, attempts: [SyncAttempt]) {
     lastAttempt = attempts.first { $0.historyScopeID == metadata.historyScopeID }?.startedAt ?? metadata.lastAttemptAt
     lastSuccess = metadata.lastSuccessfulSyncAt

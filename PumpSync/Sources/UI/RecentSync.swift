@@ -91,16 +91,6 @@ struct RecentSync: Identifiable, Equatable {
     }
   }
 
-  var systemImage: String {
-    switch outcome {
-    case .completed:
-      (permissionSkipped ?? 0) > 0 ? "exclamationmark.circle.fill" : "checkmark.circle.fill"
-    case .failed, .interrupted, .blocked: "exclamationmark.circle.fill"
-    case .skipped, .deferred: "clock.fill"
-    case .canceled, .contextReplaced: "minus.circle.fill"
-    }
-  }
-
   var summary: String {
     guard outcome == .completed else { return status }
     guard let saved else { return String(localized: "Saved count unavailable") }
@@ -169,7 +159,7 @@ enum RecentSyncEntry: Identifiable, Equatable {
       switch entries.last {
       case .run(let previous) where previous.isNothingNew:
         entries[entries.count - 1] = .quiet(newest: previous, oldest: run.date, count: 2)
-      case .quiet(let newest, _, let count):
+      case let .quiet(newest, _, count):
         entries[entries.count - 1] = .quiet(newest: newest, oldest: run.date, count: count + 1)
       default:
         entries.append(.run(run))

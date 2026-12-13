@@ -149,7 +149,7 @@ private struct RecentSyncRow: View {
     switch entry {
     case .run(let run):
       return run.date.formatted(date: .omitted, time: .shortened)
-    case .quiet(let newest, let oldest, _):
+    case let .quiet(newest, oldest, _):
       guard oldest < newest.date else { return newest.date.formatted(date: .omitted, time: .shortened) }
       return (oldest..<newest.date).formatted(.interval.hour().minute())
     }

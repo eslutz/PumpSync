@@ -126,8 +126,8 @@ struct DirectTandemDataSource: TandemDataSource {
 // The authorization redirect is inspected before any request follows it. Passwords,
 // PKCE verifiers and bearer tokens can never be replayed across an HTTP redirect.
 private final class StopTandemRedirects: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+    func urlSession(_: URLSession, task _: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse,
+                    newRequest _: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
     }
 }

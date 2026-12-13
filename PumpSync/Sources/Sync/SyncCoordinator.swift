@@ -252,7 +252,7 @@ final class SyncCoordinator {
     importedSampleLedger: any SyncSampleLedger,
     syncMetadataStore: SyncMetadataStore,
     diagnostics: DiagnosticsLogStore? = nil,
-    attemptStore: SyncAttemptStore? = nil
+    attemptStore: SyncAttemptStore
   ) {
     self.dataSource = dataSource
     self.credentialStore = credentialStore
@@ -260,7 +260,7 @@ final class SyncCoordinator {
     self.importedSampleLedger = importedSampleLedger
     self.syncMetadataStore = syncMetadataStore
     self.diagnostics = diagnostics
-    self.attemptStore = attemptStore ?? SyncAttemptStore(defaults: UserDefaults(suiteName: "SyncAttempts.\(UUID())")!, diagnostics: diagnostics)
+    self.attemptStore = attemptStore
     reconcileHistoryOwner()
     observeHistoryOwner()
   }
@@ -471,9 +471,9 @@ final class SyncCoordinator {
       recordBackgroundStage(.updatingHealth, startedAt: startedAt, reason: reason)
       try checkExecution(intent)
       guard let current = credentialStore.currentImportSnapshot else { throw HealthImportError.staleContext }
-      let batch = try HealthImportPolicy.authorize(plan: plan.selectingSamples(unseenSamples), current: current, executionIsValid: { [weak self] in
+      let batch = try HealthImportPolicy.authorize(plan: plan.selectingSamples(unseenSamples), current: current) { [weak self] in
         self?.hasExecutionLease(intent.operationID) == true
-      })
+      }
       attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .healthSaveStarted)
       let writtenSamples = try await healthKitService.save(batch: batch)
       attemptStore.recordCounts(operationID: intent.operationID, returned: response.samples.count, imported: writtenSamples.count, permissionSkipped: unseenSamples.count - writtenSamples.count)

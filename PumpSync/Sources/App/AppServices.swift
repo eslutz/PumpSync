@@ -13,7 +13,6 @@ final class AppServices {
   let nativeDiagnosticsStore: NativeDiagnosticsStore
   let insulinConcentrationStore: InsulinConcentrationStore
   let healthKitService: HealthKitService
-  let importedSampleLedger: ImportedSampleLedger
   let syncMetadataStore: SyncMetadataStore
   let syncCoordinator: SyncCoordinator
   let backgroundSyncScheduler: BackgroundSyncScheduler
@@ -44,17 +43,20 @@ final class AppServices {
       health = HealthKitService(insulinConcentrationStore: concentration, diagnostics: diagnostics, currentContext: context)
     }
     healthKitService = health
-    importedSampleLedger = ledger
     let sync = SyncCoordinator(dataSource: dataSource, credentialStore: credentialStore, healthKitService: health,
                                importedSampleLedger: ledger, syncMetadataStore: metadata, diagnostics: diagnostics,
                                attemptStore: SyncAttemptStore(defaults: defaults, diagnostics: diagnostics))
     syncCoordinator = sync
-    let scheduler = BackgroundSyncScheduler(identifier: AppConstants.backgroundTaskIdentifier,
-      shouldSchedule: { sync.shouldScheduleBackgroundRefresh }) { error in
-      Task { @MainActor in diagnostics.record(error: error, source: .sync, title: "Background scheduling failed") }
-    } onEvent: { event, message in
-      Task { @MainActor in diagnostics.record(source: .sync, title: event, message: message) }
-    }
+    let scheduler = BackgroundSyncScheduler(
+      identifier: AppConstants.backgroundTaskIdentifier,
+      shouldSchedule: { sync.shouldScheduleBackgroundRefresh },
+      onScheduleFailure: { error in
+        Task { @MainActor in diagnostics.record(error: error, source: .sync, title: "Background scheduling failed") }
+      },
+      onEvent: { event, message in
+        Task { @MainActor in diagnostics.record(source: .sync, title: event, message: message) }
+      }
+    )
     backgroundSyncScheduler = scheduler
     metricKitDiagnosticsCollector = MetricKitDiagnosticsCollector(store: nativeDiagnostics, isEnabled: fixturePersistence == nil)
     foregroundRecovery = ForegroundRecoveryController(setVisible: sync.setForegroundActive) {
@@ -109,7 +111,9 @@ final class AppServices {
 
   static func screenshotFixture() async -> AppServices {
     let suite = "dev.ericslutz.PumpSync.screenshots"
-    let defaults = UserDefaults(suiteName: suite)!
+    guard let defaults = UserDefaults(suiteName: suite) else {
+      preconditionFailure("Could not open the isolated fixture preferences")
+    }
     defaults.removePersistentDomain(forName: suite)
     let keychain = SecureKeychainStore(service: suite)
     let store = await TandemCredentialStore(keychain: keychain)
@@ -312,7 +316,7 @@ private final class ScreenshotHealthPersistence: HealthSamplePersisting {
     }
   }
 
-  func requestWriteAuthorization(for types: Set<HKSampleType>) async throws {
+  func requestWriteAuthorization(for _: Set<HKSampleType>) throws {
     if failNextRequest {
       failNextRequest = false
       throw HealthKitError.authorizationDenied
@@ -325,7 +329,7 @@ private final class ScreenshotHealthPersistence: HealthSamplePersisting {
       ? .sharingDenied : status
   }
 
-  func save(_ samples: [HKQuantitySample], completion: @escaping @Sendable (Bool, Error?) -> Void) {
+  func save(_: [HKQuantitySample], completion: @escaping @Sendable (Bool, Error?) -> Void) {
     completion(false, HealthKitError.writeFailed)
   }
 }

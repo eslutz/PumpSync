@@ -157,10 +157,14 @@ final class DiagnosticPresentationTests: XCTestCase {
     XCTAssertEqual(summary.lastAttempt, current.startedAt)
     XCTAssertEqual(summary.lastSuccess, metadata.lastSuccessfulSyncAt)
     XCTAssertEqual(summary.imported, 3)
-    XCTAssertEqual(summary.countsSummary, "4 records received · 3 samples saved")
+    XCTAssertEqual(summary.returned, 4)
+    XCTAssertEqual(DiagnosticPresentation.counts(returned: summary.returned, imported: summary.imported, skipped: summary.permissionSkipped),
+      "4 records received · 3 samples saved")
     var partial = metadata
     partial.lastPermissionSkippedCount = 1
-    XCTAssertEqual(SyncHistoryPresentation(metadata: partial, attempts: [current]).countsSummary,
+    let blocked = SyncHistoryPresentation(metadata: partial, attempts: [current])
+    XCTAssertEqual(blocked.permissionSkipped, 1)
+    XCTAssertEqual(DiagnosticPresentation.counts(returned: blocked.returned, imported: blocked.imported, skipped: blocked.permissionSkipped),
       "4 records received · 3 samples saved · 1 awaiting Health access")
   }
 }

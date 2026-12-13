@@ -14,7 +14,7 @@ private struct PumpTimestamp {
         var fraction = Substring()
         var zoneSuffix = suffix
         if suffix.first == "." {
-            fraction = suffix.dropFirst().prefix(while: { $0.isASCII && $0.isNumber })
+            fraction = suffix.dropFirst().prefix { $0.isASCII && $0.isNumber }
             guard (1...7).contains(fraction.count) else { return nil }
             zoneSuffix = suffix.dropFirst(fraction.count + 1)
         }
@@ -279,7 +279,7 @@ enum TandemPumpReports {
             // Do not bridge an unreadable change, including one that predates
             // the lower bound of a straddling interval. Fail before any writes
             // so the next attempt can retry the same window.
-            unknown = unknown.drop(while: { $0 < begin.ticks })
+            unknown = unknown.drop { $0 < begin.ticks }
             if let change = unknown.first, change <= end.ticks { throw DirectTandemError.invalidResponse }
             // Round the duration in hours to 15 significant digits as a Decimal
             // before multiplying, so amounts match the golden fixture.

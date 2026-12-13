@@ -6,7 +6,7 @@ import MetricKit
 final class MetricKitDiagnosticsCollector {
   private let implementation: AnyObject?
 
-  init(store: NativeDiagnosticsStore, bundle: Bundle = .main, isEnabled: Bool = true) {
+  init(store: NativeDiagnosticsStore, isEnabled: Bool = true) {
     if !isEnabled {
       implementation = nil
     } else if #available(iOS 27.0, *) {
