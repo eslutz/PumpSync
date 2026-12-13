@@ -27,38 +27,29 @@ final class MetricKitDiagnosticsCollector {
     return report.hasRetainedData ? "Measurements are available in the report data." : "No supported summary measurements in this report."
   }
 
-  static func flatten(_ value: Any, prefix: String = "") -> [String: String] {
-    if let dictionary = value as? [String: Any] {
-      return dictionary.reduce(into: [:]) { result, entry in
-        let key = prefix.isEmpty ? entry.key : "\(prefix).\(entry.key)"
-        result.merge(flatten(entry.value, prefix: key)) { existing, _ in existing }
+  /// Select leaf names before redacting. A compact summary needs only its
+  /// scalar measurements, not every bucket or call-stack field in the report.
+  static func flatten(_ value: Any, selecting fields: Set<String>? = nil) -> [String: String] {
+    var result: [String: String] = [:]
+    func visit(_ value: Any, path: String, field: String) {
+      if let dictionary = value as? [String: Any] {
+        for (key, child) in dictionary {
+          visit(child, path: path.isEmpty ? key : "\(path).\(key)", field: key)
+        }
+      } else if let array = value as? [Any] {
+        for (index, child) in array.enumerated() {
+          visit(child, path: "\(path)[\(index)]", field: "")
+        }
+      } else if !path.isEmpty, fields?.contains(field) != false, result[path] == nil {
+        if let number = value as? NSNumber {
+          result[path] = number.stringValue
+        } else if let string = value as? String, !string.isEmpty {
+          result[path] = DiagnosticsLogStore.redacted(string)
+        }
       }
     }
-
-    if let array = value as? [Any] {
-      if array.isEmpty {
-        return [:]
-      }
-
-      return array.enumerated().reduce(into: [:]) { result, entry in
-        let key = "\(prefix)[\(entry.offset)]"
-        result.merge(flatten(entry.element, prefix: key)) { existing, _ in existing }
-      }
-    }
-
-    guard !prefix.isEmpty else {
-      return [:]
-    }
-
-    if let number = value as? NSNumber {
-      return [prefix: number.stringValue]
-    }
-
-    if let string = value as? String, !string.isEmpty {
-      return [prefix: DiagnosticsLogStore.redacted(string)]
-    }
-
-    return [:]
+    visit(value, path: "", field: "")
+    return result
   }
 
 }

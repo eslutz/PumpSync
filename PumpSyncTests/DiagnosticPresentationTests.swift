@@ -92,6 +92,34 @@ final class DiagnosticPresentationTests: XCTestCase {
     for value in ["privateMarker", "12345", "secret-marker", "password", "rawHealthData"] { XCTAssertFalse(report.json.contains(value), value) }
   }
 
+  func testOnlySingleLineUnitsAndCompleteDiagnosticIdentifiersSurvive() throws {
+    let id = "11111111-1111-1111-1111-111111111111"
+    let invalid = ["3 sec\n", "4\nms", "1\t\nMB", "SIGABRT\r\n", id + "\u{0}private", "23 sec private"]
+    for text in invalid {
+      let report = NativeDiagnosticReport.make(from: ["cpuMetrics": ["cumulativeCPUTime": text]])
+      XCTAssertNil(report.measurements["CPU time"])
+      XCTAssertFalse(report.hasRetainedData)
+    }
+    for text in ["3 sec", "1.25 ms", "-3.5", "0xABC123", "SIGABRT", "EXC_BAD_ACCESS", id] {
+      let report = NativeDiagnosticReport.make(from: ["crashDiagnostics": [["terminationReason": text]]])
+      let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(report.json.utf8)) as? [String: Any])
+      let crashes = try XCTUnwrap(payload["crashDiagnostics"] as? [[String: String]])
+      XCTAssertEqual(crashes.first?["terminationReason"], text)
+    }
+  }
+
+  func testSummaryUsesDeterministicPathsAndIgnoresNestedHistogramValues() {
+    let report = NativeDiagnosticReport.make(from: [
+      "cpuMetrics": ["cumulativeCPUTime": "2 sec"],
+      "applicationTimeMetrics": ["cumulativeCPUTime": "1 sec", "cumulativeForegroundTime": "20 sec"],
+      "applicationLaunchMetrics": ["histogrammedTimeToFirstDraw": ["histogramBuckets": [
+        ["bucketStart": "1 sec", "bucketEnd": "3 sec", "bucketCount": 8]
+      ]]]
+    ])
+    XCTAssertEqual(report.measurements, ["CPU time": "1 sec", "Foreground time": "20 sec"])
+    XCTAssertTrue(report.json.contains("bucketCount"))
+  }
+
   func testReportDoesNotEchoStringsWithTimestampPrefixes() {
     let report = NativeDiagnosticReport.make(from: [
       "timeStampBegin": "2026-11-05T00:00:00Zprivate-marker",

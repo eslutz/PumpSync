@@ -29,6 +29,16 @@ struct NativeDiagnosticReport: Codable, Equatable, Sendable {
     "cumulativeSuspendedWithLockedFileExitCount", "cumulativeMemoryPressureExitCount"
   ]
 
+  private static let measurementNames = [
+    "cumulativeForegroundTime": "Foreground time", "cumulativeBackgroundTime": "Background time",
+    "cumulativeCPUTime": "CPU time", "cumulativeLogicalWrites": "Disk writes",
+    "cumulativeWifiDownload": "Wi-Fi downloaded", "cumulativeWifiUpload": "Wi-Fi uploaded",
+    "cumulativeGPUTime": "GPU time", "peakMemoryUsage": "Peak memory",
+    "cumulativeCellularDownload": "Cellular data downloaded", "cumulativeCellularUpload": "Cellular data uploaded",
+    "cumulativeHangTime": "Hang time"
+  ]
+  private static let measurementKeys = Set(measurementNames.keys)
+
   let windowStart: Date?
   let windowEnd: Date?
   let measurements: [String: String]
@@ -57,17 +67,12 @@ struct NativeDiagnosticReport: Codable, Equatable, Sendable {
     if let windowStart { safe["timeStampBegin"] = DiagnosticPresentation.exactTime(windowStart) }
     if let windowEnd { safe["timeStampEnd"] = DiagnosticPresentation.exactTime(windowEnd) }
     let data = (try? JSONSerialization.data(withJSONObject: safe, options: [.sortedKeys, .prettyPrinted])) ?? Data("{}".utf8)
-    let flattened = MetricKitDiagnosticsCollector.flatten(safe)
+    let selected = MetricKitDiagnosticsCollector.flatten(safe, selecting: measurementKeys)
     var measurements: [String: String] = [:]
-    let names = ["cumulativeForegroundTime": "Foreground time", "cumulativeBackgroundTime": "Background time", "cumulativeCPUTime": "CPU time", "cumulativeLogicalWrites": "Disk writes", "cumulativeWifiDownload": "Wi-Fi downloaded", "cumulativeWifiUpload": "Wi-Fi uploaded",
-                 "cumulativeGPUTime": "GPU time", "peakMemoryUsage": "Peak memory",
-                 "cumulativeCellularDownload": "Cellular data downloaded", "cumulativeCellularUpload": "Cellular data uploaded",
-                 "cumulativeHangTime": "Hang time"]
-    let ordered = flattened.sorted { $0.key < $1.key }
-    for (key, label) in names {
-      if let value = ordered.first(where: { $0.key.split(separator: ".").last.map(String.init) == key })?.value {
-        measurements[label] = value
-      }
+    for (path, value) in selected.sorted(by: { $0.key < $1.key }) {
+      guard let field = path.split(separator: ".").last, let label = measurementNames[String(field)],
+            measurements[label] == nil else { continue }
+      measurements[label] = value
     }
     return NativeDiagnosticReport(windowStart: windowStart ?? date(source["timeStampBegin"]), windowEnd: windowEnd ?? date(source["timeStampEnd"]), measurements: measurements, json: String(decoding: data, as: UTF8.self))
   }
@@ -77,17 +82,25 @@ struct NativeDiagnosticReport: Codable, Equatable, Sendable {
     return JSONCodec.parseDate(string)
   }
 
+  // Reuse the allowlist across all histogram buckets. Horizontal spacing is
+  // valid inside a measurement, but extra lines and trailing text are not.
+  private static let typedValue = try? NSRegularExpression(
+    pattern: #"\A(?:0x[0-9a-fA-F]+|SIG[A-Z0-9]+|EXC_[A-Z_]+|-?[0-9]+(?:\.[0-9]+)?(?:\h*(?:ms|s|sec|min|hr|h|B|kB|MB|GB|bytes|kilobytes|megabytes|percent|%|apl))?)\z"#
+  )
+
   private static func sanitize(_ value: Any) -> Any? {
     if let number = value as? NSNumber { return number.doubleValue.isFinite ? number : nil }
     if let dictionary = value as? [String: Any] {
       return dictionary.filter { fields.contains($0.key) || $0.key.wholeMatch(of: /bucket[0-9]+/) != nil }.compactMapValues(sanitize)
     }
     if let array = value as? [Any] { return array.compactMap(sanitize) }
-    if let string = value as? String {
-      if date(string) != nil || UUID(uuidString: string) != nil { return string }
-      if string.range(of: #"^(?:0x[0-9a-fA-F]+|SIG[A-Z0-9]+|EXC_[A-Z_]+)$"#, options: .regularExpression) != nil { return string }
-      if string.range(of: #"^-?[0-9]+(?:\.[0-9]+)?(?:\s*(?:ms|s|sec|min|hr|h|B|kB|MB|GB|bytes|kilobytes|megabytes|percent|%|apl))?$"#, options: .regularExpression) != nil { return string }
-    }
-    return nil
+    guard let string = value as? String else { return nil }
+    let length = string.utf8.count
+    // UUID(uuidString:) can accept a valid prefix before an embedded NUL.
+    if length == 36, UUID(uuidString: string) != nil { return string }
+    if length >= 20, date(string) != nil { return string }
+    let range = NSRange(string.startIndex..., in: string)
+    guard typedValue?.firstMatch(in: string, range: range)?.range == range else { return nil }
+    return string
   }
 }
