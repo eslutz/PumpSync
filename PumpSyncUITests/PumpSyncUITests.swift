@@ -8,7 +8,7 @@ final class PumpSyncUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    var usesCompactSetupMenu: Bool {
+    var usesSetupDisclosure: Bool {
         let category = UIApplication.shared.preferredContentSizeCategory
         return category.isAccessibilityCategory || category == .extraExtraLarge || category == .extraExtraExtraLarge
     }
@@ -63,14 +63,16 @@ final class PumpSyncUITests: XCTestCase {
     }
 
     /// Check the system setting and wait for the actual grouped surfaces to change.
-    func verifyDarkAppearance(named name: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+    func verifyDarkAppearance(
+        named name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
         let side = 24
         let deadline = ContinuousClock.now + .seconds(5)
-        var screenshot = XCUIScreen.main.screenshot()
+        var screenshot = app.visibleScreenshot()
         var darkPixels = try darkPixelCount(in: screenshot, side: side)
         while darkPixels <= side * side / 2 && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(150))
-            screenshot = XCUIScreen.main.screenshot()
+            screenshot = app.visibleScreenshot()
             darkPixels = try darkPixelCount(in: screenshot, side: side)
         }
         let attachment = XCTAttachment(screenshot: screenshot)
@@ -91,8 +93,14 @@ final class PumpSyncUITests: XCTestCase {
         context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
         let values = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
         return withExtendedLifetime(context) {
-            (0..<(side * side)).count { values[$0] < 128 }
+            darkSampleCount(UnsafeBufferPointer(start: values, count: side * side))
         }
+    }
+
+    /// An inactive display can return an entirely black bitmap, even in Light Mode.
+    func darkSampleCount(_ samples: some Collection<UInt8>) -> Int {
+        guard let first = samples.first, samples.contains(where: { $0 != first }) else { return 0 }
+        return samples.count { $0 < 128 }
     }
 
     /// The width the app chooses its arrangement from: the window, less the iPad tab sidebar when it is showing. The tab
@@ -347,12 +355,7 @@ final class PumpSyncUITests: XCTestCase {
     }
 
     func attachScreenshot(named name: String, from app: XCUIApplication) {
-        // XCUITest can crop a landscape window to its old portrait bounds after
-        // rotation. The screen capture tracks the actual orientation on iPadOS.
-        let capture =
-            XCUIDevice.shared.orientation.isLandscape && app.state == .runningForeground
-            ? XCUIScreen.main.screenshot() : app.screenshot()
-        let attachment = XCTAttachment(screenshot: capture)
+        let attachment = XCTAttachment(screenshot: app.visibleScreenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
@@ -365,5 +368,28 @@ final class PumpSyncUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         print("UISTATE \(name)\n\(app.debugDescription)")
+    }
+}
+
+@MainActor
+extension XCUIApplication {
+    /// On an open Duo, XCTest can return a black app crop with the right dimensions while the main screen
+    /// is the sleeping cover. Match the app's pixel bounds to the active screen instead of assuming an index.
+    func visibleScreenshot() -> XCUIScreenshot {
+        guard state == .runningForeground else { return screenshot() }
+        let screens = XCUIScreen.screens
+        if screens.count > 1 {
+            let crop = screenshot()
+            guard let target = crop.image.cgImage else { return crop }
+            for screen in screens {
+                let capture = screen.screenshot()
+                if let image = capture.image.cgImage, image.width == target.width, image.height == target.height {
+                    return capture
+                }
+            }
+            return crop
+        }
+        // On iPad after a rotation, the window crop can still have the old portrait bounds.
+        return XCUIDevice.shared.orientation.isLandscape ? XCUIScreen.main.screenshot() : screenshot()
     }
 }

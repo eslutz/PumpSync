@@ -8,6 +8,7 @@ struct SetupStepIndicator: View {
   let onSelect: (SyncView.SetupStep) -> Void
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @ScaledMetric(relativeTo: .footnote) private var markerSize: CGFloat = 28
+  @State private var showsSteps = false
 
   private static let stepCount = SyncView.SetupStep.allCases.count
 
@@ -57,24 +58,29 @@ struct SetupStepIndicator: View {
     VStack(alignment: .leading, spacing: 6) {
       let steps = SyncView.SetupStep.allCases.filter { $0.rawValue <= available.rawValue && $0 != current }
       if allowsNavigation && !steps.isEmpty {
-        Menu {
+        DisclosureGroup(isExpanded: $showsSteps) {
           ForEach(steps, id: \.self) { step in
-            Button { onSelect(step) } label: { Text(stepTitle(step)) }
-              .accessibilityValue(state(step) == .done ? Text("Completed") : Text(""))
-              .accessibilityIdentifier("SetupStep-\(step.rawValue)")
+            Button {
+              showsSteps = false
+              onSelect(step)
+            } label: {
+              Text(stepTitle(step))
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityValue(state(step) == .done ? Text("Completed") : Text(""))
+            .accessibilityIdentifier("SetupStep-\(step.rawValue)")
           }
         } label: {
-          Label {
-            Text("Step \(current.rawValue) of \(Self.stepCount)")
-          } icon: {
-            Image(systemName: "chevron.up.chevron.down")
-          }
-          .font(.subheadline.weight(.semibold))
-          .frame(minHeight: 44)
+          Text("Step \(current.rawValue) of \(Self.stepCount)")
+            .font(.subheadline.weight(.semibold))
+            .frame(minHeight: 44)
+            .accessibilityLabel(currentStepLabel)
+            .accessibilityHint("Review setup steps")
+            .accessibilityIdentifier("SetupProgress")
         }
-        .accessibilityLabel(currentStepLabel)
-        .accessibilityHint("Review setup steps")
-        .accessibilityIdentifier("SetupProgress")
       } else {
         Text("Step \(current.rawValue) of \(Self.stepCount)")
           .font(.subheadline.weight(.semibold))

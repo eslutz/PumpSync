@@ -303,32 +303,36 @@ extension PumpSyncUITests {
         revealFormControl(lastRange, in: app, above: app.buttons["SyncNowButton"])
         lastRange.tap()
 
-        func revisit(_ number: Int, _ description: String) {
-            if usesCompactSetupMenu {
-                let menu = app.buttons["SetupProgress"]
-                revealFormControl(menu, in: app, searchingUp: true)
-                menu.tap()
-                let option = app.descendants(matching: .any)["SetupStep-\(number)"].firstMatch
-                XCTAssertTrue(option.wait(for: \.isHittable, toEqual: true, timeout: 5))
-                if number == 3 { attachScreenshot(named: "review-setup-menu", from: app) }
-                option.tap()
+        func revisit(_ number: Int, _ description: String, above action: String) {
+            let step = app.buttons["SetupStep-\(number)"]
+            if usesSetupDisclosure {
+                let disclosure = app.buttons["SetupProgress"]
+                revealFormControl(disclosure, in: app, searchingUp: true)
+                disclosure.tap()
+                let button = app.buttons[action]
+                revealFormControl(step, in: app, above: button)
+                XCTAssertLessThanOrEqual(step.frame.maxY, button.frame.setupContentMaxY)
+                if number == 3 { attachScreenshot(named: "review-setup-steps", from: app) }
             } else {
-                let step = app.buttons["SetupStep-\(number)"]
                 revealFormControl(step, in: app, searchingUp: true)
-                if number < 4 { XCTAssertEqual(step.value as? String, "Completed") }
-                step.tap()
             }
+            let window = app.windows.firstMatch.frame
+            XCTAssertGreaterThanOrEqual(step.frame.minX, window.minX)
+            XCTAssertLessThanOrEqual(step.frame.maxX, window.maxX)
+            XCTAssertTrue(meetsMinimumHitTargetDimension(step.frame.height))
+            if number < 4 { XCTAssertEqual(step.value as? String, "Completed") }
+            step.tap()
             XCTAssertTrue(progress.wait(for: \.label, toEqual: "Step \(number) of 4, \(description)", timeout: 5))
         }
-        revisit(3, "Confirm insulin")
-        revisit(2, "Apple Health")
-        revisit(1, "Connect Tandem")
+        revisit(3, "Confirm insulin", above: "SyncNowButton")
+        revisit(2, "Apple Health", above: "ConfirmConcentrationButton")
+        revisit(1, "Connect Tandem", above: "ContinueFromHealthButton")
         // The saved account action can be below the fold on compact screens.
         let edit = app.buttons["EditSavedTandemAccount"]
         revealFormControl(edit, in: app, above: app.buttons["ContinueFromTandemButton"])
         XCTAssertTrue(edit.isHittable)
 
-        revisit(4, "Choose history")
+        revisit(4, "Choose history", above: "ContinueFromTandemButton")
         revealFormControl(lastRange, in: app, above: app.buttons["SyncNowButton"])
         XCTAssertTrue(lastRange.isSelected)
     }

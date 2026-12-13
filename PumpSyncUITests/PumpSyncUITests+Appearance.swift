@@ -260,20 +260,26 @@ extension PumpSyncUITests {
         }
     }
 
+    func testDarkAppearanceRejectsBlankDisplays() {
+        XCTAssertEqual(darkSampleCount([0, 0, 0, 0]), 0)
+        XCTAssertEqual(darkSampleCount([12, 12, 12, 12]), 0)
+        XCTAssertEqual(darkSampleCount([12, 23, 127, 128]), 3)
+    }
+
     func testDarkModeCoreScreensRenderInScreenshotMode() async throws {
         useDarkAppearance()
         let app = launchScreenshotFixture()
 
         XCTAssertTrue(app.staticTexts["Sync"].waitForExistence(timeout: 5))
-        try await verifyDarkAppearance(named: "appearance-sync")
+        try await verifyDarkAppearance(named: "appearance-sync", in: app)
 
         navigate(to: "Settings", in: app)
         XCTAssertTrue(app.buttons["TandemAccountLink"].waitForExistence(timeout: 5))
-        try await verifyDarkAppearance(named: "appearance-settings")
+        try await verifyDarkAppearance(named: "appearance-settings", in: app)
 
         tapNavigationLink("Apple Health", in: app)
         XCTAssertTrue(app.staticTexts["PumpSync can write"].waitForExistence(timeout: 5))
-        try await verifyDarkAppearance(named: "appearance-health")
+        try await verifyDarkAppearance(named: "appearance-health", in: app)
     }
 
     func testRemediationPickerScreens() {

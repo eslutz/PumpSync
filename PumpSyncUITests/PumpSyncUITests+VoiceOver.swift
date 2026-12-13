@@ -53,14 +53,14 @@ extension PumpSyncUITests {
         try voiceOver.disable()
         let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
         // The form can recycle its header after VoiceOver scrolls to the tab bar.
-        if usesCompactSetupMenu {
+        if usesSetupDisclosure {
             XCTAssertTrue(app.buttons["SetupProgress"].waitForExistence(timeout: 5))
         }
         try enableVoiceOver()
         let initialSpeech = try recordVoiceOverScreen("initial-import", maximum: 24)
         let current = initialSpeech.filter { $0.contains("Step 4 of 4") && $0.contains("Choose history") }
         XCTAssertEqual(current.count, 1)
-        if usesCompactSetupMenu {
+        if usesSetupDisclosure {
             XCTAssertTrue(try XCTUnwrap(current.first).contains("Button"))
         } else {
             for title in ["Connect Tandem", "Apple Health", "Confirm insulin"] {

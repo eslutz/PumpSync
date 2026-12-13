@@ -206,7 +206,7 @@ extension PumpSyncUITests {
         let start = history.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let end = history.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
-        try await verifyDarkAppearance(named: "sync-recent-landscape-dark")
+        try await verifyDarkAppearance(named: "sync-recent-landscape-dark", in: app)
         XCTAssertTrue(last.isHittable)
         XCTAssertTrue(action.isHittable)
         XCTAssertGreaterThan(action.frame.midX, app.frame.midX)

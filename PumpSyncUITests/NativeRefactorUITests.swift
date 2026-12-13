@@ -417,7 +417,7 @@ final class NativeRefactorUITests: XCTestCase {
     }
 
     private func capture(_ name: String, app: XCUIApplication) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        let attachment = XCTAttachment(screenshot: app.visibleScreenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
