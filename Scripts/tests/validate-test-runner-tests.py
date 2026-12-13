@@ -190,4 +190,16 @@ elif args == ['simctl', 'ui', 'stock', 'content_size']:
                                  native], env={**env, 'FAKE_OUTPUT': output}, text=True, capture_output=True)
         assert result.returncode == status, (name, result.stdout, result.stderr)
         print(f'PASS: focused rerun typography check, {name}')
+    matrix = scripts / 'validate-design-accessibility.sh'
+    shutil.copyfile(source.with_name(matrix.name), matrix)
+    for output in ('Tests passed', 'DESIGN_ACCESSIBILITY category=UICTContentSizeCategoryL'):
+        calls_file.write_text('')
+        result = subprocess.run(['/bin/bash', str(matrix), 'stock'], env={
+            **env, 'PUMPSYNC_DESIGN_RESULTS_DIR': str(root / 'matrix'), 'FAKE_OUTPUT': output
+        }, text=True, capture_output=True)
+        assert result.returncode == 1 and 'Expected UIKit category UICTContentSizeCategoryXS' in result.stderr, result
+        sizes = [args[-1] for args in map(json.loads, calls_file.read_text().splitlines())
+                 if args[:2] == ['simctl', 'ui'] and len(args) == 5]
+        assert sizes == ['extra-small', 'medium'], sizes
+    print('PASS: design checks reject missing or stale categories and restore the previous setting')
 print('Test runner regression checks passed.')

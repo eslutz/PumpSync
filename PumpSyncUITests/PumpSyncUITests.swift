@@ -1512,6 +1512,7 @@ final class PumpSyncUITests: XCTestCase {
   }
 
   func testDesignReviewAdaptiveReachability() {
+    print("DESIGN_ACCESSIBILITY category=\(UIApplication.shared.preferredContentSizeCategory.rawValue)")
     let app = launchScreenshotFixture()
     func reveal(_ element: XCUIElement) {
       revealFormControl(element, in: app)
