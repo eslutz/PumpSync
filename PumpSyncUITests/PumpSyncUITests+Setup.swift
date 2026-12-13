@@ -437,24 +437,26 @@ extension PumpSyncUITests {
         let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
         let action = app.buttons["SyncNowButton"]
         XCTAssertTrue(action.waitForExistence(timeout: 5))
-        let last = app.buttons["HistoryRange-pastTwoWeeks"]
-        if UIApplication.shared.preferredContentSizeCategory == .large, !UIAccessibility.isBoldTextEnabled,
-            app.frame.width >= 375, app.frame.height >= 667, app.frame.width < app.frame.height
-        {
-            // Before scrolling, a standard-size portrait window can show all four choices.
-            for item in ["startFromNow", "pastTwoDays", "pastWeek", "pastTwoWeeks"] {
-                let row = app.buttons["HistoryRange-" + item]
+        let window = app.windows.firstMatch.frame
+        let expectAllAtOnce =
+            UIApplication.shared.preferredContentSizeCategory == .large && !UIAccessibility.isBoldTextEnabled
+            && app.frame.width >= 375 && app.frame.height >= 667 && app.frame.width < app.frame.height
+        for item in ["startFromNow", "pastTwoDays", "pastWeek", "pastTwoWeeks"] {
+            let row = app.buttons["HistoryRange-\(item)"]
+            if expectAllAtOnce {
                 XCTAssertTrue(row.waitForExistence(timeout: 5))
-                XCTAssertTrue(meetsMinimumHitTargetDimension(row.frame.height), "Small hit area for \(item)")
-                XCTAssertLessThanOrEqual(row.frame.maxY, action.frame.setupContentMaxY, "\(item) starts behind the pinned bar")
-                XCTAssertTrue(row.isHittable, item)
+            } else {
+                revealFormControl(row, in: app, above: action)
             }
-            attachScreenshot(named: "initial-import-all-choices", from: app)
+            XCTAssertTrue(row.isHittable, item)
+            XCTAssertTrue(meetsMinimumHitTargetDimension(row.frame.height), "Small hit area for \(item)")
+            XCTAssertGreaterThanOrEqual(row.frame.minX, window.minX, item)
+            XCTAssertLessThanOrEqual(row.frame.maxX, window.maxX, item)
+            XCTAssertGreaterThanOrEqual(row.frame.minY, window.minY, item)
+            XCTAssertLessThanOrEqual(row.frame.maxY, action.frame.setupContentMaxY, "\(item) overlaps the pinned bar")
         }
-        revealFormControl(last, in: app, above: action)
-        XCTAssertTrue(last.isHittable)
-        XCTAssertGreaterThanOrEqual(last.frame.minX, 0)
-        XCTAssertLessThanOrEqual(last.frame.maxX, app.windows.firstMatch.frame.maxX)
+        if expectAllAtOnce { attachScreenshot(named: "initial-import-all-choices", from: app) }
+        let last = app.buttons["HistoryRange-pastTwoWeeks"]
         XCTAssertTrue(last.label.contains("14 days"))
         attachScreenshot(named: "initial-import-picker-reachable", from: app)
         last.tap()

@@ -311,6 +311,7 @@ private struct SetupActionBar<Actions: View>: ViewModifier {
   let maximumWidth: CGFloat?
   let gutter: CGFloat
   let actions: Actions
+  @State private var foldInset: CGFloat = 0
   @Environment(\.adaptiveLayout) private var layout
   @Environment(\.setupActionsMaxWidth) private var containerWidth
 
@@ -331,6 +332,12 @@ private struct SetupActionBar<Actions: View>: ViewModifier {
           .padding(.horizontal, gutter)
           .padding(.vertical, 8)
           .frame(maxWidth: .infinity)
+          // A single scrolling column can span a fold. Keep its pinned controls together on the trailing side.
+          .padding(.leading, foldInset)
+          .onGeometryChange(for: CGFloat.self) { [gutter] proxy in
+            guard let division = proxy.verticalDivision(gutter: gutter) else { return 0 }
+            return proxy.size.width - division.trailingWidth
+          } action: { foldInset = $0 }
       }
   }
 }
