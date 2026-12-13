@@ -2,14 +2,15 @@ import SwiftUI
 
 struct SetupConcentrationScreen: View {
     @Environment(AppServices.self) private var services
-    @State private var selection: InsulinConcentration?
+    @State private var initialSelection: InsulinConcentration?
     @Environment(\.scenePhase) private var scenePhase
     @State private var pendingConcentration: InsulinConcentration?
     let progress: SetupStepIndicator
     let showConversion: () -> Void
     let finish: () -> Void
 
-    private var current: InsulinConcentration? { selection ?? services.insulinConcentrationStore.setupSelection }
+    private var store: InsulinConcentrationStore { services.insulinConcentrationStore }
+    private var current: InsulinConcentration? { store.concentration ?? initialSelection ?? store.setupSelection }
 
     var body: some View {
         SetupStepLayout {
@@ -17,9 +18,9 @@ struct SetupConcentrationScreen: View {
                 progress
                 SetupHeader(
                     systemImage: "drop", title: String(localized: "Insulin concentration"),
-                    subtitle: services.insulinConcentrationStore.needsAccountReview
+                    subtitle: store.needsAccountReview
                         ? String(localized: "The previous choice wasn’t linked to this account. Choose the concentration in your pump to continue.")
-                        : String(localized: "Choose the insulin in your pump, so the amounts saved in Apple Health are right."))
+                        : String(localized: "Choose the concentration that matches the records you’re importing into Apple Health."))
             }
         } content: {
             Section {
@@ -29,7 +30,7 @@ struct SetupConcentrationScreen: View {
             } header: {
                 SectionHeader("Concentration in your pump")
             } footer: {
-                Text("Not sure? Check your insulin box or prescription. You can change this later in Settings.")
+                Text("Not sure? Check with your care team. Follow your pump’s instructions for compatible insulin.")
                     .foregroundStyle(Color.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -51,7 +52,7 @@ struct SetupConcentrationScreen: View {
         } actions: {
             SetupPrimaryButton(title: String(localized: "Continue")) {
                 guard let current else { return }
-                services.insulinConcentrationStore.confirm(current)
+                if !store.isConfirmed { store.confirm(current) }
                 finish()
             }
             .disabled(current == nil)
@@ -69,7 +70,7 @@ struct SetupConcentrationScreen: View {
                 set: { if !$0 { pendingConcentration = nil } }),
             presenting: pendingConcentration
         ) { choice in
-            Button("Use \(choice.title)") { selection = choice }
+            Button("Use \(choice.title)") { accept(choice) }
             Button("Cancel", role: .cancel) {}
         } message: { choice in
             Text(InsulinConcentrationPresentation.confirmationMessage(for: choice))
@@ -79,6 +80,16 @@ struct SetupConcentrationScreen: View {
     /// As in Settings, a non-standard value multiplies every dose, so it needs a second look.
     private func choose(_ choice: InsulinConcentration) {
         guard choice != current else { return }
-        if choice == .u100 { selection = choice } else { pendingConcentration = choice }
+        if choice == .u100 { accept(choice) } else { pendingConcentration = choice }
+    }
+
+    /// The first choice still needs Continue. On review the person can jump straight to history,
+    /// so save an accepted change immediately, just as Settings does.
+    private func accept(_ choice: InsulinConcentration) {
+        if store.isConfirmed {
+            store.confirm(choice)
+        } else {
+            initialSelection = choice
+        }
     }
 }

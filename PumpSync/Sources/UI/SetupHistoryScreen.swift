@@ -7,13 +7,20 @@ struct SetupHistoryScreen: View {
     let now: Date
     let isStartDisabled: Bool
 
+    private var importSummary: String {
+        guard let choice = services.insulinConcentrationStore.concentration, choice != .u100 else {
+            return String(localized: "Start from now or include up to 14 days of pump history.")
+        }
+        return String(localized: "With \(choice.title), PumpSync multiplies every insulin amount in this range by \(choice.healthMultiplierFactor).")
+    }
+
     var body: some View {
         SetupStepLayout {
             VStack(alignment: .leading, spacing: 20) {
                 progress.disabled(services.syncCoordinator.hasActiveSyncExecution)
                 SetupHeader(
                     systemImage: "clock", title: String(localized: "First import"),
-                    subtitle: String(localized: "Start from now or include up to 14 days of pump history."))
+                    subtitle: importSummary)
             }
         } content: {
             if case .failed(let failure) = state,

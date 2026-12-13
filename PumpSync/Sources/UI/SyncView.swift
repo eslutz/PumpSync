@@ -176,6 +176,8 @@ struct SyncView: View {
       case .concentration:
         SetupConcentrationScreen(progress: progress, showConversion: { navigate(.insulinConversion) },
                                  finish: { reviewedSetupStep = nil })
+          // A draft choice belongs to this account, including when the tab is off screen.
+          .id(services.syncMetadataStore.metadata.historyScopeID)
       case .history:
         SetupHistoryScreen(progress: progress, state: state, now: now,
                            isStartDisabled: isSyncDisabled(state: state, now: now))

@@ -41,7 +41,7 @@ private struct InsulinConcentrationForm<Route: Hashable>: View {
       } header: {
         // Keep the same heading when the first choice is saved. Removing a
         // section above a large row scrolls the selection out of view.
-        SectionHeader("Choose the insulin in your pump")
+        SectionHeader("Concentration for Apple Health imports")
       } footer: {
         Text("Applies to future imports only. Your pump settings don’t change.")
           .foregroundStyle(Color.secondaryText)
@@ -101,9 +101,9 @@ struct InsulinConversionExplanation: View {
     List {
       Section("How conversion works") {
         explanation("Source insulin", systemImage: "drop.fill",
-          detail: "All source insulin amounts use a U-100 baseline.")
+          detail: "PumpSync treats the insulin amounts in Tandem reports as U-100 values.")
         explanation("Apply the concentration", systemImage: "multiply.circle",
-          detail: "PumpSync multiplies source insulin amounts by the factor for your selected concentration.")
+          detail: "One factor applies to every insulin record in an import, including past days.")
         explanation("Save to Apple Health", systemImage: "heart.fill",
           detail: "The converted insulin amount is saved to Apple Health. Carbohydrates remain in grams.")
       }
@@ -127,7 +127,7 @@ struct InsulinConversionExplanation: View {
       }
       Section {
         explanation("Not sure?", systemImage: "questionmark.circle",
-          detail: "Confirm your concentration against your insulin prescription, pump configuration, or care team before changing it.")
+          detail: "Confirm your concentration against your insulin prescription or with your care team. Check your pump’s instructions for compatible insulin.")
       }
     }
     .headerProminence(.increased)
@@ -157,7 +157,7 @@ enum InsulinConcentrationPresentation {
   }
 
   static func confirmationMessage(for concentration: InsulinConcentration) -> String {
-    String(localized: "Insulin saved to Apple Health will be \(concentration.healthMultiplierFactor) times what your pump reports. Check this against your prescription or care team first.")
+    String(localized: "PumpSync saves \(concentration.healthMultiplierFactor) times the reported insulin to Apple Health. Check with your care team first.")
   }
 }
 

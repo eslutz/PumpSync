@@ -222,6 +222,9 @@ extension PumpSyncUITests {
         continueButton.tap()
         XCTAssertTrue(app.buttons["Start first import"].waitForExistence(timeout: 5))
         XCTAssertEqual(progress.label, "Step 4 of 4, Choose history")
+        let summary = app.staticTexts["With U-500, PumpSync multiplies every insulin amount in this range by 5."]
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        attachScreenshot(named: "first-import-factor", from: app)
         navigate(to: "Settings", in: app)
         tapNavigationLink("Insulin concentration", in: app)
         let savedChoice = app.buttons["Concentration-U-500"]
@@ -296,45 +299,79 @@ extension PumpSyncUITests {
         attachScreenshot(named: "setup-health-off", from: app)
     }
 
+    private func revisit(_ number: Int, _ description: String, above action: String, in app: XCUIApplication) {
+        let progress = app.descendants(matching: .any)["SetupProgress"].firstMatch
+        let step = app.buttons["SetupStep-\(number)"]
+        if usesSetupDisclosure {
+            let disclosure = app.buttons["SetupProgress"]
+            revealFormControl(disclosure, in: app, searchingUp: true)
+            disclosure.tap()
+            let button = app.buttons[action]
+            revealFormControl(step, in: app, above: button)
+            XCTAssertLessThanOrEqual(step.frame.maxY, button.frame.setupContentMaxY)
+            if number == 3 { attachScreenshot(named: "review-setup-steps", from: app) }
+        } else {
+            revealFormControl(step, in: app, searchingUp: true)
+        }
+        let window = app.windows.firstMatch.frame
+        XCTAssertGreaterThanOrEqual(step.frame.minX, window.minX)
+        XCTAssertLessThanOrEqual(step.frame.maxX, window.maxX)
+        XCTAssertTrue(meetsMinimumHitTargetDimension(step.frame.height))
+        if number < 4 { XCTAssertEqual(step.value as? String, "Completed") }
+        step.tap()
+        XCTAssertTrue(progress.wait(for: \.label, toEqual: "Step \(number) of 4, \(description)", timeout: 5))
+    }
+
     func testSetupProgressRevisitsReachedStepsAndKeepsHistoryChoice() {
         let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
-        let progress = app.descendants(matching: .any)["SetupProgress"].firstMatch
         let lastRange = app.buttons["HistoryRange-pastTwoWeeks"]
         revealFormControl(lastRange, in: app, above: app.buttons["SyncNowButton"])
         lastRange.tap()
 
-        func revisit(_ number: Int, _ description: String, above action: String) {
-            let step = app.buttons["SetupStep-\(number)"]
-            if usesSetupDisclosure {
-                let disclosure = app.buttons["SetupProgress"]
-                revealFormControl(disclosure, in: app, searchingUp: true)
-                disclosure.tap()
-                let button = app.buttons[action]
-                revealFormControl(step, in: app, above: button)
-                XCTAssertLessThanOrEqual(step.frame.maxY, button.frame.setupContentMaxY)
-                if number == 3 { attachScreenshot(named: "review-setup-steps", from: app) }
-            } else {
-                revealFormControl(step, in: app, searchingUp: true)
-            }
-            let window = app.windows.firstMatch.frame
-            XCTAssertGreaterThanOrEqual(step.frame.minX, window.minX)
-            XCTAssertLessThanOrEqual(step.frame.maxX, window.maxX)
-            XCTAssertTrue(meetsMinimumHitTargetDimension(step.frame.height))
-            if number < 4 { XCTAssertEqual(step.value as? String, "Completed") }
-            step.tap()
-            XCTAssertTrue(progress.wait(for: \.label, toEqual: "Step \(number) of 4, \(description)", timeout: 5))
-        }
-        revisit(3, "Confirm insulin", above: "SyncNowButton")
-        revisit(2, "Apple Health", above: "ConfirmConcentrationButton")
-        revisit(1, "Connect Tandem", above: "ContinueFromHealthButton")
+        revisit(3, "Confirm insulin", above: "SyncNowButton", in: app)
+        revisit(2, "Apple Health", above: "ConfirmConcentrationButton", in: app)
+        revisit(1, "Connect Tandem", above: "ContinueFromHealthButton", in: app)
         // The saved account action can be below the fold on compact screens.
         let edit = app.buttons["EditSavedTandemAccount"]
         revealFormControl(edit, in: app, above: app.buttons["ContinueFromTandemButton"])
         XCTAssertTrue(edit.isHittable)
 
-        revisit(4, "Choose history", above: "ContinueFromTandemButton")
+        revisit(4, "Choose history", above: "ContinueFromTandemButton", in: app)
         revealFormControl(lastRange, in: app, above: app.buttons["SyncNowButton"])
         XCTAssertTrue(lastRange.isSelected)
+    }
+
+    func testRevisingAConfirmedConcentrationAlsoAppliesWhenUsingTheStepControl() {
+        let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
+        let start = app.buttons["SyncNowButton"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        revisit(3, "Confirm insulin", above: "SyncNowButton", in: app)
+        let choice = app.buttons["Concentration-U-200"]
+        revealFormControl(choice, in: app, above: app.buttons["ConfirmConcentrationButton"])
+        choice.tap()
+        let use = app.alerts["Use U-200?"].buttons["Use U-200"]
+        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        use.tap()
+        XCTAssertTrue(choice.wait(for: \.isSelected, toEqual: true, timeout: 5))
+
+        revisit(4, "Choose history", above: "ConfirmConcentrationButton", in: app)
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertEqual(start.label, "Start first import")
+        let summary = app.staticTexts["With U-200, PumpSync multiplies every insulin amount in this range by 2."]
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        attachScreenshot(named: "review-import-conversion", from: app)
+        navigate(to: "Settings", in: app)
+        tapNavigationLink("Insulin concentration", in: app)
+        revealFormControl(choice, in: app)
+        XCTAssertTrue(choice.isSelected, "A confirmed change cannot be lost by returning through the step control")
+        let standard = app.buttons["Concentration-U-100"]
+        revealFormControl(standard, in: app, searchingUp: true)
+        standard.tap()
+        XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        navigate(to: "Sync", in: app)
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertTrue(summary.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Start from now or include up to 14 days of pump history."].waitForExistence(timeout: 5))
     }
 
     func testLeavingTheAppDismissesConcentrationConfirmationsWithoutChangingTheChoice() {
