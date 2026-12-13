@@ -94,7 +94,10 @@ final class ProtectedAppRecords: AppRecordStorage {
 
     func set(_ value: Any?, forKey name: AppRecordKey) {
         guard isAvailable else { return }
-        guard let value else { return removeObject(forKey: name) }
+        guard let value else {
+            removeObject(forKey: name)
+            return
+        }
         do {
             defaults.set(try cipher.seal(value, name: name), forKey: name.protectedName)
         } catch {

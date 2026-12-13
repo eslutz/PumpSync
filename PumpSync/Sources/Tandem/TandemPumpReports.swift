@@ -258,7 +258,7 @@ enum TandemPumpReports {
         var result = Timeline()
         for row in events {
             try Task.checkCancellation()
-            if case .incomplete(let code, let time, let id) = row {
+            if case let .incomplete(code, time, id) = row {
                 try result.recordIssue(code: code, time: time.flatMap { PumpTimestamp($0, zone: zone) }, id: id, window: window)
                 continue
             }
