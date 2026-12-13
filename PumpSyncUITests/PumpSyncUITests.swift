@@ -1119,6 +1119,8 @@ final class PumpSyncUITests: XCTestCase {
       XCTAssertTrue(element.exists, name)
       if name == "WelcomePrivacy" {
         XCTAssertTrue(element.label.contains("Keychain"), element.debugDescription)
+      } else if UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory {
+        attachScreenshot(named: "welcome-\(name)", from: app)
       }
       XCTAssertLessThanOrEqual(element.frame.maxY, action.frame.minY - 8, "\(name) should end above Get started")
     }
@@ -2552,7 +2554,9 @@ final class PumpSyncUITests: XCTestCase {
         let tabBar = app.tabBars.firstMatch
         let isBehindBottomTabBar = tabBar.exists && tabBar.frame.midY > app.frame.midY
           && element.frame.midY >= tabBar.frame.minY - 8
-        let overlapsPinnedAction = pinnedAction.map { element.frame.maxY > $0.frame.minY + 1 } ?? false
+        // The pinned bar includes an 8-point inset before its button. Being
+        // hittable in that inset can still leave the last line under the edge.
+        let overlapsPinnedAction = pinnedAction.map { element.frame.maxY > $0.frame.minY - 8 } ?? false
         if element.isHittable && !isBehindBottomTabBar && !overlapsPinnedAction { return }
         let distanceToCenter = element.frame.midY - app.frame.midY
         let distance = min(0.4, max(0.08, abs(distanceToCenter) / max(1, scroll.frame.height)))

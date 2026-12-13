@@ -23,27 +23,35 @@ struct SetupWelcomeScreen: View {
       }
       .fixedSize(horizontal: false, vertical: true)
     } content: {
-      Section {
-        record("Insulin", detail: "Basal and bolus doses", systemImage: "syringe")
-          .accessibilityIdentifier("WelcomeInsulin")
-        record("Carbohydrates", detail: "Logged carb amounts", systemImage: "fork.knife")
-          .accessibilityIdentifier("WelcomeCarbohydrates")
-      } header: {
-        SectionHeader("What syncs")
-      } footer: {
-        Label {
-          Text("PumpSync saves your Tandem login in Keychain and sends it only to Tandem.")
-        } icon: {
-          Image(systemName: "lock").accessibilityHidden(true)
-        }
-        .foregroundStyle(Color.secondaryText)
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("WelcomePrivacy")
+      if dynamicTypeSize >= .accessibility3 {
+        records.labelStyle(.titleOnly)
+      } else {
+        records
       }
     } actions: {
       SetupPrimaryButton(title: String(localized: "Get started"), action: getStarted)
         .accessibilityIdentifier("GetStartedButton")
+    }
+  }
+
+  private var records: some View {
+    Section {
+      record("Insulin", detail: "Basal and bolus doses", systemImage: "syringe")
+        .accessibilityIdentifier("WelcomeInsulin")
+      record("Carbohydrates", detail: "Logged carb amounts", systemImage: "fork.knife")
+        .accessibilityIdentifier("WelcomeCarbohydrates")
+    } header: {
+      SectionHeader("What syncs")
+    } footer: {
+      Label {
+        Text("PumpSync saves your Tandem login in Keychain and sends it only to Tandem.")
+      } icon: {
+        Image(systemName: "lock").accessibilityHidden(true)
+      }
+      .foregroundStyle(Color.secondaryText)
+      .fixedSize(horizontal: false, vertical: true)
+      .accessibilityElement(children: .combine)
+      .accessibilityIdentifier("WelcomePrivacy")
     }
   }
 

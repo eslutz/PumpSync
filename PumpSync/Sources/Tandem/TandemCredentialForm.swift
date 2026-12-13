@@ -222,7 +222,7 @@ struct TandemCredentialForm: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         Spacer(minLength: 8)
-        Image(systemName: "chevron.right")
+        Image(systemName: "chevron.forward")
           .font(.footnote.weight(.semibold))
           .foregroundStyle(.tertiary)
           .accessibilityHidden(true)
@@ -335,13 +335,16 @@ struct TandemCredentialForm: View {
 }
 
 private struct TandemConnectionStatus: View {
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   let isConnected: Bool
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 12) {
-      Image(systemName: isConnected ? "checkmark.circle.fill" : "exclamationmark.triangle")
-        .foregroundStyle(isConnected ? Color.statusPositive : Color.statusWarning)
-        .accessibilityHidden(true)
+      if dynamicTypeSize < .accessibility3 {
+        Image(systemName: isConnected ? "checkmark.circle.fill" : "exclamationmark.triangle")
+          .foregroundStyle(isConnected ? Color.statusPositive : Color.statusWarning)
+          .accessibilityHidden(true)
+      }
       Text(isConnected ? "Connected to Tandem" : "Sign-in needed")
         .font(.body.weight(.semibold))
         .lineLimit(nil)
