@@ -713,9 +713,14 @@ final class PumpSyncUITests: XCTestCase {
 
   func testRecentSyncsInLandscapeWithDarkAppearance() throws {
     guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("Compact iPhone landscape") }
-    defer { XCUIDevice.shared.orientation = .portrait }
+    let previousAppearance = XCUIDevice.shared.appearance
+    defer {
+      XCUIDevice.shared.orientation = .portrait
+      XCUIDevice.shared.appearance = previousAppearance
+    }
+    XCUIDevice.shared.appearance = .dark
     let app = launchScreenshotFixture(orientation: .landscapeLeft, launchArguments: [
-      "--pumpsync-screenshot-recent-syncs", "-AppleInterfaceStyle", "Dark"
+      "--pumpsync-screenshot-recent-syncs"
     ])
     let syncTab = app.tabDestination("Sync")
     let settingsTab = app.tabDestination("Settings")
@@ -733,7 +738,7 @@ final class PumpSyncUITests: XCTestCase {
     let start = history.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     let end = history.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
     start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
-    attachScreenshot(named: "sync-recent-landscape-dark", from: app)
+    try verifyDarkAppearance(named: "sync-recent-landscape-dark")
     XCTAssertTrue(last.isHittable)
     XCTAssertTrue(action.isHittable)
     XCTAssertGreaterThan(action.frame.midX, app.frame.midX)
@@ -1648,19 +1653,44 @@ final class PumpSyncUITests: XCTestCase {
     }
   }
 
-  func testDarkModeCoreScreensRenderInScreenshotMode() {
-    let app = launchScreenshotFixture(launchArguments: ["-AppleInterfaceStyle", "Dark"])
+  func testDarkModeCoreScreensRenderInScreenshotMode() throws {
+    let previousAppearance = XCUIDevice.shared.appearance
+    defer { XCUIDevice.shared.appearance = previousAppearance }
+    XCUIDevice.shared.appearance = .dark
+    let app = launchScreenshotFixture()
 
     XCTAssertTrue(app.staticTexts["Sync"].waitForExistence(timeout: 5))
-    attachScreenshot(named: "appearance-sync", from: app)
+    try verifyDarkAppearance(named: "appearance-sync")
 
     navigate(to: "Settings", in: app)
     XCTAssertTrue(app.buttons["TandemAccountLink"].waitForExistence(timeout: 5))
-    attachScreenshot(named: "appearance-settings", from: app)
+    try verifyDarkAppearance(named: "appearance-settings")
 
     tapNavigationLink("Apple Health", in: app)
     XCTAssertTrue(app.staticTexts["PumpSync can write"].waitForExistence(timeout: 5))
-    attachScreenshot(named: "appearance-health", from: app)
+    try verifyDarkAppearance(named: "appearance-health")
+  }
+
+  /// A launch argument alone produced light screenshots on iOS 27. Check
+  /// the actual rendered surfaces as well as the simulator's setting.
+  private func verifyDarkAppearance(named name: String, file: StaticString = #filePath, line: UInt = #line) throws {
+    XCTAssertEqual(XCUIDevice.shared.appearance, .dark, file: file, line: line)
+    let screenshot = XCUIScreen.main.screenshot()
+    let attachment = XCTAttachment(screenshot: screenshot)
+    attachment.name = name
+    attachment.lifetime = .keepAlways
+    add(attachment)
+    let image = try XCTUnwrap(screenshot.image.cgImage, file: file, line: line)
+    let side = 24
+    let context = try XCTUnwrap(CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
+      bytesPerRow: side, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+    context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+    let values = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+    let darkPixels = withExtendedLifetime(context) {
+      (0..<(side * side)).count { values[$0] < 128 }
+    }
+    print("DARK_APPEARANCE screen=\(name) darkPixels=\(darkPixels) total=\(side * side)")
+    XCTAssertGreaterThan(darkPixels, side * side / 2, "Expected dark grouped surfaces on \(name)", file: file, line: line)
   }
 
   func testIPadAppStoreScreenshots() async throws {
