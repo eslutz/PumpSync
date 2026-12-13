@@ -166,13 +166,12 @@ struct ImportPreviewDiagnostic: Codable, Equatable {
 @Observable
 final class DiagnosticsLogStore {
   private static let maxEntries = 200
-  private static let defaultsKey = "diagnostics-log"
 
-  private let defaults: UserDefaults
+  private let defaults: any AppRecordStorage
   private let currentScope: @MainActor () -> UUID?
   private(set) var entries: [DiagnosticEntry]
 
-  init(defaults: UserDefaults = .standard, currentScope: @escaping @MainActor () -> UUID? = { nil }) {
+  init(defaults: any AppRecordStorage, currentScope: @escaping @MainActor () -> UUID? = { nil }) {
     self.currentScope = currentScope
     self.defaults = defaults
     self.entries = Self.load(defaults: defaults)
@@ -219,7 +218,7 @@ final class DiagnosticsLogStore {
 
   func clear() {
     entries.removeAll()
-    defaults.removeObject(forKey: Self.defaultsKey)
+    defaults.removeObject(forKey: .events)
   }
 
   nonisolated static func redacted(_ message: String) -> String {
@@ -235,13 +234,13 @@ final class DiagnosticsLogStore {
 
   private func save() {
     if let data = Self.encoded(entries) {
-      defaults.set(data, forKey: Self.defaultsKey)
+      defaults.set(data, forKey: .events)
     }
   }
 
-  private static func load(defaults: UserDefaults) -> [DiagnosticEntry] {
+  private static func load(defaults: any AppRecordStorage) -> [DiagnosticEntry] {
     guard
-      let data = defaults.data(forKey: defaultsKey),
+      let data = defaults.data(forKey: .events),
       let rows = try? JSONDecoder().decode([StoredDiagnostic<DiagnosticEntry>].self, from: data)
     else {
       return []
@@ -250,7 +249,7 @@ final class DiagnosticsLogStore {
     // A malformed neighbor must not bypass redaction of the retained rows.
     let sanitized = Array(rows.lazy.compactMap(\.value).prefix(maxEntries))
     if let cleaned = encoded(sanitized), cleaned != data {
-      defaults.set(cleaned, forKey: defaultsKey)
+      defaults.set(cleaned, forKey: .events)
     }
     return sanitized
   }

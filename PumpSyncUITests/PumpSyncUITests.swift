@@ -11,6 +11,30 @@ final class PumpSyncUITests: XCTestCase {
 
   }
 
+  func testUnverifiedSettingsBlockSyncAndOfferRetryAndSupport() throws {
+    continueAfterFailure = true
+    defer { continueAfterFailure = false }
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-protected-failure"])
+    let retry = app.buttons["Check again"]
+    let support = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "PumpSync support")).firstMatch
+    XCTAssertTrue(retry.waitForExistence(timeout: 8))
+    XCTAssertFalse(app.buttons["SyncNowButton"].exists)
+    XCTAssertFalse(app.tabBars.firstMatch.exists)
+    attachScreenshot(named: "protected-settings", from: app)
+    try app.performAccessibilityAudit(for: .contrast)
+    try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .trait, .elementDetection, .textClipped, .dynamicType])
+    scrollTo(retry, in: app)
+    XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
+    XCTAssertTrue(retry.isHittable)
+    retry.tap()
+    XCTAssertTrue(support.waitForExistence(timeout: 5))
+    scrollTo(support, in: app)
+    XCTAssertGreaterThanOrEqual(support.frame.height, 44)
+    XCTAssertTrue(support.isHittable)
+    XCTAssertFalse(app.buttons["SyncNowButton"].exists)
+    attachScreenshot(named: "protected-settings-recovery", from: app)
+  }
+
   func testSourceDataReadyStatesAndRefreshUseNativeNavigation() {
     for state in ["empty", "populated"] {
       let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-preview", state])
@@ -244,6 +268,31 @@ final class PumpSyncUITests: XCTestCase {
       }
       try voiceOver.disable()
       tapBack(in: app)
+    }
+  }
+
+  @available(iOS 27.0, *)
+  func testVoiceOverSavedSettingsAndSignInRecovery() throws {
+    let voiceOver = XCUIDevice.shared.voiceOverService
+    defer { try? voiceOver.disable() }
+    for (fixture, heading, action) in [
+      ("protected-failure", "Saved data unavailable", "PumpSync support"),
+      ("unreadable-account", "Can’t read your saved sign-in", "Remove sign-in")
+    ] {
+      let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-" + fixture])
+      XCTAssertTrue(app.buttons["Check again"].firstMatch.waitForExistence(timeout: 8))
+      try enableVoiceOver()
+      try focusVoiceOver(heading, alsoContaining: "Heading")
+      let speech = try recordVoiceOverScreen(fixture, maximum: 8, fromCurrentFocus: true)
+      let retry = try XCTUnwrap(speech.firstIndex { $0.contains("Check again") && $0.contains("Button") })
+      if fixture == "protected-failure" {
+        XCTAssertTrue(speech[..<retry].contains { $0.contains("verify your settings") })
+      }
+      let next = try XCTUnwrap(speech.firstIndex { $0.contains(action) }, action)
+      XCTAssertLessThan(retry, next)
+      XCTAssertTrue(speech[next].contains(fixture == "protected-failure" ? "Link" : "Button"))
+      try voiceOver.disable()
+      app.terminate()
     }
   }
 
@@ -510,13 +559,28 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(password.isHittable)
   }
 
-  func testUnreadableSignInRequiresConfirmationToResetSetup() {
+  func testUnreadableSignInRequiresConfirmationToResetSetup() throws {
+    continueAfterFailure = true
+    defer { continueAfterFailure = false }
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-unreadable-account"])
     let check = app.buttons["RetryKeychainRead"]
     let remove = app.buttons["RemoveInvalidSignIn"]
-    XCTAssertTrue(check.wait(for: \.isHittable, toEqual: true, timeout: 8))
+    XCTAssertTrue(check.waitForExistence(timeout: 8))
+    attachScreenshot(named: "unreadable-sign-in-heading", from: app)
+    try app.performAccessibilityAudit(for: .contrast) { issue in
+      if let element = issue.element, element.exists {
+        print("RECOVERY_CONTRAST \(issue.detailedDescription) \(element.label) \(element.frame)")
+      }
+      return false
+    }
+    try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .trait, .elementDetection, .textClipped, .dynamicType])
+    scrollTo(check, in: app)
+    XCTAssertTrue(check.isHittable)
+    XCTAssertTrue(unobscuredContent(in: app).contains(check.frame))
     check.tap()
     revealFormControl(remove, in: app)
+    if remove.frame.maxY > unobscuredContent(in: app).maxY { app.swipeUp() }
+    XCTAssertTrue(unobscuredContent(in: app).contains(remove.frame))
     XCTAssertTrue(meetsMinimumHitTargetDimension(check.frame.height))
     XCTAssertTrue(meetsMinimumHitTargetDimension(remove.frame.height))
     XCTAssertFalse(app.buttons["Sync now"].exists)
@@ -878,7 +942,7 @@ final class PumpSyncUITests: XCTestCase {
     // Move just the form. The final line must be readable above the pinned action.
     let form = app.collectionViews.firstMatch
     for _ in 0..<32 {
-      let viewport = feedbackVisibleContent(in: app)
+      let viewport = unobscuredContent(in: app)
       if notice.exists, notice.frame.maxY <= viewport.maxY + 0.5,
          notice.frame.maxY >= viewport.minY + bodyHeight { break }
       let moveDown = !notice.exists || notice.frame.maxY > viewport.maxY
@@ -886,7 +950,7 @@ final class PumpSyncUITests: XCTestCase {
       let finish = form.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: moveDown ? 0.35 : 0.75))
       start.press(forDuration: 0.05, thenDragTo: finish, withVelocity: .slow, thenHoldForDuration: 0.1)
     }
-    let viewport = feedbackVisibleContent(in: app)
+    let viewport = unobscuredContent(in: app)
     XCTAssertTrue(notice.exists)
     XCTAssertLessThanOrEqual(notice.frame.maxY, viewport.maxY + 0.5)
     XCTAssertGreaterThanOrEqual(notice.frame.maxY, viewport.minY + bodyHeight)
@@ -926,7 +990,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 5), .completed)
   }
 
-  private func feedbackVisibleContent(in app: XCUIApplication) -> CGRect {
+  private func unobscuredContent(in app: XCUIApplication) -> CGRect {
     let frame = app.frame
     let navigation = app.navigationBars.firstMatch
     let tabs = app.tabBars.firstMatch
@@ -1262,6 +1326,36 @@ final class PumpSyncUITests: XCTestCase {
     continueButton.tap()
     XCTAssertTrue(app.buttons["Start first import"].waitForExistence(timeout: 5))
     XCTAssertEqual(progress.label, "Step 4 of 4, Choose history")
+  }
+
+  func testSettingsCanConfirmTheStandardChoiceBeforeTheFirstImport() {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-concentration-setup",
+                                                        "--pumpsync-screenshot-initial-sync"])
+    let confirm = app.buttons["ConfirmConcentrationButton"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+    navigate(to: "Settings", in: app)
+    let link = app.buttons["InsulinConcentrationLink"]
+    revealFormControl(link, in: app)
+    attachScreenshot(named: "settings-before-confirmation", from: app)
+    let summary = [link.label, link.value as? String].compactMap { $0 }.joined(separator: " ")
+    XCTAssertTrue(summary.contains("Not set"), summary)
+    link.tap()
+    let standard = app.buttons["Concentration-U-100"]
+    revealFormControl(standard, in: app)
+    XCTAssertFalse(standard.isSelected, "The setup suggestion is not a saved choice")
+    attachScreenshot(named: "settings-no-saved-concentration", from: app)
+    let originalCenter = standard.frame.midY
+    standard.tap()
+    XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    XCTAssertTrue(standard.isHittable)
+    XCTAssertEqual(standard.frame.midY, originalCenter, accuracy: 2)
+    XCTAssertTrue(unobscuredContent(in: app).contains(CGPoint(x: standard.frame.midX, y: standard.frame.midY)))
+    attachScreenshot(named: "settings-standard-selected", from: app)
+    navigate(to: "Sync", in: app)
+    XCTAssertTrue(app.buttons["Start first import"].waitForExistence(timeout: 5))
+    XCTAssertFalse(confirm.exists)
+    XCTAssertFalse(app.buttons["RecentSyncRow0"].exists)
+    attachScreenshot(named: "settings-confirmed-before-import", from: app)
   }
 
   func testSourceInspectionWaitsForConfirmationDuringSetup() {

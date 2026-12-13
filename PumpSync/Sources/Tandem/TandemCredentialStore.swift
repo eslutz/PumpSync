@@ -31,12 +31,12 @@ final class TandemCredentialStore {
   var region: TandemRegion? { status?.region }
 
   /// Cold launch registers background work before any blocking Keychain access.
-  init(pending keychain: any TandemCredentialPersistence, prepare: @escaping @Sendable (Bool) throws -> Void) {
-    vault = CredentialVault(keychain: keychain, prepare: prepare)
+  init(pending keychain: any TandemCredentialPersistence) {
+    vault = CredentialVault(keychain: keychain)
   }
 
   convenience init(keychain: any TandemCredentialPersistence) async {
-    self.init(pending: keychain) { _ in }
+    self.init(pending: keychain)
     await refreshStatus()
   }
 
@@ -73,7 +73,7 @@ final class TandemCredentialStore {
   }
 
   private func perform(_ command: CredentialVault.Command) async throws -> TandemCredentials? {
-    let reply = await vault.perform(command, protectedDataAvailable: AppSystemServices.isProtectedDataAvailable)
+    let reply = await vault.perform(command)
     // Responses can resume on the main actor in a different order. Never
     // publish an older sign-in or pass its password to an awaiting caller.
     guard reply.status.revision >= revision else { throw CredentialSaveError.changed }
@@ -102,25 +102,18 @@ private actor CredentialVault {
   private static let account = "tandem-source-credentials"
   private static let validationAccount = "tandem-source-credential-validation"
   private let keychain: any TandemCredentialPersistence
-  private let prepare: @Sendable (Bool) throws -> Void
   private var status = CredentialStatus()
   private let comparisonKey = SymmetricKey(size: .bits256)
   private var observedRecord: HMAC<SHA256>.MAC?
   private var rejectedRecord: HMAC<SHA256>.MAC?
 
-  init(keychain: any TandemCredentialPersistence, prepare: @escaping @Sendable (Bool) throws -> Void) {
+  init(keychain: any TandemCredentialPersistence) {
     self.keychain = keychain
-    self.prepare = prepare
   }
 
-  func perform(_ command: Command, protectedDataAvailable: Bool)
+  func perform(_ command: Command)
     -> (status: CredentialStatus, result: Result<TandemCredentials?, Error>) {
     let result = Result<TandemCredentials?, Error> {
-      do { try prepare(protectedDataAvailable) }
-      catch {
-        clearStatus(issue: .unavailable)
-        throw error
-      }
       switch command {
       case .refresh: _ = try load()
       case .load: return try load()

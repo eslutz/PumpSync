@@ -8,7 +8,7 @@ struct SetupConcentrationScreen: View {
   let showConversion: () -> Void
   let finish: () -> Void
 
-  private var current: InsulinConcentration? { selection ?? services.insulinConcentrationStore.concentration }
+  private var current: InsulinConcentration? { selection ?? services.insulinConcentrationStore.setupSelection }
 
   var body: some View {
     SetupStepLayout {

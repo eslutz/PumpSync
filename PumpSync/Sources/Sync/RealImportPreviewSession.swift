@@ -54,16 +54,17 @@ final class RealImportPreviewSession {
         credentialStore.ownershipAvailable ? .signInRequired : .signInUnavailable
     }
 
-    /// Only a previous successful import for this account can establish the legacy
-    /// default. During setup, even the standard value requires confirmation.
+    /// A previous success cannot tell us which concentration was in the pump.
+    /// Inspection and sync both require a confirmed choice for this account.
     static func inspectionConcentration(for credentials: TandemCredentialStore, metadata: SyncMetadata,
                                         store: InsulinConcentrationStore) throws(PreviewPreparationError) -> InsulinConcentration {
         guard let account = credentials.currentImportSnapshot?.accountId else {
             throw credentials.ownershipAvailable ? .signInRequired : .signInUnavailable
         }
         guard metadata.owner?.accountId == account else { throw .confirmationRequired }
-        guard let concentration = store.concentration else { throw .concentrationRequired }
-        guard metadata.lastSuccessfulSyncAt != nil || store.isConfirmed else { throw .confirmationRequired }
+        guard let concentration = store.concentration else {
+            throw store.setupSelection == nil ? .concentrationRequired : .confirmationRequired
+        }
         return concentration
     }
 

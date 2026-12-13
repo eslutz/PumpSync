@@ -144,7 +144,7 @@ private final class RefreshTaskStub: BackgroundRefreshTask, Sendable {
 }
 
 @MainActor
-private final class RefreshClientStub: BackgroundRefreshClient {
+final class RefreshClientStub: BackgroundRefreshClient {
   var eligible = true
   var failSubmission = false
   var onSubmit: (() -> Void)?

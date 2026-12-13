@@ -6,10 +6,9 @@ import XCTest
 private final class FakeHealthKitService: SyncHealthWriting {
   var hasAnyWritePermission: Bool
   var saveError: Error?
-  var concentration: InsulinConcentration? = .u100
-  var isConcentrationConfirmed = true
+  var confirmedConcentration: InsulinConcentration? = .u100
   func reviewUnboundConcentration() {} // The fake has no persisted settings.
-  func resetConcentrationForAccountChange() { isConcentrationConfirmed = false }
+  func resetConcentrationForAccountChange() { confirmedConcentration = nil }
   private(set) var savedConcentrations: [InsulinConcentration] = []
   /// External ids save() should silently drop, mirroring HealthKitService
   /// skipping samples whose per-type permission is missing.
@@ -221,7 +220,7 @@ final class SyncCoordinatorTests: XCTestCase {
     let persistence = FailingTandemPersistence()
     defer { try? persistence.keychain.deleteAll() }
     try await prepare(persistence: persistence)
-    XCTAssertTrue(health.isConcentrationConfirmed)
+    XCTAssertEqual(health.confirmedConcentration, .u100)
     XCTAssertFalse(coordinator.shouldScheduleBackgroundRefresh)
     let first = await coordinator.run(reason: .manual)
     XCTAssertEqual(first, .completed)
@@ -234,9 +233,9 @@ final class SyncCoordinatorTests: XCTestCase {
     persistence.failReads = false
     await account.refreshStatus()
     XCTAssertTrue(coordinator.shouldScheduleBackgroundRefresh)
-    health.concentration = nil
+    health.confirmedConcentration = nil
     XCTAssertFalse(coordinator.shouldScheduleBackgroundRefresh)
-    health.concentration = .u100
+    health.confirmedConcentration = .u100
     await account.invalidateValidation()
     XCTAssertFalse(coordinator.shouldScheduleBackgroundRefresh)
     try await account.saveValidated(credentials)
@@ -271,7 +270,7 @@ final class SyncCoordinatorTests: XCTestCase {
 
   func testNoTriggerStartsAFirstImportBeforeConcentrationIsConfirmed() async throws {
     try await prepare()
-    health.isConcentrationConfirmed = false
+    health.confirmedConcentration = nil
 
     let appOpen = await coordinator.reconcileForegroundRecovery()
     XCTAssertEqual(appOpen, .deferred(.awaitingSetup))
@@ -285,7 +284,7 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(calls, 0, "Nothing is downloaded or saved at the U-100 default")
     XCTAssertTrue(coordinator.attemptStore.history.isEmpty, "Waiting for setup is not a failed sync")
 
-    health.isConcentrationConfirmed = true
+    health.confirmedConcentration = .u100
     let confirmed = await coordinator.run(reason: .manual)
     XCTAssertEqual(confirmed, .completed)
   }
@@ -424,16 +423,28 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(recording.saved.count, 1)
   }
 
-  func testSyncsAfterTheFirstImportDoNotWaitForConcentration() async throws {
+  func testPreviousSuccessIsNotAReplacementForAMissingConcentration() async throws {
     try await prepare()
     let old = Date().addingTimeInterval(-AppConstants.automaticSyncInterval - 1)
     let owner = TandemSyncOwner(accountId: try XCTUnwrap(account.accountId))
     metadata.recordSuccess(sampleCount: 0, importedCount: 0, completedAt: old, watermark: old, owner: owner)
-    health.isConcentrationConfirmed = false
+    health.confirmedConcentration = nil
 
-    let result = await coordinator.reconcileForegroundRecovery()
+    let before = metadata.metadata
+    XCTAssertFalse(coordinator.shouldScheduleBackgroundRefresh)
+    let automatic = await coordinator.reconcileForegroundRecovery()
+    let manual = await coordinator.run(reason: .manual)
+    let background = await coordinator.run(reason: .background, lease: grant())
+    for result in [automatic, manual, background] { XCTAssertEqual(result, .deferred(.awaitingSetup)) }
+    let blockedCalls = await source.callCount
+    XCTAssertEqual(blockedCalls, 0)
+    XCTAssertEqual(metadata.metadata, before)
+    XCTAssertTrue(coordinator.attemptStore.history.isEmpty)
 
-    XCTAssertEqual(result, .completed, "Existing installs keep syncing at their saved concentration")
+    health.confirmedConcentration = .u100
+    XCTAssertTrue(coordinator.shouldScheduleBackgroundRefresh)
+    let resumed = await coordinator.reconcileForegroundRecovery()
+    XCTAssertEqual(resumed, .completed, "A saved choice still allows catch-up after a previous sync")
   }
 
   func testColdBackgroundLaunchResolvesSavedOwnerWithoutAnActiveScene() async throws {
@@ -442,7 +453,7 @@ final class SyncCoordinatorTests: XCTestCase {
     let old = Date().addingTimeInterval(-AppConstants.automaticSyncInterval - 10)
     metadata.recordSuccess(sampleCount: 1, importedCount: 1, completedAt: old, watermark: old, owner: owner)
     let scope = metadata.metadata.historyScopeID
-    account = TandemCredentialStore(pending: keychain) { _ in }
+    account = TandemCredentialStore(pending: keychain)
     coordinator = makeCoordinator(health: health, ledger: ledger)
     coordinator.setForegroundActive(false)
     XCTAssertFalse(account.hasLoadedStatus)
@@ -587,8 +598,8 @@ final class SyncCoordinatorTests: XCTestCase {
     await source.setResult(.success(.init(samples: [], effectiveMinDate: boundary, effectiveMaxDate: boundary, dataSourceMode: .tandemSource)))
     let replacement = await coordinator.run(reason: .manual)
     XCTAssertEqual(replacement, .deferred(.awaitingSetup))
-    XCTAssertFalse(health.isConcentrationConfirmed)
-    health.isConcentrationConfirmed = true
+    XCTAssertNil(health.confirmedConcentration)
+    health.confirmedConcentration = .u100
     let nextAccount = await coordinator.run(reason: .manual)
     XCTAssertEqual(nextAccount, .completed)
   }
@@ -605,7 +616,7 @@ final class SyncCoordinatorTests: XCTestCase {
     try await prepare(samples: [sample("first")], held: true)
     coordinator.startManualSync()
     try await until { await self.source.callCount == 1 }
-    health.concentration = .u200
+    health.confirmedConcentration = .u200
     await source.release()
     try await until { !self.coordinator.hasActiveSyncExecution }
     XCTAssertEqual(health.savedConcentrations, [.u100])
@@ -695,6 +706,23 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(unseen.count, 1)
   }
 
+  func testLosingTheSavedChoiceDuringDownloadInvalidatesTheContextWithoutExpiringTheLease() async throws {
+    try await prepare(samples: [sample("held")], held: true)
+    let lease = SyncExecutionLease(kind: .foreground)
+    let before = metadata.metadata
+    let task = Task { await coordinator.run(reason: .manual, lease: lease) }
+    try await until { await self.source.callCount > 0 }
+    health.confirmedConcentration = nil
+    await source.release()
+
+    let result = await task.value
+    XCTAssertEqual(result, .contextReplaced)
+    XCTAssertTrue(lease.isValid)
+    XCTAssertTrue(health.savedSamples.isEmpty)
+    XCTAssertEqual(metadata.metadata, before)
+    XCTAssertEqual(coordinator.attemptStore.history.first?.outcome, .contextReplaced)
+  }
+
   func testReplacedCredentialRevisionDiscardsLateDataAndLateCredentialRejection() async throws {
     try await prepare(samples: [sample("stale")], held: true)
     let task = Task { await coordinator.run(reason: .manual) }
@@ -708,7 +736,7 @@ final class SyncCoordinatorTests: XCTestCase {
 
     source = DirectImportTestSource(.failure(.credentialsRejected), held: true)
     coordinator = makeCoordinator(health: health, ledger: ledger)
-    health.isConcentrationConfirmed = true
+    health.confirmedConcentration = .u100
     let lateRejection = Task { await coordinator.run(reason: .manual) }
     try await until { await self.source.callCount > 0 }
     try await account.saveValidated(credentials)

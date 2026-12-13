@@ -20,12 +20,6 @@ private struct InsulinConcentrationForm<Route: Hashable>: View {
 
   var body: some View {
     Form {
-      if concentration == nil {
-        Section {
-          Text("Select the concentration in your pump before syncing.")
-            .fixedSize(horizontal: false, vertical: true)
-        }
-      }
       Section {
         ForEach(InsulinConcentration.allCases) { choice in
           InsulinConcentrationRow(concentration: choice, isSelected: choice == concentration) { choose(choice) }
@@ -44,7 +38,9 @@ private struct InsulinConcentrationForm<Route: Hashable>: View {
             }
         }
       } header: {
-        SectionHeader("Concentration in your pump")
+        // Keep the same heading when the first choice is saved. Removing a
+        // section above a large row scrolls the selection out of view.
+        SectionHeader("Choose the insulin in your pump")
       } footer: {
         Text("Applies to future imports only. Your pump settings don’t change.")
           .foregroundStyle(Color.secondaryText)

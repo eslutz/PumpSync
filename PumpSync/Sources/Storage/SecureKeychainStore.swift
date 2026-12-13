@@ -121,6 +121,13 @@ enum KeychainStoreError: LocalizedError {
   case invalidData
   case unexpectedStatus(OSStatus)
 
+  /// Treat a locked or temporarily unavailable Keychain as retryable.
+  /// A decoding error needs a different recovery path.
+  var canRetryAfterUnlock: Bool {
+    guard case let .unexpectedStatus(status) = self else { return false }
+    return status == errSecInteractionNotAllowed || status == errSecNotAvailable
+  }
+
   var errorDescription: String? {
     switch self {
     case .invalidData:

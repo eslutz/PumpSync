@@ -98,7 +98,9 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
     let metadata = SyncMetadataStore(defaults: defaults)
     let cursor = Date().addingTimeInterval(-600)
     let source = DirectImportTestSource(.success(.init(samples: [], effectiveMinDate: cursor, effectiveMaxDate: Date(), dataSourceMode: .tandemSource)))
-    let preview = RealImportPreviewSession(dataSource: source, credentialStore: credentials, metadataStore: metadata, concentrationStore: .init(defaults: defaults))
+    let concentration = InsulinConcentrationStore(defaults: defaults)
+    let preview = RealImportPreviewSession(dataSource: source, credentialStore: credentials, metadataStore: metadata, concentrationStore: concentration)
+    concentration.confirm(.u100)
     for sameAccount in [false, true] {
       metadata.recordSuccess(sampleCount: 1, importedCount: 1, completedAt: Date(), watermark: cursor, owner: .init(accountId: sameAccount ? account : UUID()))
       let before = metadata.metadata
@@ -109,7 +111,7 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
         XCTAssertEqual(requests.count, 1)
         XCTAssertEqual(requests.last?.minDate, cursor)
         guard case .ready(let plan) = preview.controller.state else { return XCTFail("Expected read-only inspection") }
-        XCTAssertEqual(plan.concentration, .u100, "Keep the established default for a prior successful import")
+        XCTAssertEqual(plan.concentration, .u100, "Keep the confirmed choice for a prior successful import")
       } else {
         XCTAssertTrue(requests.isEmpty)
         guard case .failed = preview.controller.state else { return XCTFail("Never inspect a previous account's history") }
@@ -118,6 +120,31 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
     try await credentials.delete()
     preview.controller.validateSnapshot()
     guard case .failed = preview.controller.state else { return XCTFail("Removed account retained its snapshot") }
+  }
+
+  func testPreviousSuccessDoesNotAuthorizeInspectionAtAnAssumedConcentration() async throws {
+    let suite = "Preview.MissingChoice"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defaults.removePersistentDomain(forName: suite)
+    let keychain = SecureKeychainStore(service: suite)
+    defer {
+      defaults.removePersistentDomain(forName: suite)
+      try? keychain.deleteAll()
+    }
+    let credentials = await TandemCredentialStore(keychain: keychain)
+    try await credentials.saveValidated(.init(username: "fixture", password: "fixture", region: "us"))
+    let metadata = SyncMetadataStore(defaults: defaults)
+    let owner = TandemSyncOwner(accountId: try XCTUnwrap(credentials.accountId))
+    metadata.recordSuccess(sampleCount: 2, importedCount: 2, completedAt: .now, watermark: .now, owner: owner)
+    let session = InsulinConcentrationStore(defaults: defaults)
+    XCTAssertFalse(session.isConfirmed)
+    XCTAssertThrowsError(try RealImportPreviewSession.inspectionConcentration(
+      for: credentials, metadata: metadata.metadata, store: session
+    ))
+    session.confirm(.u200)
+    XCTAssertEqual(try RealImportPreviewSession.inspectionConcentration(
+      for: credentials, metadata: metadata.metadata, store: session
+    ), .u200)
   }
 
   func testInspectionHonorsARestoredSyncDeadlineWithoutChangingHistory() async throws {
@@ -138,8 +165,10 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
     let restored = SyncMetadataStore(defaults: defaults)
     let before = restored.metadata
     let source = DirectImportTestSource(.success(.init(samples: [], effectiveMinDate: now, effectiveMaxDate: now, dataSourceMode: .tandemSource)))
+    let concentration = InsulinConcentrationStore(defaults: defaults)
     let session = RealImportPreviewSession(dataSource: source, credentialStore: store, metadataStore: restored,
-                                           concentrationStore: .init(defaults: defaults))
+                                           concentrationStore: concentration)
+    concentration.confirm(.u100)
     await session.loadIfNeeded()
     await session.load()
     let whileWaiting = await source.callCount

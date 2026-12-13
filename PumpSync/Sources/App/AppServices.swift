@@ -6,6 +6,7 @@ import Observation
 @Observable
 final class AppServices {
   let preferences: UserDefaults
+  let appRecords: ProtectedAppRecords
   let previewSource: DataSourceMode
   let dataSource: any TandemDataSource
   let credentialStore: TandemCredentialStore
@@ -15,26 +16,31 @@ final class AppServices {
   let healthKitService: HealthKitService
   let syncMetadataStore: SyncMetadataStore
   let syncCoordinator: SyncCoordinator
-  let backgroundSyncScheduler: BackgroundSyncScheduler
   let foregroundRecovery: ForegroundRecoveryController
   private let metricKitDiagnosticsCollector: MetricKitDiagnosticsCollector
 
   private init(dataSource: any TandemDataSource, ledger: ImportedSampleLedger,
                credentialStore: TandemCredentialStore, defaults: UserDefaults,
+               appRecords: ProtectedAppRecords, scheduler: BackgroundSyncScheduler,
                fixturePersistence: HealthSamplePersisting? = nil) {
     preferences = defaults
+    self.appRecords = appRecords
     previewSource = fixturePersistence == nil ? .tandemSource : .syntheticDemo
     self.dataSource = dataSource
     self.credentialStore = credentialStore
-    let metadata = SyncMetadataStore(defaults: defaults)
+    let metadata = SyncMetadataStore(defaults: appRecords)
     syncMetadataStore = metadata
-    let diagnostics = DiagnosticsLogStore(defaults: defaults) { metadata.metadata.historyScopeID }
+    let diagnostics = DiagnosticsLogStore(defaults: appRecords) { metadata.metadata.historyScopeID }
     diagnosticsLogStore = diagnostics
     let nativeDiagnostics = NativeDiagnosticsStore(defaults: defaults)
     nativeDiagnosticsStore = nativeDiagnostics
-    let concentration = InsulinConcentrationStore(defaults: defaults)
+    let concentration = InsulinConcentrationStore(
+      defaults: appRecords, hasPreviousSync: metadata.metadata.lastSuccessfulSyncAt != nil
+    )
     insulinConcentrationStore = concentration
-    let context = { @MainActor in credentialStore.currentImportSnapshot }
+    let context = { @MainActor in
+      appRecords.isAvailable ? credentialStore.currentImportSnapshot : nil
+    }
     let health: HealthKitService
     if let fixturePersistence {
       health = HealthKitService(insulinConcentrationStore: concentration, diagnostics: diagnostics,
@@ -45,19 +51,8 @@ final class AppServices {
     healthKitService = health
     let sync = SyncCoordinator(dataSource: dataSource, credentialStore: credentialStore, healthKitService: health,
                                importedSampleLedger: ledger, syncMetadataStore: metadata, diagnostics: diagnostics,
-                               attemptStore: SyncAttemptStore(defaults: defaults, diagnostics: diagnostics))
+                               attemptStore: SyncAttemptStore(defaults: appRecords, diagnostics: diagnostics))
     syncCoordinator = sync
-    let scheduler = BackgroundSyncScheduler(
-      identifier: AppConstants.backgroundTaskIdentifier,
-      shouldSchedule: { sync.shouldScheduleBackgroundRefresh },
-      onScheduleFailure: { error in
-        Task { @MainActor in diagnostics.record(error: error, source: .sync, title: "Background scheduling failed") }
-      },
-      onEvent: { event, message in
-        Task { @MainActor in diagnostics.record(source: .sync, title: event, message: message) }
-      }
-    )
-    backgroundSyncScheduler = scheduler
     metricKitDiagnosticsCollector = MetricKitDiagnosticsCollector(store: nativeDiagnostics, isEnabled: fixturePersistence == nil)
     foregroundRecovery = ForegroundRecoveryController(setVisible: sync.setForegroundActive) {
       guard fixturePersistence == nil else { return }
@@ -91,16 +86,14 @@ final class AppServices {
     return diagnosticsLogStore.entries.filter { $0.isVisible(in: metadata) }
   }
 
-  static func live() -> AppServices {
+  static func live(scheduler: BackgroundSyncScheduler) async throws -> AppServices {
     let keychain = SecureKeychainStore(service: "dev.ericslutz.PumpSync")
-    let credentials = TandemCredentialStore(pending: keychain) { protectedDataAvailable in
-      // A locked launch can postpone fresh-install cleanup until the next read.
-      _ = try InstallStateReconciler.reconcile(protectedDataAvailable: protectedDataAvailable) {
-        try keychain.deleteAll()
-      }
-    }
+    let appRecords = try await ProtectedAppRecords.prepareDevice(
+      keychain: keychain, protectedDataAvailable: AppSystemServices.isProtectedDataAvailable
+    )
     return AppServices(dataSource: DirectTandemDataSource(), ledger: ImportedSampleLedger(keychain: keychain),
-                       credentialStore: credentials, defaults: .standard)
+                       credentialStore: TandemCredentialStore(pending: keychain), defaults: .standard,
+                       appRecords: appRecords, scheduler: scheduler)
   }
 
 #if DEBUG
@@ -109,8 +102,11 @@ final class AppServices {
     try keychain.writeData(Data("invalid".utf8), account: "tandem-source-credentials")
   }
 
-  static func screenshotFixture() async -> AppServices {
-    let suite = "dev.ericslutz.PumpSync.screenshots"
+  static func screenshotFixture(scheduler: BackgroundSyncScheduler,
+                                suite: String = "dev.ericslutz.PumpSync.screenshots") async throws -> AppServices {
+    if ProcessInfo.processInfo.arguments.contains("--pumpsync-screenshot-protected-failure") {
+      throw ProtectedAppRecords.Failure.cannotVerify
+    }
     guard let defaults = UserDefaults(suiteName: suite) else {
       preconditionFailure("Could not open the isolated fixture preferences")
     }
@@ -136,6 +132,7 @@ final class AppServices {
     let services = AppServices(dataSource: ScreenshotDataSource(state: AppLaunchEnvironment.screenshotPreviewState),
                                ledger: ImportedSampleLedger(keychain: keychain, suiteName: suite),
                                credentialStore: store, defaults: defaults,
+                               appRecords: try ProtectedAppRecords.fixture(defaults: defaults), scheduler: scheduler,
                                fixturePersistence: ScreenshotHealthPersistence(arguments: arguments))
     // Fixtures that walk through setup ask for the concentration; the rest start with it chosen.
     let asksConcentration = ["--pumpsync-screenshot-new-account", "--pumpsync-screenshot-health-setup",

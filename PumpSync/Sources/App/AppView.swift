@@ -36,7 +36,7 @@ struct AppView: View {
 
   /// The Sync tab's badge stands in for a banner when sync needs a fix the person must make.
   private var needsAttention: Bool {
-    services.insulinConcentrationStore.concentration == nil
+    services.insulinConcentrationStore.setupSelection == nil
       || SyncMessage(for: services.syncCoordinator.dashboardState) != nil
   }
 

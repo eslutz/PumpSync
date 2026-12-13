@@ -8,40 +8,31 @@ struct TandemSignInUnavailableView: View {
   @State private var isChecking = false
   let issue: TandemCredentialStore.ReadIssue
 
-  private var message: LocalizedStringKey {
-    switch issue {
-    case .unavailable: "PumpSync can’t access Keychain. Unlock this device and check again."
-    case .invalidRecord: "PumpSync can’t read the saved sign-in. You can remove it and connect your account again."
-    }
-  }
-
   var body: some View {
-    ContentUnavailableView {
-      Label("Tandem sign-in unavailable", systemImage: "lock.fill")
-    } description: {
-      Text(message).foregroundStyle(Color.secondaryText)
-    } actions: {
+    let title: LocalizedStringKey = issue == .invalidRecord ? "Can’t read your saved sign-in" : "Sign-in unavailable"
+    let message: LocalizedStringKey? = issue == .unavailable ? "Unlock this device and check again." : nil
+    RecoveryView(title: title, message: message) {
       Button("Check again") { isChecking = true }
-      .disabled(isChecking || services.credentialStore.isUpdating)
-      .task(id: isChecking) {
-        guard isChecking else { return }
-        await services.credentialStore.refreshStatus()
-        isChecking = false
-        if services.credentialStore.ownershipAvailable {
-          services.foregroundRecovery.retryConnection()
-        } else if !Task.isCancelled {
-          AccessibilityNotification.Announcement(String(localized: "Tandem sign-in is still unavailable.")).post()
+        .disabled(isChecking || services.credentialStore.isUpdating)
+        .task(id: isChecking) {
+          guard isChecking else { return }
+          await services.credentialStore.refreshStatus()
+          isChecking = false
+          if services.credentialStore.ownershipAvailable {
+            services.foregroundRecovery.retryConnection()
+          } else if !Task.isCancelled {
+            AccessibilityNotification.Announcement(String(localized: "Tandem sign-in is still unavailable.")).post()
+          }
         }
-      }
-      .buttonStyle(.borderedProminent)
-      .controlSize(.large)
-      .tint(Color("ProminentActionColor"))
-      .accessibilityIdentifier("RetryKeychainRead")
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .tint(Color("ProminentActionColor"))
+        .accessibilityIdentifier("RetryKeychainRead")
       if issue == .invalidRecord {
         Button(role: .destructive) {
           confirmingRemoval = true
         } label: {
-          Text("Remove unreadable sign-in")
+          Text("Remove sign-in")
             .foregroundStyle(Color("DestructiveActionColor"))
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -54,7 +45,7 @@ struct TandemSignInUnavailableView: View {
       Button("Cancel", role: .cancel) {}
       Button("Remove", role: .destructive) { Task { await removeInvalidSignIn() } }
     } message: {
-      Text("This clears the saved sign-in and resets setup on this device. Records already in Apple Health will stay there.")
+      Text("You’ll need to set up PumpSync again. Your Apple Health records stay on your device.")
     }
     .alert("Couldn’t remove sign-in", isPresented: $removalFailed) {
       Button("OK", role: .cancel) {}

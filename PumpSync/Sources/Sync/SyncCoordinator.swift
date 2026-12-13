@@ -9,10 +9,8 @@ import Observation
 protocol SyncHealthWriting {
   func refreshAuthorizationStatus()
   var hasAnyWritePermission: Bool { get }
-  /// Nil for an unreadable or unbound choice. Never infer a multiplier in that case.
-  var concentration: InsulinConcentration? { get }
-  /// False until someone chooses the concentration; the first import waits for it.
-  var isConcentrationConfirmed: Bool { get }
+  /// Never infer a multiplier for an unconfirmed, unreadable or unbound choice.
+  var confirmedConcentration: InsulinConcentration? { get }
   func reviewUnboundConcentration()
   func resetConcentrationForAccountChange()
   /// Returns the subset of samples actually written to Apple Health.
@@ -75,7 +73,7 @@ final class SyncCoordinator {
   var shouldScheduleBackgroundRefresh: Bool {
     let metadata = syncMetadataStore.metadata
     guard metadata.lastSuccessfulSyncAt != nil, metadata.owner != nil,
-          healthKitService.concentration != nil else { return false }
+          healthKitService.confirmedConcentration != nil else { return false }
     if !credentialStore.hasLoadedStatus || credentialStore.readIssue == .unavailable { return true }
     return ownsDisplayedHistory && credentialStore.hasValidatedCredentials
   }
@@ -269,17 +267,11 @@ final class SyncCoordinator {
       && lease.isValid && (lease.kind != .foreground || foregroundActive)
   }
 
-  private func hasExecutionLease(_ operationID: UUID) -> Bool {
-    guard let execution, execution.id == operationID else { return false }
-    return execution.hasValidLease
-  }
-
   /// Choosing a concentration or history range is not consent to start the first import.
   /// An automatic caller can still join an import the person has already started.
   private func isAwaitingSetup(for reason: SyncTriggerReason) -> Bool {
-    guard healthKitService.concentration != nil else { return true }
-    guard syncMetadataStore.metadata.lastSuccessfulSyncAt == nil else { return false }
-    return reason != .manual || !healthKitService.isConcentrationConfirmed
+    guard healthKitService.confirmedConcentration != nil else { return true }
+    return reason != .manual && syncMetadataStore.metadata.lastSuccessfulSyncAt == nil
   }
 
   private var hasRecentSuccess: Bool {
@@ -296,7 +288,7 @@ final class SyncCoordinator {
     guard execution == nil, !isSyncing, !credentialStore.isUpdating else { return nil }
     reconcileHistoryOwner()
     guard !isRateLimited, !isAwaitingSetup(for: reason),
-          let concentration = healthKitService.concentration else { return nil }
+          let concentration = healthKitService.confirmedConcentration else { return nil }
 
     let metadata = syncMetadataStore.metadata
     let intent = SyncIntent(operationID: UUID(), trigger: reason, startedAt: Date(),
@@ -409,7 +401,8 @@ final class SyncCoordinator {
     attemptStore.advance(operationID: intent.operationID, stage: .updatingHealth)
     recordBackgroundStage(.updatingHealth, startedAt: intent.startedAt, reason: intent.trigger)
     let batch = try HealthImportPolicy.authorize(plan: plan, current: checkContext(for: intent)) { [weak self] in
-      self?.hasExecutionLease(intent.operationID) == true
+      guard let self else { return false }
+      return stoppedOutcome(intent) == nil
     }
     attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .healthSaveStarted)
     let written = try await healthKitService.save(batch: batch)
@@ -513,13 +506,20 @@ final class SyncCoordinator {
 
   private func stopIfNeeded(_ intent: SyncIntent) -> SyncRunOutcome? {
     guard let outcome = stoppedOutcome(intent) else { return nil }
-    recordCancellation(reason: intent.trigger)
+    if outcome == .contextReplaced { operationState = .idle }
+    else { recordCancellation(reason: intent.trigger) }
     return outcome
   }
 
   private func stoppedOutcome(_ intent: SyncIntent) -> SyncRunOutcome? {
-    if !hasExecutionLease(intent.operationID) { return Task.isCancelled ? .canceled : .deferred(.executionLeaseExpired) }
-    return Task.isCancelled ? .canceled : nil
+    guard !Task.isCancelled else { return .canceled }
+    guard let execution, execution.id == intent.operationID, execution.hasValidLease else {
+      return .deferred(.executionLeaseExpired)
+    }
+    // Losing the saved choice invalidates the context. A deliberate change
+    // between valid choices still applies only to the next import.
+    guard healthKitService.confirmedConcentration != nil else { return .contextReplaced }
+    return nil
   }
 
   private func checkExecution(_ intent: SyncIntent) throws {

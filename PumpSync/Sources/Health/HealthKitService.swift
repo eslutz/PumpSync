@@ -27,7 +27,7 @@ final class HealthKitService {
   }
 
   init(
-    insulinConcentrationStore: InsulinConcentrationStore = InsulinConcentrationStore(),
+    insulinConcentrationStore: InsulinConcentrationStore,
     diagnostics: DiagnosticsLogStore? = nil,
     currentContext: @escaping @MainActor () -> ImportSessionSnapshot? = { nil },
     persistence: HealthSamplePersisting = HealthStorePersistence()
@@ -77,8 +77,7 @@ final class HealthKitService {
     }
   }
 
-  var concentration: InsulinConcentration? { insulinConcentrationStore.concentration }
-  var isConcentrationConfirmed: Bool { insulinConcentrationStore.isConfirmed }
+  var confirmedConcentration: InsulinConcentration? { insulinConcentrationStore.concentration }
 
   func reviewUnboundConcentration() {
     insulinConcentrationStore.requireReviewIfSaved()

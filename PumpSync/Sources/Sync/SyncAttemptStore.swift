@@ -81,8 +81,6 @@ final class SyncAttemptStore {
     }
   }
 
-  private static let key = "sync-attempt-history-v1"
-  private static let activeKey = "sync-attempt-active-v1"
   static let retentionDays = 30
 
   private static func retainedHistory(_ history: [SyncAttempt], now: Date) -> [SyncAttempt] {
@@ -91,17 +89,17 @@ final class SyncAttemptStore {
     else { return history }
     return history.filter { ($0.completedAt ?? $0.startedAt) >= cutoff }
   }
-  private let defaults: UserDefaults
+  private let defaults: any AppRecordStorage
   private let diagnostics: DiagnosticsLogStore?
   private(set) var history: [SyncAttempt]
   private(set) var active: SyncAttempt?
 
-  init(defaults: UserDefaults = .standard, diagnostics: DiagnosticsLogStore? = nil, now: Date = Date()) {
+  init(defaults: any AppRecordStorage, diagnostics: DiagnosticsLogStore? = nil, now: Date = Date()) {
     self.defaults = defaults
     self.diagnostics = diagnostics
-    let state = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(State.self, from: $0) } ?? State()
+    let state = defaults.data(forKey: .history).flatMap { try? JSONDecoder().decode(State.self, from: $0) } ?? State()
     history = Self.retainedHistory(state.history, now: now)
-    let checkpoint = defaults.data(forKey: Self.activeKey)
+    let checkpoint = defaults.data(forKey: .active)
     let pending = checkpoint.flatMap { try? JSONDecoder().decode(SyncAttempt.self, from: $0) } ?? state.active
     // A process can exit after saving the outcome but before removing its
     // checkpoint. A recorded outcome always wins over a stale checkpoint.
@@ -111,7 +109,7 @@ final class SyncAttemptStore {
     } else if history.count != state.history.count || state.active != nil {
       persistHistory()
     } else if checkpoint != nil {
-      defaults.removeObject(forKey: Self.activeKey)
+      defaults.removeObject(forKey: .active)
     }
   }
 
@@ -211,13 +209,13 @@ final class SyncAttemptStore {
   // Avoid encoding 30 days of history at every progress and Health checkpoint.
   private func persistActive() {
     guard let active, let data = try? JSONEncoder().encode(active) else { return }
-    defaults.set(data, forKey: Self.activeKey)
+    defaults.set(data, forKey: .active)
   }
 
   private func persistHistory() {
     guard let data = try? JSONEncoder().encode(State(history: history)) else { return }
-    defaults.set(data, forKey: Self.key)
-    defaults.removeObject(forKey: Self.activeKey)
+    defaults.set(data, forKey: .history)
+    defaults.removeObject(forKey: .active)
   }
 
   private func log(_ attempt: SyncAttempt) {

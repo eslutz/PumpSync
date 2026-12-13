@@ -26,6 +26,7 @@ struct SyncView: View {
       if let issue = services.credentialStore.readIssue {
         TandemSignInUnavailableView(issue: issue)
           .navigationTitle("Sync")
+          .navigationBarTitleDisplayMode(.inline)
       } else if let step = setupStep(lastSuccess: lastSuccess, state: state) {
         setupScreen(step, state: state, now: now)
       } else {

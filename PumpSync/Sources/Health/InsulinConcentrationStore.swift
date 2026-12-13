@@ -42,47 +42,50 @@ enum InsulinConcentration: String, CaseIterable, Identifiable {
 @MainActor
 @Observable
 final class InsulinConcentrationStore {
-  private static let defaultsKey = "insulinConcentration"
-  private static let reviewKey = "insulinConcentrationNeedsAccountReview"
-
-  private let defaults: UserDefaults
+  private let defaults: any AppRecordStorage
   private(set) var needsAccountReview: Bool
 
   private var savedValue: String? {
-    didSet { defaults.set(savedValue, forKey: Self.defaultsKey) }
+    didSet { defaults.set(savedValue, forKey: .concentration) }
   }
 
-  /// Older installations have no saved key and used U-100. An existing value
-  /// we cannot decode is different: no dose should be converted until reviewed.
+  /// Only fresh setup may suggest the standard option. This suggestion
+  /// is never a stored selection or permission to import.
+  var setupSelection: InsulinConcentration? {
+    guard defaults.isAvailable, !needsAccountReview else { return nil }
+    return savedValue == nil ? .u100 : concentration
+  }
+
+  /// Settings, previews and imports share the same explicit choice.
   var concentration: InsulinConcentration? {
     get {
-      guard !needsAccountReview else { return nil }
-      guard let savedValue else { return .u100 }
+      guard defaults.isAvailable, !needsAccountReview, let savedValue else { return nil }
       return InsulinConcentration(rawValue: savedValue)
     }
     set {
       savedValue = newValue?.rawValue
       if needsAccountReview {
         needsAccountReview = false
-        defaults.removeObject(forKey: Self.reviewKey)
+        defaults.removeObject(forKey: .accountReview)
       }
     }
   }
 
   /// Setup must explicitly confirm even the default value before the first import.
-  var isConfirmed: Bool { savedValue != nil && concentration != nil }
+  var isConfirmed: Bool { concentration != nil }
 
-  init(defaults: UserDefaults = .standard) {
+  init(defaults: any AppRecordStorage, hasPreviousSync: Bool = false) {
     self.defaults = defaults
-    savedValue = defaults.object(forKey: Self.defaultsKey).map { $0 as? String ?? "" }
-    needsAccountReview = defaults.object(forKey: Self.reviewKey) != nil
+    let stored = defaults.object(forKey: .concentration)
+    savedValue = stored.map { $0 as? String ?? "" }
+    needsAccountReview = defaults.object(forKey: .accountReview) != nil || (hasPreviousSync && stored == nil)
   }
 
   /// Keep the old choice on disk, but don't apply it to an unknown account.
   /// Persist this before sync history binds to the new owner.
   func requireReviewIfSaved() {
     guard isConfirmed else { return }
-    defaults.set(true, forKey: Self.reviewKey)
+    defaults.set(true, forKey: .accountReview)
     needsAccountReview = true
   }
 
