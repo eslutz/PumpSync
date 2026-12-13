@@ -123,6 +123,9 @@ final class HealthAccessTests: XCTestCase {
 private final class RecordingHealthPersistence: HealthSamplePersisting {
   var saved: [HKQuantitySample] = []
   var permitsInsulin = true
+  var permitsCarbs = false
+  var saveError: Error?
+  var onSave: (() -> Void)?
   var isHealthDataAvailable = true
   var isUndecided = false
   var requestError: Error?
@@ -138,9 +141,15 @@ private final class RecordingHealthPersistence: HealthSamplePersisting {
 
   func authorizationStatus(for type: HKObjectType) -> HKAuthorizationStatus {
     if isUndecided { return .notDetermined }
-    return permitsInsulin && type.identifier == HKQuantityTypeIdentifier.insulinDelivery.rawValue ? .sharingAuthorized : .sharingDenied
+    switch type.identifier {
+    case HKQuantityTypeIdentifier.insulinDelivery.rawValue: return permitsInsulin ? .sharingAuthorized : .sharingDenied
+    case HKQuantityTypeIdentifier.dietaryCarbohydrates.rawValue: return permitsCarbs ? .sharingAuthorized : .sharingDenied
+    default: return .sharingDenied
+    }
   }
   func save(_ samples: [HKQuantitySample], completion: @escaping @Sendable (Bool, Error?) -> Void) {
+    onSave?()
+    if let saveError { return completion(false, saveError) }
     saved.append(contentsOf: samples)
     completion(true, nil)
   }
@@ -240,6 +249,93 @@ extension HealthAccessTests {
     let written = try await service.save(batch: HealthImportPolicy.authorize(plan: plan, current: context))
     XCTAssertEqual(written, [insulin])
     XCTAssertEqual(persistence.saved.count, 1)
+  }
+
+  func testAdapterRechecksTypePermissionsImmediatelyBeforeSubmitting() async throws {
+    let persistence = RecordingHealthPersistence()
+    persistence.permitsCarbs = true
+    let batch = try makeMixedBatch()
+    var contextReads = 0
+    let service = HealthKitService(currentContext: {
+      contextReads += 1
+      if contextReads == 2 { persistence.permitsInsulin = false }
+      return batch.plan.context
+    }, persistence: persistence)
+    service.refreshAuthorizationStatus()
+
+    do {
+      _ = try await service.save(batch: batch)
+      XCTFail("Do not submit a batch containing a newly denied type")
+    } catch HealthKitError.authorizationDenied {}
+    XCTAssertTrue(persistence.saved.isEmpty)
+    XCTAssertTrue(service.hasAnyWritePermission)
+    XCTAssertEqual(service.writePermissions.first { $0.kind == .insulinDelivery }?.status, .sharingDenied)
+    XCTAssertTrue(persistence.requestedTypes.isEmpty)
+
+    let retried = try await service.save(batch: batch)
+    XCTAssertEqual(retried.map(\.externalId), ["carbs"])
+    XCTAssertEqual(persistence.saved.count, 1)
+    let carbs = try XCTUnwrap(persistence.saved.first { $0.quantityType == HKQuantityType(.dietaryCarbohydrates) })
+    XCTAssertEqual(carbs.quantity.doubleValue(for: .gram()), 12)
+  }
+
+  func testNativeHealthAuthorizationErrorsRefreshPermissionsAndNeverPromptDuringSync() async throws {
+    for code in [HKError.Code.errorAuthorizationDenied, .errorAuthorizationNotDetermined] {
+      let persistence = RecordingHealthPersistence()
+      persistence.saveError = NSError(domain: HKErrorDomain, code: code.rawValue)
+      persistence.onSave = { [weak persistence] in persistence?.permitsInsulin = false }
+      let batch = try makeMixedBatch()
+      let service = HealthKitService(currentContext: { batch.plan.context }, persistence: persistence)
+      service.refreshAuthorizationStatus()
+      do {
+        _ = try await service.save(batch: batch)
+        XCTFail("A failed Health submission must not be counted")
+      } catch HealthKitError.authorizationDenied {}
+      XCTAssertFalse(service.hasAnyWritePermission)
+      XCTAssertTrue(persistence.saved.isEmpty)
+      XCTAssertTrue(persistence.requestedTypes.isEmpty)
+    }
+  }
+
+  func testHealthObjectsRetainUnitsReasonsAndStableMetadataAcrossConversion() async throws {
+    let persistence = RecordingHealthPersistence()
+    persistence.permitsCarbs = true
+    let batch = try makeMixedBatch()
+    let service = HealthKitService(currentContext: { batch.plan.context }, persistence: persistence)
+    service.refreshAuthorizationStatus()
+    let written = try await service.save(batch: batch)
+    XCTAssertEqual(written.map(\.externalId), ["basal", "bolus", "carbs"])
+    XCTAssertEqual(persistence.saved.count, 3)
+    for (original, saved) in zip(written, persistence.saved) {
+      XCTAssertEqual(saved.startDate, original.startAt)
+      XCTAssertEqual(saved.endDate, original.endAt)
+      XCTAssertEqual(saved.metadata?[HKMetadataKeySyncIdentifier] as? String, "pumpsync.\(original.type).\(original.externalId)")
+      XCTAssertEqual(saved.metadata?[HKMetadataKeySyncVersion] as? Int, 1)
+      if original.type == "nutrition.carbohydrates" {
+        XCTAssertEqual(saved.quantity.doubleValue(for: .gram()), 12)
+        XCTAssertNil(saved.metadata?[HKMetadataKeyInsulinDeliveryReason])
+      } else {
+        let reason: HKInsulinDeliveryReason = original.type == "insulin.basal" ? .basal : .bolus
+        XCTAssertEqual(saved.quantity.doubleValue(for: .internationalUnit()), 2.5)
+        XCTAssertEqual(saved.metadata?[HKMetadataKeyInsulinDeliveryReason] as? Int, reason.rawValue)
+      }
+    }
+  }
+
+  private func makeMixedBatch() throws -> HealthImportBatch {
+    let context = ImportSessionSnapshot(accountId: UUID(), credentialRevision: 1)
+    let samples = ["basal", "bolus", "carbs"].map { id in
+      let carbs = id == "carbs"
+      return SampleDTO(externalId: id, type: carbs ? "nutrition.carbohydrates" : "insulin.\(id)",
+                       value: carbs ? 12 : 1.25, unit: carbs ? "g" : "IU",
+                       startAt: Date(timeIntervalSince1970: id == "basal" ? 50 : 100),
+                       endAt: Date(timeIntervalSince1970: 100), metadata: [:],
+                       source: SourceDTO(deviceId: "fixture", eventIds: [id]))
+    }
+    let response = TandemSyncResponse(samples: samples, effectiveMinDate: .distantPast,
+                                      effectiveMaxDate: .distantFuture, dataSourceMode: .tandemSource)
+    let plan = try ImportPlanner.makePlan(response: response, context: context, concentration: .u200)
+    return try HealthImportPolicy.authorize(plan: plan, current: context)
   }
 
   func testAdapterRechecksContextAtFinalSubmissionAndDoesNotPersistStaleBatch() async throws {

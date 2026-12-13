@@ -418,6 +418,25 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(coordinator.dashboardLastSuccess, success)
   }
 
+  func testChangedHealthAccessWithOneRemainingPermissionOffersRetryAndRetainsWatermark() async throws {
+    try prepare(samples: [sample("currently-denied")])
+    let old = Date().addingTimeInterval(-AppConstants.automaticSyncInterval - 1)
+    let owner = TandemSyncOwner(accountId: try XCTUnwrap(account.accountId))
+    metadata.recordSuccess(sampleCount: 2, importedCount: 2, completedAt: old, watermark: old, owner: owner)
+    health.saveError = HealthKitError.authorizationDenied
+    let result = await coordinator.run(reason: .manual)
+    XCTAssertEqual(result, .failed)
+    XCTAssertEqual(metadata.metadata.syncWatermark, old)
+    guard case .failed(let failure) = coordinator.dashboardState else {
+      return XCTFail("A Health refusal must not fall back to displaying the previous success")
+    }
+    XCTAssertEqual(failure.recovery, .retry)
+    XCTAssertTrue(failure.message.contains("Apple Health"))
+    XCTAssertTrue(coordinator.dashboardState.permitsManualSync(at: Date()))
+    coordinator = makeCoordinator(health: health, ledger: ledger)
+    XCTAssertEqual(coordinator.dashboardState, .failed(failure))
+  }
+
   func testLaterFailureAndResolutionAfterHealthGrantUseTheCorrectAccountHistory() async throws {
     try prepare()
     let success = await coordinator.run(reason: .manual)

@@ -618,8 +618,12 @@ final class SyncCoordinator {
                               kind: providerError == .unavailable ? .network : .other)
       } else if let importError = error as? HealthImportError {
         failure = SyncFailure(message: importError.localizedDescription, recovery: .retry)
-      } else if isHealthAuthorizationFailure(error) {
-        failure = SyncFailure(message: "Enable Apple Health write access before syncing.", recovery: .health)
+      } else if case HealthKitError.authorizationDenied = error {
+        // A partial revocation still permits a retry for the remaining types.
+        // Only direct the person to Health if no writes are possible.
+        failure = healthKitService.hasAnyWritePermission
+          ? SyncFailure(message: String(localized: "Apple Health access changed. Sync again to save the allowed records."), recovery: .retry)
+          : SyncFailure(message: String(localized: "Allow Apple Health access to sync."), recovery: .health)
       } else {
         failure = SyncFailure(message: "Sync could not be completed. Try again.", recovery: .retry)
       }
@@ -669,16 +673,6 @@ final class SyncCoordinator {
         elapsedMs: elapsedMs
       )
     )
-  }
-
-  private func isHealthAuthorizationFailure(_ error: Error) -> Bool {
-    guard let healthError = error as? HealthKitError else {
-      return false
-    }
-    if case .authorizationDenied = healthError {
-      return true
-    }
-    return false
   }
 
   func performBackgroundSync(lease: SyncExecutionLease) async -> Bool {

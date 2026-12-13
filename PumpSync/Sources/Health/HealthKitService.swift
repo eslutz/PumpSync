@@ -2,78 +2,6 @@ import Foundation
 import HealthKit
 import Observation
 
-enum InsulinConcentration: String, CaseIterable, Identifiable {
-  case u100
-  case u200
-  case u500
-
-  var id: String { rawValue }
-
-  var title: String {
-    switch self {
-    case .u100:
-      return "U-100"
-    case .u200:
-      return "U-200"
-    case .u500:
-      return "U-500"
-    }
-  }
-
-  var healthMultiplierFactor: Int {
-    switch self {
-    case .u100:
-      return 1
-    case .u200:
-      return 2
-    case .u500:
-      return 5
-    }
-  }
-
-  var healthMultiplier: Decimal {
-    Decimal(healthMultiplierFactor)
-  }
-
-  func appleHealthValue(forPumpReportedValue value: Decimal) -> Decimal {
-    value * healthMultiplier
-  }
-}
-
-@MainActor
-@Observable
-final class InsulinConcentrationStore {
-  private static let defaultsKey = "insulinConcentration"
-
-  private let defaults: UserDefaults
-
-  private var selection: InsulinConcentration? {
-    didSet { defaults.set(selection?.rawValue, forKey: Self.defaultsKey) }
-  }
-
-  var concentration: InsulinConcentration {
-    get { selection ?? .u100 }
-    set { selection = newValue }
-  }
-
-  /// Setup must explicitly confirm even the default value before the first import.
-  var isConfirmed: Bool { selection != nil }
-
-  init(defaults: UserDefaults = .standard) {
-    self.defaults = defaults
-    selection = defaults.string(forKey: Self.defaultsKey).flatMap(InsulinConcentration.init(rawValue:))
-  }
-
-  func resetForAccountChange() {
-    selection = nil
-  }
-
-  /// Saves the choice made in setup, the standard U-100 included.
-  func confirm(_ concentration: InsulinConcentration) {
-    self.concentration = concentration
-  }
-}
-
 @MainActor
 @Observable
 final class HealthKitService {
@@ -156,147 +84,56 @@ final class HealthKitService {
     insulinConcentrationStore.resetForAccountChange()
   }
 
-  /// Returns the subset of samples actually written to Apple Health.
-  /// Samples skipped for a missing per-type permission (or an unknown type)
-  /// are NOT in the returned array, so callers must not mark them imported —
-  /// they need to remain importable after the user later grants that
-  /// permission. Authorization prompting deliberately does not happen here:
-  /// this runs inside the sync path, including background syncs where system
-  /// UI cannot be presented; prompting belongs to the explicit
-  /// HealthAccessView flow.
+  private var authorizedKinds: Set<HealthWriteSampleKind> {
+    Set(writePermissions.compactMap { $0.status == .sharingAuthorized ? $0.kind : nil })
+  }
+
+  /// Return only confirmed writes so a later permission grant can backfill
+  /// omitted samples. An import must never trigger the authorization sheet.
   func save(batch: HealthImportBatch) async throws -> [SampleDTO] {
     let interval = NativePerformance.begin("Health submission")
     defer { NativePerformance.end("Health submission", interval) }
     try HealthImportPolicy.validate(batch: batch, current: currentContext())
-    let samples = batch.plan.samples
     try Task.checkCancellation()
-    guard !samples.isEmpty else {
-      return []
-    }
+    guard !batch.plan.samples.isEmpty else { return [] }
+    guard hasAnyWritePermission else { throw HealthKitError.authorizationDenied }
 
-    guard hasAnyWritePermission else {
-      throw HealthKitError.authorizationDenied
-    }
-
-    var objects: [HKQuantitySample] = []
-    var writtenSamples: [SampleDTO] = []
-    for sample in samples {
-      if let object = makeHealthKitSample(from: sample.original, convertedValue: sample.convertedValue) {
-        objects.append(object)
-        writtenSamples.append(sample.original)
-      }
-    }
-
-    guard !objects.isEmpty else {
-      return []
-    }
-
-    try Task.checkCancellation()
-    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-      do {
-        try HealthImportPolicy.validate(batch: batch, current: currentContext())
-        // Expiration revokes a lease synchronously, while cancellation of the
-        // shared task may still be queued behind this actor's conversion work.
-        try Task.checkCancellation()
-        guard batch.executionIsValid() else { throw CancellationError() }
-      } catch {
-        continuation.resume(throwing: error)
-        return
-      }
-      persistence.save(objects) { success, error in
-        if let error {
+    let prepared = try await PreparedHealthSamples.make(from: batch.plan, allowed: authorizedKinds)
+    do {
+      try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+        // Keep these checks and the actual HealthKit submission synchronous.
+        // The account, permissions or execution lease can change during preparation.
+        do {
+          try HealthImportPolicy.validate(batch: batch, current: currentContext())
+          refreshAuthorizationStatus()
+          guard hasAnyWritePermission, prepared.kinds.isSubset(of: authorizedKinds) else {
+            throw HealthKitError.authorizationDenied
+          }
+          try Task.checkCancellation()
+          guard batch.executionIsValid() else { throw CancellationError() }
+        } catch {
           continuation.resume(throwing: error)
-        } else if success {
+          return
+        }
+        guard !prepared.objects.isEmpty else {
           continuation.resume()
-        } else {
-          continuation.resume(throwing: HealthKitError.writeFailed)
+          return
+        }
+        persistence.save(prepared.objects) { success, error in
+          if let error {
+            continuation.resume(throwing: error)
+          } else if success {
+            continuation.resume()
+          } else {
+            continuation.resume(throwing: HealthKitError.writeFailed)
+          }
         }
       }
+    } catch let error as HKError where error.code == .errorAuthorizationDenied || error.code == .errorAuthorizationNotDetermined {
+      refreshAuthorizationStatus()
+      throw HealthKitError.authorizationDenied
     }
-
-    return writtenSamples
-  }
-
-  private func makeHealthKitSample(from sample: SampleDTO, convertedValue: Decimal) -> HKQuantitySample? {
-    switch sample.type {
-    case "insulin.bolus":
-      guard canWrite(.insulinDelivery) else {
-        return nil
-      }
-      return insulinSample(sample, reason: .bolus, convertedValue: convertedValue)
-    case "insulin.basal":
-      guard canWrite(.insulinDelivery) else {
-        return nil
-      }
-      return insulinSample(sample, reason: .basal, convertedValue: convertedValue)
-    case "nutrition.carbohydrates":
-      guard canWrite(.dietaryCarbohydrates) else {
-        return nil
-      }
-      return carbohydrateSample(sample)
-    default:
-      return nil
-    }
-  }
-
-  private func canWrite(_ kind: HealthWriteSampleKind) -> Bool {
-    writePermissions.first { $0.kind == kind }?.status == .sharingAuthorized
-  }
-
-  private func insulinSample(_ sample: SampleDTO, reason: HKInsulinDeliveryReason, convertedValue: Decimal) -> HKQuantitySample? {
-    let type = HealthWriteSampleKind.insulinDelivery.quantityType
-
-    let quantity = HKQuantity(unit: .internationalUnit(), doubleValue: decimalToDouble(convertedValue))
-    var metadata = healthKitMetadata(for: sample)
-    metadata[HKMetadataKeyInsulinDeliveryReason] = reason.rawValue
-
-    return HKQuantitySample(
-      type: type,
-      quantity: quantity,
-      start: sample.startAt,
-      end: sample.endAt,
-      metadata: metadata
-    )
-  }
-
-  private func carbohydrateSample(_ sample: SampleDTO) -> HKQuantitySample? {
-    let type = HealthWriteSampleKind.dietaryCarbohydrates.quantityType
-
-    let quantity = HKQuantity(unit: .gram(), doubleValue: decimalToDouble(sample.value))
-
-    return HKQuantitySample(
-      type: type,
-      quantity: quantity,
-      start: sample.startAt,
-      end: sample.endAt,
-      metadata: healthKitMetadata(for: sample)
-    )
-  }
-
-  private func healthKitMetadata(for sample: SampleDTO) -> [String: Any] {
-    HealthSampleMetadata.values(for: sample)
-  }
-
-  private func decimalToDouble(_ value: Decimal) -> Double {
-    NSDecimalNumber(decimal: value).doubleValue
-  }
-}
-
-enum HealthSampleMetadata {
-  static func values(for sample: SampleDTO) -> [String: Any] {
-    var metadata: [String: Any] = [
-      HKMetadataKeyExternalUUID: sample.externalId,
-      HKMetadataKeySyncIdentifier: "pumpsync.\(sample.type).\(sample.externalId)",
-      HKMetadataKeySyncVersion: 1,
-      "PumpSyncSourceDeviceId": sample.source.deviceId,
-      "PumpSyncSourceEventIds": sample.source.eventIds.joined(separator: ",")
-    ]
-
-    for (key, value) in sample.metadata {
-      metadata["PumpSync_\(key)"] = value
-    }
-
-    return metadata
+    return prepared.originals
   }
 }
 
@@ -329,7 +166,7 @@ enum HealthKitError: LocalizedError {
   }
 }
 
-private extension HealthWriteSampleKind {
+extension HealthWriteSampleKind {
   var quantityType: HKQuantityType {
     switch self {
     case .insulinDelivery: HKQuantityType(.insulinDelivery)

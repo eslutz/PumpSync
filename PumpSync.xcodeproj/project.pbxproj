@@ -10,7 +10,9 @@
 		04358367F191B211C1612D0D /* DiagnosticEventGroupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBE6D1C989A07B8A134998FB /* DiagnosticEventGroupTests.swift */; };
 		05089368BEF2FF8EC944F7F0 /* SyncDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87BB19F6281C49B446BD3C32 /* SyncDetailsView.swift */; };
 		068E446B5E30302BEE1C4BFD /* PreviewBoundaryRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99A898B81A2311DE712DBEDA /* PreviewBoundaryRegressionTests.swift */; };
+		06F6C8CD0C06DA3BB0A40C00 /* InsulinConcentrationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82EBA6F0ACF9B25CEE22F5E1 /* InsulinConcentrationStore.swift */; };
 		0A860106CE1BB55F05ADBF24 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0981ABD17009F7A4A08958B4 /* SettingsView.swift */; };
+		0E6911A6F261AFD0891D2FB2 /* PreparedHealthSamples.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A3DABE575D7AC2954337AF /* PreparedHealthSamples.swift */; };
 		0EC447AEE68669C7C0CEFBF6 /* TandemCredentialForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69F0DA696C3E370C171F9E0F /* TandemCredentialForm.swift */; };
 		0ED99E75A53490C4E83A40F0 /* AppLaunchEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25627B66B5FFC3BEAD2108EE /* AppLaunchEnvironment.swift */; };
 		14EB8CA43E759E1C8F0FCA05 /* ColorContrastTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6A875257C8ACD82DB3351EA /* ColorContrastTests.swift */; };
@@ -206,6 +208,7 @@
 		7ED78C247407CC5D572C1C31 /* AboutPumpSyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutPumpSyncView.swift; sourceTree = "<group>"; };
 		80EDD3B66D0546E16309B454 /* DiagnosticPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticPresentationTests.swift; sourceTree = "<group>"; };
 		81CCFA64EB07198896EB60D7 /* DirectImportTestSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectImportTestSource.swift; sourceTree = "<group>"; };
+		82EBA6F0ACF9B25CEE22F5E1 /* InsulinConcentrationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsulinConcentrationStore.swift; sourceTree = "<group>"; };
 		843C40ACEF448AB02FB825C6 /* SettingsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPage.swift; sourceTree = "<group>"; };
 		87BB19F6281C49B446BD3C32 /* SyncDetailsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncDetailsView.swift; sourceTree = "<group>"; };
 		88FADD923871FA0EA0E4D631 /* BackgroundSyncScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundSyncScheduler.swift; sourceTree = "<group>"; };
@@ -261,6 +264,7 @@
 		E86C5E3A2FF717124BE9EE65 /* PolicyURLTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolicyURLTests.swift; sourceTree = "<group>"; };
 		E9BE8DF10D82A15535948164 /* PrivacyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyView.swift; sourceTree = "<group>"; };
 		EC77F1F0F399B4BC9023F9FE /* AppSystemServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSystemServices.swift; sourceTree = "<group>"; };
+		F0A3DABE575D7AC2954337AF /* PreparedHealthSamples.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreparedHealthSamples.swift; sourceTree = "<group>"; };
 		F30B5E581A055E04732AFED2 /* DirectTandemDataSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectTandemDataSource.swift; sourceTree = "<group>"; };
 		F57320D50B3E96C71BB07264 /* SyncViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncViewTests.swift; sourceTree = "<group>"; };
 		F6C01E4C3210E91618ED2FE4 /* ImportPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportPreviewView.swift; sourceTree = "<group>"; };
@@ -296,6 +300,8 @@
 			children = (
 				3E6DA5FED28D70A119E7A56B /* HealthKitService.swift */,
 				11202C1156E9340275B6872B /* HealthWritePermission.swift */,
+				82EBA6F0ACF9B25CEE22F5E1 /* InsulinConcentrationStore.swift */,
+				F0A3DABE575D7AC2954337AF /* PreparedHealthSamples.swift */,
 			);
 			path = Health;
 			sourceTree = "<group>";
@@ -735,6 +741,7 @@
 				7D8239130474C55B9925A4C7 /* ImportedSampleLedger.swift in Sources */,
 				C4B65866DE4A307C249B6057 /* InitialImportRange.swift in Sources */,
 				B45C152203FA65E288CDBFEF /* InstallStateReconciler.swift in Sources */,
+				06F6C8CD0C06DA3BB0A40C00 /* InsulinConcentrationStore.swift in Sources */,
 				D1A548283C43E9D76D7B4968 /* InsulinConcentrationView.swift in Sources */,
 				39266F387ED6342EA181E6BA /* JSONCodec.swift in Sources */,
 				E0E160FD8E207CCA38EB4C0B /* LayoutMetrics.swift in Sources */,
@@ -743,6 +750,7 @@
 				994D5DDE8A94A0A9364674AC /* NativeDiagnosticReport.swift in Sources */,
 				AFE1EEA207C7E7440827049F /* NativeDiagnosticsStore.swift in Sources */,
 				731C09A68852762F6BDA9214 /* NativePerformance.swift in Sources */,
+				0E6911A6F261AFD0891D2FB2 /* PreparedHealthSamples.swift in Sources */,
 				59F4523649C67CC80D72AFBE /* PrivacyView.swift in Sources */,
 				88F96EF33B6403E384A8CC21 /* PumpSyncApp.swift in Sources */,
 				421C997A67F2E8CD8C267776 /* PumpSyncShortcuts.swift in Sources */,
