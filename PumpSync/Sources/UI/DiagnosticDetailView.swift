@@ -29,7 +29,15 @@ struct DiagnosticDetailView: View {
           LabeledContent("App version") { Text(appVersion).foregroundStyle(Color.primary) }
         }
       } header: {
-        Text(title).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 4) {
+          Text(title).foregroundStyle(Color.primary)
+          Text("This report may include multiple syncs.")
+            .font(.subheadline)
+            .foregroundStyle(Color.secondaryText)
+            .textCase(nil)
+            .accessibilityRemoveTraits(.isHeader)
+        }
+        .fixedSize(horizontal: false, vertical: true)
       }
       .headerProminence(.increased)
       Section {
@@ -45,21 +53,17 @@ struct DiagnosticDetailView: View {
                  : "Open Report data to see the measurements or diagnostic fields Apple provided.")
             .foregroundStyle(Color.secondaryText)
         }
-        Text("Measurements cover the reporting period shown above and may include multiple syncs.")
-          .font(.body)
-          .foregroundStyle(Color.primary)
-          .fixedSize(horizontal: false, vertical: true)
-      } header: {
-        Text("Measurements")
-      }
-      .headerProminence(.increased)
-      Section {
         DisclosureGroup("Report data") {
           Text(DiagnosticsRedactor.redacted(text)).font(.body.monospaced()).textSelection(.enabled)
             .accessibilityIdentifier("DiagnosticRecordDetail")
         }
+      } header: {
+        Text("Measurements")
       }
+      .headerProminence(.increased)
+      .listSectionSpacing(.compact)
     }
+    .scrollEdgeEffectStyle(.hard, for: .bottom)
     .navigationTitle("Report").navigationBarTitleDisplayMode(.inline)
     .toolbar { DiagnosticExportActions(text: text, copied: $copied) }
   }
