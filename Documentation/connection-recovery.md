@@ -16,6 +16,8 @@ PumpSync connects directly to the Tandem region that accepted the saved sign-in.
 
 ## Leaving the app
 
+If the most recent pump activity lacks an assignment ID or ties with another pump, check the latest upload in Tandem Source. PumpSync stops before downloading logs for an older pump. An unidentified entry that is clearly older does not prevent the current download.
+
 The app covers its content while the scene is inactive or in the background. If you leave a concentration confirmation, the prompt closes and the previous choice stays in effect. Open the setting again to make the change. Entering the background also clears an unsaved password. Brief interruptions such as Password AutoFill hide a revealed password without discarding the entry.
 
 ## Protected storage

@@ -356,22 +356,55 @@ final class DirectTandemDataSourceTests: XCTestCase {
     }
 
     func testAmbiguousPumpAssignmentsCannotDependOnArrayOrder() throws {
-        func select(_ pumps: [[String: String]]) throws -> String {
-            let data = try JSONSerialization.data(withJSONObject: ["pumps": pumps])
-            return try TandemPumpReports.selectedPump(data, zone: .gmt)
-        }
         let one = ["assignmentId": "first", "maxDateOfEvents": "2026-11-01T02:00:00Z"]
         let two = ["assignmentId": "second", "maxDateOfEvents": "2026-11-01T03:00:00+01:00"]
         let latest = ["assignmentId": "active", "lastUploadDate": "2026-11-01T04:00:00Z"]
         for candidates in [[one, two], [two, one], [["assignmentId": "first"], ["assignmentId": "second"]]] {
-            XCTAssertThrowsError(try select(candidates)) { error in
+            XCTAssertThrowsError(try selectPump(candidates)) { error in
                 XCTAssertEqual(error as? DirectTandemError, .ambiguousPump)
             }
-            XCTAssertEqual(try select(candidates + [latest]), "active")
-            XCTAssertEqual(try select([latest] + candidates), "active")
+            XCTAssertEqual(try selectPump(candidates + [latest]), "active")
+            XCTAssertEqual(try selectPump([latest] + candidates), "active")
         }
-        XCTAssertEqual(try select([one, one]), "first")
-        XCTAssertEqual(try select([["assignmentId": "only"]]), "only")
+        XCTAssertEqual(try selectPump([one, one]), "first")
+        XCTAssertEqual(try selectPump([["assignmentId": "only"]]), "only")
+    }
+
+    func testLatestActivityWithNoAssignmentCannotSelectAnOlderPump() throws {
+        let known = ["assignmentId": "known", "maxDateOfEvents": "2026-11-01T04:00:00Z"]
+        let identifiable = ["assignmentId": "active", "lastUploadDate": "2026-11-01T06:00:00Z"]
+        let missing = [
+            ["lastUploadDate": "2026-11-01T05:00:00Z"],
+            ["assignmentId": "", "maxDateOfEvents": "2026-11-01T04:00:00Z"],
+            ["assignmentId": "  ", "maxDateOfEvents": "2026-11-01T05:00:00+01:00"]
+        ]
+        for unknown in missing {
+            for pumps in [[known, unknown], [unknown, known]] {
+                XCTAssertThrowsError(try selectPump(pumps)) { error in
+                    XCTAssertEqual(error as? DirectTandemError, .ambiguousPump)
+                }
+                XCTAssertEqual(try selectPump(pumps + [identifiable]), "active")
+                XCTAssertEqual(try selectPump([identifiable] + pumps), "active")
+            }
+        }
+        XCTAssertEqual(try selectPump([[:], known]), "known")
+        XCTAssertThrowsError(try selectPump([[:]])) { error in
+            XCTAssertEqual(error as? DirectTandemError, .noPump)
+        }
+    }
+
+    func testUnidentifiedLatestActivityStopsBeforeAnyLogDownload() async {
+        let pumps = Data(#"""
+        {"pumps":[{"assignmentId":"fixture-pump","lastUploadDate":"2026-11-01T04:00:00Z"},
+                  {"assignmentId":null,"maxDateOfEvents":"2026-11-01T05:00:00Z"}]}
+        """#.utf8)
+        let error = await identityExchange(expectedReport: "42", pumpList: pumps)
+        XCTAssertEqual(error, .ambiguousPump)
+    }
+
+    private func selectPump(_ pumps: [[String: String]]) throws -> String {
+        let data = try JSONSerialization.data(withJSONObject: ["pumps": pumps])
+        return try TandemPumpReports.selectedPump(data, zone: .gmt)
     }
 
     func testBothRegionsDownloadOnlyFromTheirOwnTandemEndpoints() async throws {
@@ -570,11 +603,11 @@ final class DirectTandemDataSourceTests: XCTestCase {
         }
     }
 
-    /// Stop at an empty pump list or return a synthetic log body for response validation.
+    /// Exercise the sign-in and pump response, optionally followed by synthetic logs.
     private func identityExchange(callback: String = "code=fixture", expectsToken: Bool = true,
                                   payload: String = #"{"pumperId":"42"}"#, token: String = "fixture",
                                   tokenType: String? = nil, expectedReport: String? = nil, testLogs: Bool = false,
-                                  source: DirectTandemDataSource? = nil,
+                                  pumpList: Data? = nil, source: DirectTandemDataSource? = nil,
                                   reportResponse: @Sendable @escaping () -> (Int, [String: String]) = { (200, [:]) }) async -> DirectTandemError? {
         URLProtocolStub.requestHandler = { request in
             let url = try XCTUnwrap(request.url)
@@ -599,7 +632,9 @@ final class DirectTandemDataSourceTests: XCTestCase {
             default:
                 XCTAssertEqual(url.host, "source.tandemdiabetes.com")
                 XCTAssertEqual(url.path, expectedReport.map { "/api/reports/bff/pumper/" + $0 })
-                if testLogs {
+                if let pumpList {
+                    body = pumpList
+                } else if testLogs {
                     body = Data(#"{"pumps":[{"assignmentId":"fixture-pump"}]}"#.utf8)
                 } else {
                     (status, headers) = reportResponse()
