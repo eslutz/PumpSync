@@ -70,12 +70,7 @@ final class NativeRefactorUITests: XCTestCase {
             bodyLineHeight: UIFont.preferredFont(forTextStyle: .subheadline).lineHeight,
             evidenceName: "native-typography-report-context")
         let lineHeight = UIFont.preferredFont(forTextStyle: .body).lineHeight
-        revealEnd(of: app.staticTexts["From"].firstMatch, in: app, minimumVisibleHeight: lineHeight)
-        revealEnd(of: app.staticTexts["Measurements"].firstMatch, in: app, minimumVisibleHeight: lineHeight)
-        let cpu = app.staticTexts["PerformanceMeasurement-CPU time"]
-        revealEnd(of: cpu, in: app, minimumVisibleHeight: lineHeight)
-        XCTAssertTrue(app.staticTexts["CPU time"].exists)
-        XCTAssertEqual(cpu.label, "CPU time, 1 sec")
+        assertPerformanceMeasurement(in: app)
         assertDiagnosticExportActions(app)
         XCTAssertFalse(app.staticTexts["DiagnosticRecordDetail"].exists)
         capture("native-performance", app: app)
@@ -255,12 +250,31 @@ final class NativeRefactorUITests: XCTestCase {
         open("DeveloperLink", app: app)
         open("devicePerformanceLogLink", app: app)
         open("Performance metrics", app: app)
-        let cpu = app.staticTexts["PerformanceMeasurement-CPU time"]
-        XCTAssertTrue(cpu.waitForExistence(timeout: 5))
-        XCTAssertEqual(cpu.label, "CPU time, 1 sec")
+        XCTAssertTrue(app.navigationBars["Report"].waitForExistence(timeout: 5))
         assertDiagnosticExportActions(app)
         capture("native-performance-accessibility", app: app)
         auditTabContent(app, screen: "Performance", pass: pass)
+        assertPerformanceMeasurement(in: app) {
+            // Bring the final disclosure clear of the floating tab bar before checking contrast.
+            let disclosure = app.buttons["Report data"].firstMatch
+            revealEnd(of: disclosure, in: app, minimumVisibleHeight: UIFont.preferredFont(forTextStyle: .body).lineHeight)
+            XCTAssertTrue(disclosure.isHittable)
+            capture("native-measurements-accessibility", app: app)
+            auditTabContent(app, screen: "Measurements", pass: pass)
+        }
+    }
+
+    private func assertPerformanceMeasurement(in app: XCUIApplication, afterScroll: () -> Void = {}) {
+        // At accessibility sizes Form can defer creating the measurement rows until we scroll.
+        let cpu = app.staticTexts["PerformanceMeasurement-CPU time"]
+        let initiallyVisible = cpu.exists && app.visibleContentFrame(bottomMargin: 8).contains(cpu.frame)
+        let lineHeight = UIFont.preferredFont(forTextStyle: .body).lineHeight
+        revealEnd(of: app.staticTexts["From"].firstMatch, in: app, minimumVisibleHeight: lineHeight)
+        revealEnd(of: app.staticTexts["Measurements"].firstMatch, in: app, minimumVisibleHeight: lineHeight)
+        revealEnd(of: cpu, in: app, minimumVisibleHeight: lineHeight)
+        XCTAssertTrue(app.staticTexts["CPU time"].exists)
+        XCTAssertEqual(cpu.label, "CPU time, 1 sec")
+        if !initiallyVisible { afterScroll() }
     }
 
     private func fixture(arguments: [String] = []) -> XCUIApplication {

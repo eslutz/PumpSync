@@ -126,21 +126,29 @@ extension PumpSyncUITests {
         continueAfterFailure = true
         defer { continueAfterFailure = false }
         let app = launchScreenshotFixture()
-        var unresolvedNativeContrastNodes = 0
+        var pendingContrast: [String] = []
         defer {
-            let evidence = XCTAttachment(
-                string:
-                    "Unresolvable native contrast nodes: \(unresolvedNativeContrastNodes). These remain manual contrast checks; no conformance claim is made for inaccessible audit nodes."
-            )
+            let summary = "Contrast findings needing visual review: \(pendingContrast.count)"
+            let evidence = XCTAttachment(string: ([summary] + pendingContrast).joined(separator: "\n"))
             evidence.name = "native-contrast-coverage-limit"
             evidence.lifetime = .keepAlways
             add(evidence)
         }
         func auditUnobscuredContent(screen: String) {
+            // A second scroll position can still leave the same label outside the
+            // viewport. Record each limitation instead of claiming a contrast pass.
+            var captured = false
+            func reviewContrast(_ detail: String) -> Bool {
+                let finding = "\(screen) · \(detail)"
+                pendingContrast.append(finding)
+                print("CONTRAST_REVIEW: \(finding)")
+                if !captured {
+                    self.attachScreenshot(named: "contrast-review-" + screen, from: app)
+                    captured = true
+                }
+                return true
+            }
             func handleIssue(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
-                // Native floating navigation intentionally blends the scrolled content
-                // beneath its pill. Audit that text after revealing it, not while it is
-                // physically covered by navigation. Never suppress hit/label issues.
                 guard issue.auditType == .contrast else {
                     let element = issue.element
                     let diagnostic =
@@ -163,10 +171,7 @@ extension PumpSyncUITests {
                     return false
                 }
                 guard let element = issue.element else {
-                    unresolvedNativeContrastNodes += 1
-                    print("UNRESOLVABLE_NATIVE_CONTRAST_NODE: \(issue.detailedDescription)")
-                    self.attachScreenshot(named: "unresolved-native-contrast-\(unresolvedNativeContrastNodes)", from: app)
-                    return true
+                    return reviewContrast("Unavailable element · \(issue.detailedDescription)")
                 }
                 // XCTest can report either the glass button or its label. Measure the
                 // centered text against the button background on both phone and tablet.
@@ -188,26 +193,19 @@ extension PumpSyncUITests {
                 guard app.tabBars.firstMatch.exists else { return false }
                 guard element.exists else {
                     // The visual audit can refer to children intentionally combined out
-                    // of the VoiceOver tree. They cannot be queried or measured through
-                    // XCUIElement. Retain evidence and a nonzero manual-coverage count.
-                    unresolvedNativeContrastNodes += 1
-                    print("UNRESOLVABLE_NATIVE_CONTRAST_NODE: \(issue.detailedDescription)")
-                    self.attachScreenshot(named: "unresolved-native-contrast-\(unresolvedNativeContrastNodes)", from: app)
-                    return true
+                    // of the VoiceOver tree. They cannot be measured through XCUIElement.
+                    return reviewContrast("Unavailable element · \(issue.detailedDescription)")
                 }
                 if !app.windowFrame.contains(element.frame) {
-                    print("OFFSCREEN_CONTRAST: \(element.label) · \(element.frame); checked after scroll")
-                    return true
+                    return reviewContrast("Outside window · \(element.label) · \(element.frame)")
                 }
                 if app.navigationBars.firstMatch.exists, app.navigationBars.firstMatch.frame.intersects(element.frame) {
-                    print("NAVIGATION_UNDER_CONTRAST: \(element.label) · \(element.frame); checked outside navigation")
-                    return true
+                    return reviewContrast("Behind navigation · \(element.label) · \(element.frame)")
                 }
                 let buttons = app.tabBars.firstMatch.buttons.allElementsBoundByIndex
                 let bounds = buttons.reduce(CGRect.null) { $0.union($1.frame) }.insetBy(dx: -8, dy: -8)
                 if bounds.intersects(element.frame) {
-                    print("SCROLL_UNDER_CONTRAST: \(element.label) frame=\(element.frame); checking again after scroll")
-                    return true
+                    return reviewContrast("Behind tabs · \(element.label) · \(element.frame)")
                 }
                 // Retain the conservative 7:1 check for other native text.
                 if element.elementType == .staticText, let ratio = self.renderedTextContrast(element), ratio >= 7 {
@@ -261,7 +259,9 @@ extension PumpSyncUITests {
             app.swipeUp()
             if title == "Data and privacy" {
                 let policy = app.descendants(matching: .any)["DataHandlingPrivacyPolicy"].firstMatch
-                XCTAssertTrue(policy.wait(for: \.isHittable, toEqual: true, timeout: 5))
+                // A single swipe doesn't reach the final link at accessibility sizes.
+                revealFormControl(policy, in: app)
+                XCTAssertTrue(policy.isHittable)
             }
             attachScreenshot(named: "accessibility-audit-" + title + "-scrolled", from: app)
             auditUnobscuredContent(screen: title + "-scrolled")

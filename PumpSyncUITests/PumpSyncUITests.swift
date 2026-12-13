@@ -321,12 +321,13 @@ final class PumpSyncUITests: XCTestCase {
             if dismissingPasswordPrompt && dismissSyntheticPasswordPrompt(in: app) { continue }
             // Rows not loaded yet are searched for downward unless the caller knows they are above.
             var offset = searchingUp ? 0.25 : -0.25
+            let actionEdge = pinnedAction?.frame.setupContentMaxY
             if element.exists {
                 let window = app.windowFrame
                 let isBehindBottomTabBar = app.bottomTabEdge(in: window).map { element.frame.midY >= $0 - 8 } ?? false
                 // The pinned bar includes an 8-point inset before its button. Being
                 // hittable in that inset can still leave the last line under the edge.
-                let overlapsPinnedAction = pinnedAction.map { element.frame.maxY > $0.frame.setupContentMaxY } ?? false
+                let overlapsPinnedAction = actionEdge.map { element.frame.maxY > $0 } ?? false
                 if element.isHittable && !isBehindBottomTabBar && !overlapsPinnedAction { return }
                 let distanceToCenter = element.frame.midY - window.midY
                 let distance = min(0.4, max(0.08, abs(distanceToCenter) / max(1, scroll.frame.height)))
@@ -334,12 +335,31 @@ final class PumpSyncUITests: XCTestCase {
             }
             // Native rows may not exist until they approach the viewport. Small,
             // slow drags reveal them without full-swipe momentum skipping the target.
-            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            let finish = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5 + offset))
-            start.press(forDuration: 0.05, thenDragTo: finish, withVelocity: .slow, thenHoldForDuration: 0.1)
+            dragForm(scroll, by: offset, above: actionEdge, in: app)
         }
         recordUIState(named: "unreachable-form-control", in: app)
         XCTFail("Form control must be reachable: \(element)")
+    }
+
+    private func dragForm(_ scroll: XCUIElement, by offset: CGFloat, above actionEdge: CGFloat?, in app: XCUIApplication) {
+        var anchor: CGFloat = 0.5
+        var distance = offset
+        // On compact displays with the keyboard open the center of the list can be
+        // inside the pinned button. Keep both ends of the drag in the exposed form.
+        if let actionEdge, scroll.frame.midY >= actionEdge {
+            let frame = scroll.frame
+            let top = max(frame.minY, app.visibleContentFrame().minY)
+            guard frame.height > 0, actionEdge > top else {
+                XCTFail("The pinned action leaves no visible form content")
+                return
+            }
+            anchor = ((top + actionEdge) * 0.5 - frame.minY) / frame.height
+            let limit = 0.4 * (actionEdge - top) / frame.height
+            distance = min(limit, max(-limit, offset))
+        }
+        let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: anchor))
+        let finish = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: anchor + distance))
+        start.press(forDuration: 0.05, thenDragTo: finish, withVelocity: .slow, thenHoldForDuration: 0.1)
     }
 
     func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
