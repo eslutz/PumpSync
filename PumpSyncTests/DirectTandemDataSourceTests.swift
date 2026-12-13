@@ -338,7 +338,8 @@ final class DirectTandemDataSourceTests: XCTestCase {
     /// Stop at an empty pump list and fail if an earlier rejection reaches a later endpoint.
     private func identityExchange(callback: String = "code=fixture", expectsToken: Bool = true,
                                   payload: String = #"{"pumperId":"42"}"#, token: String = "fixture",
-                                  expectedReport: String? = nil) async -> DirectTandemError? {
+                                  expectedReport: String? = nil,
+                                  reportResponse: @Sendable @escaping () -> (Int, [String: String]) = { (200, [:]) }) async -> DirectTandemError? {
         URLProtocolStub.requestHandler = { request in
             let url = try XCTUnwrap(request.url)
             var status = 200
@@ -357,6 +358,7 @@ final class DirectTandemDataSourceTests: XCTestCase {
             default:
                 XCTAssertEqual(url.host, "source.tandemdiabetes.com")
                 XCTAssertEqual(url.path, expectedReport.map { "/api/reports/bff/pumper/" + $0 })
+                (status, headers) = reportResponse()
                 body = Data(#"{"pumps":[]}"#.utf8)
             }
             return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)), body)
@@ -371,22 +373,64 @@ final class DirectTandemDataSourceTests: XCTestCase {
         }
     }
 
-    func testRateLimitPreservesHTTPDateOnLoginFailure() async throws {
-        URLProtocolStub.requestHandler = { request in
-            (try XCTUnwrap(HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 429, httpVersion: nil,
-                headerFields: ["Retry-After": "Wed, 21 Oct 2037 07:28:00 GMT"])), Data())
+    func testReportHonorsLongRetryAfterInsteadOfImmediatelyRetrying() async throws {
+        for status in [429, 503] {
+            let requests = OSAllocatedUnfairLock(initialState: 0)
+            let earliest = Date().addingTimeInterval(120)
+            let error = await identityExchange(expectedReport: "42") {
+                requests.withLock { $0 += 1 }
+                return (status, ["Retry-After": "120"])
+            }
+            XCTAssertEqual(requests.withLock { $0 }, 1, "Unexpected retry for \(status)")
+            guard case .rateLimited(let deadline?) = error else {
+                XCTFail("Expected a retry deadline for \(status)")
+                continue
+            }
+            XCTAssertGreaterThanOrEqual(deadline, earliest)
+            XCTAssertLessThanOrEqual(deadline, Date().addingTimeInterval(120))
         }
-        defer { URLProtocolStub.requestHandler = nil }
-        do {
-            _ = try await dataSource(now: end).load(request())
-            XCTFail("Expected a rate limit")
-        } catch let error as DirectTandemError {
-            XCTAssertEqual(error, .rateLimited(retryAfter: ISO8601DateFormatter().date(from: "2037-10-21T07:28:00Z")))
+    }
+
+    func testShortReportRetryIsBoundedAndCanRecover() async {
+        for status in [429, 503] {
+            let requests = OSAllocatedUnfairLock(initialState: 0)
+            let error = await identityExchange(expectedReport: "42") {
+                let count = requests.withLock { count in count += 1; return count }
+                return (count == 3 ? 200 : status, ["Retry-After": "0"])
+            }
+            XCTAssertEqual(requests.withLock { $0 }, 3)
+            XCTAssertEqual(error, .noPump)
+        }
+    }
+
+    func testReportStopsAfterTwoRetriesAndKeepsTheFinalWait() async {
+        let requests = OSAllocatedUnfairLock(initialState: 0)
+        let error = await identityExchange(expectedReport: "42") {
+            requests.withLock { $0 += 1 }
+            return (503, ["Retry-After": "0"])
+        }
+        XCTAssertEqual(requests.withLock { $0 }, 3)
+        guard case .rateLimited(.some) = error else { return XCTFail("Missing final retry deadline") }
+    }
+
+    func testRateLimitPreservesHTTPDateOnLoginFailure() async throws {
+        for status in [429, 503] {
+            URLProtocolStub.requestHandler = { request in
+                (try XCTUnwrap(HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: status, httpVersion: nil,
+                    headerFields: ["Retry-After": "Wed, 21 Oct 2037 07:28:00 GMT"])), Data())
+            }
+            defer { URLProtocolStub.requestHandler = nil }
+            do {
+                _ = try await dataSource(now: end).load(request())
+                XCTFail("Expected a retry deadline")
+            } catch let error as DirectTandemError {
+                XCTAssertEqual(error, .rateLimited(retryAfter: ISO8601DateFormatter().date(from: "2037-10-21T07:28:00Z")))
+            }
         }
     }
 
     func testLoginFailureCategoriesContainOnlySafeInformation() async {
-        for (status, expected): (Int, DirectTandemError) in [(401, .credentialsRejected), (429, .rateLimited(retryAfter: nil)), (503, .unavailable)] {
+        for (status, expected): (Int, DirectTandemError) in [(401, .credentialsRejected), (429, .rateLimited(retryAfter: nil)), (503, .serviceUnavailable)] {
             URLProtocolStub.requestHandler = { request in
                 let response = try XCTUnwrap(HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: status, httpVersion: nil, headerFields: nil))
                 return (response, Data("synthetic-sensitive-body".utf8))
@@ -419,7 +463,7 @@ final class DirectTandemDataSourceTests: XCTestCase {
     }
 
     func testConnectStopsWhenTandemFailsForAnotherReason() async {
-        for failure: DirectTandemError in [.unavailable, .rateLimited(retryAfter: nil), .accessDenied, .noPump] {
+        for failure: DirectTandemError in [.unavailable, .serviceUnavailable, .rateLimited(retryAfter: nil), .accessDenied, .noPump] {
             let source = RegionTestSource(accepting: "eu", failure: failure)
             do {
                 _ = try await source.connect(request().tandem, regions: [.us, .eu])

@@ -337,7 +337,7 @@ final class SyncCoordinatorTests: XCTestCase {
 
   func testProviderCredentialRejectionIsOnlyErrorThatInvalidatesAccount() async throws {
     try prepare()
-    for error in [DirectTandemError.unavailable, .rateLimited(retryAfter: nil), .accessDenied, .invalidResponse] {
+    for error in [DirectTandemError.unavailable, .serviceUnavailable, .rateLimited(retryAfter: nil), .accessDenied, .invalidResponse] {
       await source.setResult(.failure(error))
       let result = await coordinator.run(reason: .manual)
       XCTAssertEqual(result, .failed)

@@ -35,12 +35,13 @@ extension TandemDataSource {
 
 enum DirectTandemError: Error, LocalizedError, Equatable {
     case rateLimited(retryAfter: Date?)
-    case credentialsRejected, accessDenied, invalidResponse, unavailable, invalidWindow, noPump
+    case credentialsRejected, accessDenied, invalidResponse, unavailable, serviceUnavailable, invalidWindow, noPump
 
     var errorDescription: String? {
         switch self {
         case .credentialsRejected: "Tandem did not accept this sign-in. Check your username and password."
-        case .rateLimited: "Tandem is limiting requests. Try again later."
+        case .rateLimited: "Tandem asked PumpSync to wait. Try again later."
+        case .serviceUnavailable: "Tandem is temporarily unavailable. Try again later."
         case .accessDenied: "Tandem did not grant access to pump reports for this account."
         case .invalidResponse: "Tandem returned an unexpected response. Try again later."
         case .unavailable: "PumpSync could not reach Tandem. Check your connection and try again."
@@ -272,14 +273,19 @@ private struct TandemConnection {
         for attempt in 0...2 {
             let (data, response) = try await send(request)
             if response.statusCode == 401 { throw TandemReportError.expiredToken }
-            if attempt < 2 && [500, 502, 503, 504].contains(response.statusCode) {
-                try await Task.sleep(for: .milliseconds(250 * (attempt + 1)))
-                continue
-            }
-            if attempt < 2, response.statusCode == 429,
-               let value = response.value(forHTTPHeaderField: "Retry-After"), let delay = Int(value), (0...10).contains(delay) {
-                try await Task.sleep(for: .seconds(delay))
-                continue
+            if attempt < 2 {
+                // Respect a server deadline before considering the short fallback
+                // for transient errors. Longer waits belong to the sync coordinator.
+                if [429, 503].contains(response.statusCode), let deadline = retryDeadline(from: response) {
+                    let delay = max(0, deadline.timeIntervalSinceNow)
+                    guard delay <= 10 else { throw DirectTandemError.rateLimited(retryAfter: deadline) }
+                    try await Task.sleep(for: .seconds(delay))
+                    continue
+                }
+                if [500, 502, 503, 504].contains(response.statusCode) {
+                    try await Task.sleep(for: .milliseconds(250 * (attempt + 1)))
+                    continue
+                }
             }
             try check(response, signingIn: false)
             return data
@@ -299,7 +305,10 @@ private struct TandemConnection {
         case 200..<300: return
         case 401, 403: throw signingIn ? DirectTandemError.credentialsRejected : DirectTandemError.accessDenied
         case 429: throw DirectTandemError.rateLimited(retryAfter: retryDeadline(from: response))
-        case 500...599: throw DirectTandemError.unavailable
+        case 503:
+            if let deadline = retryDeadline(from: response) { throw DirectTandemError.rateLimited(retryAfter: deadline) }
+            throw DirectTandemError.serviceUnavailable
+        case 500...599: throw DirectTandemError.serviceUnavailable
         default: throw DirectTandemError.invalidResponse
         }
     }
@@ -309,7 +318,11 @@ private struct TandemConnection {
         guard let value = response.value(forHTTPHeaderField: "Retry-After")?.trimmingCharacters(in: .whitespaces) else {
             return nil
         }
-        if let seconds = Int(value), seconds >= 0 { return Date().addingTimeInterval(TimeInterval(seconds)) }
+        if value.wholeMatch(of: /[0-9]+/) != nil {
+            guard let seconds = Int(value) else { return nil }
+            let deadline = Date().addingTimeInterval(TimeInterval(seconds))
+            return deadline <= .distantFuture ? deadline : nil
+        }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
