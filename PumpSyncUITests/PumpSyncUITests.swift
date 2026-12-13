@@ -1409,6 +1409,37 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "settings-confirmed-before-import", from: app)
   }
 
+  func testInspectionUsesAConfirmedChoiceWithoutRequestingHealthAccess() {
+    let app = launchScreenshotFixture(launchArguments: [
+      "--pumpsync-screenshot-health-setup", "--pumpsync-screenshot-initial-sync",
+      "--pumpsync-screenshot-preview", "populated"
+    ])
+    let allow = app.buttons["AllowHealthAccessButton"]
+    XCTAssertTrue(allow.waitForExistence(timeout: 8))
+    navigate(to: "Settings", in: app)
+    tapNavigationLink("Insulin concentration", in: app)
+    let choice = app.buttons["Concentration-U-100"]
+    revealFormControl(choice, in: app)
+    XCTAssertFalse(choice.isSelected)
+    choice.tap()
+    XCTAssertTrue(choice.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    attachScreenshot(named: "concentration-before-health-access", from: app)
+    if !app.buttons["DeveloperLink"].isHittable { tapBack(in: app) }
+    tapNavigationLink("Support and diagnostics", in: app)
+    tapNavigationLink("Inspect source data", in: app)
+    XCTAssertTrue(app.staticTexts["PreviewSafetyNotice"].waitForExistence(timeout: 8))
+    let record = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Carbohydrates")).firstMatch
+    revealFormControl(record, in: app)
+    XCTAssertTrue(record.isHittable)
+    attachScreenshot(named: "source-before-health-access", from: app)
+
+    navigate(to: "Sync", in: app)
+    XCTAssertTrue(allow.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Start first import"].exists)
+    XCTAssertFalse(app.buttons["RecentSyncRow0"].exists)
+    attachScreenshot(named: "health-still-undecided-after-inspection", from: app)
+  }
+
   func testSourceInspectionWaitsForConfirmationDuringSetup() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-concentration-setup",
                                                         "--pumpsync-screenshot-initial-sync"])
@@ -1421,7 +1452,8 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(inspect.waitForExistence(timeout: 5))
     XCTAssertFalse(inspect.isEnabled)
     XCTAssertTrue(reason.waitForExistence(timeout: 5))
-    XCTAssertTrue(reason.label.contains("Sync"))
+    XCTAssertTrue(reason.label.contains("Sync tab"))
+    XCTAssertTrue(reason.label.contains("Settings"))
 
     navigate(to: "Sync", in: app)
     revealFormControl(confirm, in: app)

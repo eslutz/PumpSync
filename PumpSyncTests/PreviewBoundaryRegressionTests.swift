@@ -276,7 +276,8 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
     let blockedCalls = await source.callCount
     XCTAssertEqual(blockedCalls, 0)
     guard case .failed(let message) = preview.controller.state else { return XCTFail("Setup still needs a choice") }
-    XCTAssertTrue(message.contains("Sync"))
+    XCTAssertTrue(message.contains("Sync tab"))
+    XCTAssertTrue(message.contains("Settings"))
 
     concentration.confirm(.u200)
     await preview.load()

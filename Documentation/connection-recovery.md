@@ -32,7 +32,7 @@ Manual, app-open and background sync share an in-flight operation. The first imp
 
 ## Inspecting source records
 
-Confirm your insulin concentration in setup or Settings, then open **Settings → Support and diagnostics → Inspect source data** to view a read-only preview. You can inspect records before starting the first import. Inspection shows available records, the effective time range, and converted values. A preview can include records already imported to Apple Health. Inspecting or refreshing the list leaves Health samples and the sync watermark untouched.
+Confirm your insulin concentration in setup or Settings, then open **Settings → Support and diagnostics → Inspect source data** to view a read-only preview. To inspect records before granting Apple Health access, connect Tandem, then choose the concentration in **Settings → Insulin concentration**. Starting the first import still requires write access and a tap on **Start first import**. Inspection shows available records, the effective time range, and converted values. A preview can include records already imported to Apple Health. Inspecting or refreshing the list leaves Health samples and the sync watermark untouched.
 
 The app event log, its copy and share actions, and the support bundle show sync activity for the current account. Changing accounts hides previous sync events. In the app event log, **Log actions → Clear all** removes retained events for every account on the device. Device performance reports have a separate clear action.
 

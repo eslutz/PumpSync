@@ -8,7 +8,7 @@ enum PreviewPreparationError: Error {
         case .signInRequired: String(localized: "Validate your Tandem account in Settings to inspect records.")
         case .signInUnavailable: String(localized: "The saved sign-in is unavailable. Check your Tandem account in Settings.")
         case .concentrationRequired: String(localized: "Choose your insulin concentration in Settings before inspecting source data.")
-        case .confirmationRequired: String(localized: "Confirm your insulin concentration on the Sync tab before inspecting source data.")
+        case .confirmationRequired: String(localized: "Confirm your insulin concentration in Settings or on the Sync tab to inspect records.")
         }
     }
 }
