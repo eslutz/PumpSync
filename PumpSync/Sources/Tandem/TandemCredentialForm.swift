@@ -118,7 +118,7 @@ struct TandemCredentialForm: View {
   @ViewBuilder
   private var accountScreen: some View {
     if let progress = setupProgress {
-      SetupStepLayout(headerTopPadding: 0) {
+      SetupStepLayout {
         VStack(alignment: .leading, spacing: 24) {
           SetupStepIndicator(current: progress.current, available: progress.available) { step in
             progress.onSelect(step)

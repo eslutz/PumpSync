@@ -1,0 +1,79 @@
+import SwiftUI
+
+struct SetupWelcomeScreen: View {
+  let getStarted: () -> Void
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+  var body: some View {
+    SetupStepLayout {
+      VStack(alignment: .leading, spacing: 10) {
+        if !dynamicTypeSize.isAccessibilitySize {
+          Image(systemName: "arrow.triangle.2.circlepath")
+            .font(.largeTitle.weight(.semibold))
+            .imageScale(.large)
+            .foregroundStyle(.tint)
+            .accessibilityHidden(true)
+        }
+        Text("Welcome to PumpSync")
+          .font(.largeTitle.bold())
+          .accessibilityAddTraits(.isHeader)
+          .accessibilityIdentifier("SetupTitle")
+        Text("Sync your Tandem pump records to Apple Health.")
+          .foregroundStyle(Color.secondaryText)
+      }
+      .fixedSize(horizontal: false, vertical: true)
+    } content: {
+      Section {
+        record("Insulin", detail: "Basal and bolus doses", systemImage: "syringe")
+          .accessibilityIdentifier("WelcomeInsulin")
+        record("Carbohydrates", detail: "Logged carb amounts", systemImage: "fork.knife")
+          .accessibilityIdentifier("WelcomeCarbohydrates")
+      } header: {
+        SectionHeader("What syncs")
+      } footer: {
+        Label("PumpSync saves your Tandem login in Keychain and sends it only to Tandem.", systemImage: "lock")
+          .foregroundStyle(Color.secondaryText)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("WelcomePrivacy")
+      }
+    } actions: {
+      SetupPrimaryButton(title: String(localized: "Get started"), action: getStarted)
+        .accessibilityIdentifier("GetStartedButton")
+    }
+  }
+
+  private func record(_ title: LocalizedStringKey, detail: LocalizedStringKey, systemImage: String) -> some View {
+    Label {
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title).font(.headline)
+        Text(detail).font(.subheadline).foregroundStyle(Color.secondaryText)
+      }
+      .fixedSize(horizontal: false, vertical: true)
+    } icon: {
+      Image(systemName: systemImage)
+        .foregroundStyle(.tint)
+        .accessibilityHidden(true)
+    }
+    .accessibilityElement(children: .combine)
+  }
+}
+
+struct SetupReconnectScreen: View {
+  let progress: SetupStepIndicator
+  let message: String?
+  let reconnect: () -> Void
+
+  var body: some View {
+    SetupStepLayout {
+      VStack(alignment: .leading, spacing: 20) {
+        progress
+        SetupHeader(systemImage: "person", title: String(localized: "Reconnect your Tandem account"),
+                    subtitle: message ?? String(localized: "Sign in with the account you use for Tandem Source."))
+      }
+    } content: {
+    } actions: {
+      SetupPrimaryButton(title: String(localized: "Reconnect to Tandem"), action: reconnect)
+        .accessibilityIdentifier("ReconnectTandemButton")
+    }
+  }
+}

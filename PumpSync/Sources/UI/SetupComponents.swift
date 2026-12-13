@@ -14,18 +14,8 @@ struct SetupStepIndicator: View {
 
   var body: some View {
     Group {
-      if dynamicTypeSize.isAccessibilitySize {
-        VStack(alignment: .leading, spacing: 10) {
-          ForEach(SyncView.SetupStep.allCases, id: \.self) { step in
-            stepControl(step) {
-              HStack(spacing: 12) {
-                marker(step)
-                title(step)
-              }
-              .frame(maxWidth: .infinity, alignment: .leading)
-            }
-          }
-        }
+      if dynamicTypeSize >= .xxLarge {
+        compactProgress
       } else {
         HStack(alignment: .top, spacing: 0) {
           ForEach(SyncView.SetupStep.allCases, id: \.self) { step in
@@ -49,6 +39,39 @@ struct SetupStepIndicator: View {
     .accessibilityElement(children: .contain)
     .accessibilityLabel(Text("Step \(current.rawValue) of \(Self.titles.count), \(String(localized: Self.titles[current.rawValue - 1]))"))
     .accessibilityIdentifier("SetupProgress")
+  }
+
+  /// At large sizes a four-column track breaks words, and a vertical list
+  /// can take up the entire screen before the first form field.
+  private var compactProgress: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      let steps = SyncView.SetupStep.allCases.filter { $0.rawValue <= available.rawValue && $0 != current }
+      if allowsNavigation && !steps.isEmpty {
+        Menu {
+          ForEach(steps, id: \.self) { step in
+            Button { onSelect(step) } label: { Text(Self.titles[step.rawValue - 1]) }
+              .accessibilityIdentifier("SetupStep-\(step.rawValue)")
+          }
+        } label: {
+          Label {
+            Text("Step \(current.rawValue) of \(Self.titles.count)")
+          } icon: {
+            Image(systemName: "chevron.up.chevron.down")
+          }
+          .font(.subheadline.weight(.semibold))
+          .frame(minHeight: 44)
+        }
+        .accessibilityLabel("Review setup steps")
+        .accessibilityIdentifier("ReviewSetupSteps")
+      } else {
+        Text("Step \(current.rawValue) of \(Self.titles.count)")
+          .font(.subheadline.weight(.semibold))
+          .foregroundStyle(Color.secondaryText)
+          .accessibilityHidden(true)
+      }
+      ProgressView(value: Double(current.rawValue), total: Double(Self.titles.count))
+        .accessibilityHidden(true)
+    }
   }
 
   @ViewBuilder
@@ -114,24 +137,24 @@ struct SetupHeader: View {
   let systemImage: String
   let title: String
   let subtitle: String
-  @ScaledMetric(relativeTo: .largeTitle) private var tileSize: CGFloat = 56
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Image(systemName: systemImage)
-        .font(.title)
-        .foregroundStyle(.tint)
-        .frame(width: tileSize, height: tileSize)
-        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: tileSize / 4, style: .continuous))
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(alignment: .firstTextBaseline, spacing: 10) {
+        if !dynamicTypeSize.isAccessibilitySize {
+          Image(systemName: systemImage)
+            .font(.title2.weight(.semibold))
+            .foregroundStyle(.tint)
+            .accessibilityHidden(true)
+        }
         Text(title)
-          .font(.largeTitle.bold())
+          .font(.title.bold())
           .accessibilityAddTraits(.isHeader)
           .accessibilityIdentifier("SetupTitle")
-        Text(subtitle)
-          .foregroundStyle(Color.secondaryText)
       }
+      Text(subtitle)
+        .foregroundStyle(Color.secondaryText)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .fixedSize(horizontal: false, vertical: true)
@@ -193,6 +216,7 @@ struct SetupPrimaryButton: View {
     .tint(Color("ProminentActionColor"))
     .controlSize(.large)
     .frame(minHeight: 44)
+    .accessibilityValue(isWorking ? Text("In progress") : Text(""))
   }
 }
 
@@ -205,8 +229,7 @@ extension View {
 
   /// Pins setup actions to the bottom of a scrolling form, within the readable width.
   ///
-  /// The bar is filled with the form's background, with a short fade above it, so scrolled text never shows
-  /// behind the buttons. A hairline marks its top edge only while content is under it.
+  /// The system manages scroll-edge effects, including when the keyboard is present.
   /// - Parameters:
   ///   - maximumWidth: The buttons' width cap. Nil follows the current column.
   ///   - gutter: The margin on each side of the buttons; zero inside a pane, which has its own edges.
@@ -221,8 +244,6 @@ private struct SetupActionBar<Actions: View>: ViewModifier {
   let gutter: CGFloat
   let actions: Actions
   @Environment(\.adaptiveLayout) private var layout
-  @State private var isContentUnderBar = false
-
   @Environment(\.setupActionsMaxWidth) private var containerWidth
 
   /// In Column the buttons share the cards' edges; in Compact they keep the 16 pt gutters. A container that caps its
@@ -233,35 +254,15 @@ private struct SetupActionBar<Actions: View>: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .onScrollGeometryChange(for: Bool.self) { geometry in
-        let visibleBottom = geometry.contentOffset.y + geometry.containerSize.height - geometry.contentInsets.bottom
-        return geometry.contentSize.height - visibleBottom > 1
-      } action: { _, isUnder in
-        isContentUnderBar = isUnder
-      }
-      .safeAreaInset(edge: .bottom, spacing: 0) {
+      // A form can sit behind both this control and the system tab bar. Use
+      // the system's defined edge to keep text out of the gap between them.
+      .scrollEdgeEffectStyle(.hard, for: .bottom)
+      .safeAreaBar(edge: .bottom, spacing: 0) {
         VStack(spacing: 12) { actions }
           .frame(maxWidth: width)
           .padding(.horizontal, gutter)
-          .padding(.top, 8)
-          .padding(.bottom, 16)
+          .padding(.vertical, 8)
           .frame(maxWidth: .infinity)
-          .background(Color.groupedBackground.ignoresSafeArea(edges: .bottom))
-          .overlay(alignment: .top) {
-            if isContentUnderBar {
-              Divider().accessibilityHidden(true)
-            }
-          }
-          .background(alignment: .top) {
-            if isContentUnderBar {
-              LinearGradient(colors: [Color.groupedBackground.opacity(0), Color.groupedBackground],
-                             startPoint: .top, endPoint: .bottom)
-                .frame(height: LayoutMetrics.actionBarFade)
-                .offset(y: -LayoutMetrics.actionBarFade)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
-          }
       }
   }
 }

@@ -1003,6 +1003,26 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertEqual(app.buttons["SyncNowButton"].label, "Sync now")
   }
 
+  func testWelcomeShowsRecordTypesAndKeepsThePrivacyNoteReachable() {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-new-account"])
+    let action = app.buttons["GetStartedButton"]
+    XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 8))
+    attachScreenshot(named: "welcome-first-view", from: app)
+    let window = app.windows.firstMatch.frame
+    for name in ["WelcomeInsulin", "WelcomeCarbohydrates", "WelcomePrivacy"] {
+      let element = app.descendants(matching: .any)[name].firstMatch
+      if UIApplication.shared.preferredContentSizeCategory == .large, window.height >= 667, window.width >= 375 {
+        XCTAssertTrue(element.isHittable, name)
+      } else {
+        revealFormControl(element, in: app, above: action)
+      }
+      XCTAssertTrue(element.exists, name)
+      XCTAssertLessThanOrEqual(element.frame.maxY, action.frame.minY - 8, "\(name) should end above Get started")
+    }
+    XCTAssertTrue(action.isHittable)
+    attachScreenshot(named: "welcome-privacy", from: app)
+  }
+
   func testFreshInstallConnectsDirectlyFromSync() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-new-account"])
     let account = app.buttons["GetStartedButton"]
@@ -1027,7 +1047,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertEqual(progress.label, "Step 1 of 4, Connect Tandem")
     XCTAssertFalse(app.buttons["SetupStep-4"].exists, "Setup cannot skip ahead to an unreached step")
     let save = app.buttons["ConnectTandemButton"]
-    // The pinned bar is opaque, so a field scrolled under it must be revealed before it can be tapped.
+    // Reveal the entire field above the pinned action before tapping it.
     let username = app.textFields["Tandem username"]
     revealFormControl(username, in: app, above: save)
     username.tap()

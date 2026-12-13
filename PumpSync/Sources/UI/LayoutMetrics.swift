@@ -23,8 +23,6 @@ enum LayoutMetrics {
   static let splitListMax: CGFloat = 380
   /// Content width cap inside the split view's detail column.
   static let detailMax: CGFloat = 520
-  /// Height of the fade above the pinned setup action bar.
-  static let actionBarFade: CGFloat = 24
   /// The gutter on each side of a compact column.
   static let gutter: CGFloat = 16
 

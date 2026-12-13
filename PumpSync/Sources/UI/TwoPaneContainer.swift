@@ -34,8 +34,6 @@ struct TwoPaneContainer<Leading: View, Trailing: View>: View {
 /// header sits in the left pane and the sections and actions in the right pane.
 struct SetupStepLayout<Header: View, Content: View, Actions: View>: View {
   @Environment(\.adaptiveLayout) private var layout
-  /// Space above the header in a single column, where it scrolls with the form.
-  var headerTopPadding: CGFloat = 16
   @ViewBuilder let header: Header
   @ViewBuilder let content: Content
   @ViewBuilder let actions: Actions
@@ -56,12 +54,12 @@ struct SetupStepLayout<Header: View, Content: View, Actions: View>: View {
     } else {
       Form {
         Section {
-          header
-            .padding(.top, headerTopPadding)
-            .setupBareRow()
+          header.setupBareRow()
         }
         content
       }
+      .contentMargins(.top, 8, for: .scrollContent)
+      .listSectionSpacing(.compact)
       .setupActions { actions }
     }
   }
