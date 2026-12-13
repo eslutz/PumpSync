@@ -122,13 +122,12 @@ extension PumpSyncUITests {
         attachScreenshot(named: "settings-confirmed-before-import", from: app)
     }
 
-    func testUnreadableConcentrationNeedsAChoiceBeforeAnExistingAccountCanSync() {
+    func testUnreadableConcentrationNeedsAChoiceBeforeAnExistingAccountCanSync() throws {
         let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-invalid-concentration"])
         let sync = app.buttons["SyncNowButton"]
         XCTAssertTrue(sync.waitForExistence(timeout: 5))
         XCTAssertFalse(sync.isEnabled)
-        let attention = NSPredicate(format: "value CONTAINS %@ OR value CONTAINS %@", "Needs attention", "!")
-        XCTAssertTrue(attention.evaluate(with: app.tabDestination("Sync")))
+        try assertSyncTabNeedsAttention(true, in: app)
         navigate(to: "Settings", in: app)
         tapNavigationLink("Support and diagnostics", in: app)
         let inspect = app.buttons["Inspect source data"]
@@ -153,7 +152,7 @@ extension PumpSyncUITests {
         tapBack(in: app)
         XCTAssertTrue(sync.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         XCTAssertFalse(review.exists)
-        XCTAssertFalse(attention.evaluate(with: app.tabDestination("Sync")))
+        try assertSyncTabNeedsAttention(false, in: app)
         XCTAssertFalse(app.buttons["Start first import"].exists)
         navigate(to: "Settings", in: app)
         XCTAssertTrue(inspect.wait(for: \.isEnabled, toEqual: true, timeout: 5))

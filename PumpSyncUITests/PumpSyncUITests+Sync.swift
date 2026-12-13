@@ -343,19 +343,25 @@ extension PumpSyncUITests {
         XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 5), .completed)
     }
 
-    func testFailureArrivingInSettingsBadgesTheSyncTab() {
+    /// Read the current tab after the state change has been observed. iPad can
+    /// replace its tab button when adding the badge. Don't keep the old element
+    /// or read a different value when reporting an assertion failure.
+    func assertSyncTabNeedsAttention(
+        _ expected: Bool, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        let tab = try app.tabDestination("Sync").snapshot()
+        let value = tab.value as? String ?? ""
+        let needsAttention = value.contains("Needs attention") || value.contains("!")
+        XCTAssertEqual(needsAttention, expected, "Sync tab value “\(value)”", file: file, line: line)
+    }
+
+    func testFailureArrivingInSettingsBadgesTheSyncTab() throws {
         let app = launchScreenshotFixture(launchArguments: ["--pumpsync-feedback-sequence"])
         navigate(to: "Settings", in: app)
         tapNavigationLink("Apple Health", in: app)
-        let syncTab = app.tabDestination("Sync")
-        XCTAssertTrue(syncTab.waitForExistence(timeout: 5))
-        let attention = NSPredicate(format: "value CONTAINS %@ OR value CONTAINS %@", "Needs attention", "!")
-        XCTAssertFalse(attention.evaluate(with: syncTab))
+        try assertSyncTabNeedsAttention(false, in: app)
         for step in 1...5 { advanceFeedback(to: step, in: app) }
-        let badged = XCTNSPredicateExpectation(predicate: attention, object: syncTab)
-        XCTAssertEqual(
-            XCTWaiter.wait(for: [badged], timeout: 5), .completed,
-            "The Sync tab names a failure: \(String(describing: syncTab.value))")
+        try assertSyncTabNeedsAttention(true, in: app)
         attachScreenshot(named: "sync-tab-failure-badge", from: app)
         XCTAssertTrue(app.navigationBars["Apple Health"].exists, "A failure never interrupts the current screen")
         navigate(to: "Sync", in: app)
