@@ -23,6 +23,22 @@ final class ImportPlanTests: XCTestCase {
             XCTAssertThrowsError(try ImportPlanner.makePlan(response: response([sample(), invalid]), context: context, concentration: .u100))
         }
     }
+    func testPlannerRequiresCompletedRecordsWithinTheEffectiveWindow() throws {
+        for outside in [sample(end: Date(timeIntervalSince1970: 201)),
+                        sample(type: "insulin.basal", end: Date(timeIntervalSince1970: 201))] {
+            XCTAssertThrowsError(try ImportPlanner.makePlan(response: response([outside]), context: context, concentration: .u100))
+        }
+        let crossing = sample(type: "insulin.basal", end: Date(timeIntervalSince1970: 180))
+        let minDate = Date(timeIntervalSince1970: 120)
+        let window = TandemSyncResponse(samples: [crossing], effectiveMinDate: minDate,
+                                        effectiveMaxDate: Date(timeIntervalSince1970: 200), dataSourceMode: .tandemSource)
+        let plan = try ImportPlanner.makePlan(response: window, context: context, concentration: .u100)
+        XCTAssertEqual(plan.samples.map(\.original), [crossing])
+        let earlier = TandemSyncResponse(samples: [sample()], effectiveMinDate: minDate,
+                                         effectiveMaxDate: window.effectiveMaxDate, dataSourceMode: .tandemSource)
+        XCTAssertThrowsError(try ImportPlanner.makePlan(response: earlier, context: context, concentration: .u100))
+    }
+
     func testConflictingDuplicateIdentityRejectsPlanButIdenticalDuplicatesCollapse() throws {
         XCTAssertThrowsError(try ImportPlanner.makePlan(response: response([sample(), sample(value: 2)]), context: context, concentration: .u100))
         let deduplicated = try ImportPlanner.makePlan(response: response([sample(), sample()]), context: context, concentration: .u100)

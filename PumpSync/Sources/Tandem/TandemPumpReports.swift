@@ -7,8 +7,8 @@ private struct PumpTimestamp {
     let date: Date
 
     init?(_ input: String, zone: TimeZone) {
-        let input = input.count == 10 ? input + "T00:00:00" : input
-        guard input.count >= 19 else { return nil }
+        let input = input.utf8.count == 10 ? input + "T00:00:00" : input
+        guard (19...33).contains(input.utf8.count), input.count >= 19 else { return nil }
         let base = input.prefix(19).replacingOccurrences(of: " ", with: "T")
         let style = Date.ISO8601FormatStyle()
         let suffix = input.dropFirst(19)
@@ -19,10 +19,20 @@ private struct PumpTimestamp {
             guard (1...7).contains(fraction.count) else { return nil }
             zoneSuffix = suffix.dropFirst(fraction.count + 1)
         }
-        guard zoneSuffix.isEmpty || zoneSuffix == "Z" || zoneSuffix.first == "+" || zoneSuffix.first == "-" else { return nil }
+        let hasOffset = !zoneSuffix.isEmpty && zoneSuffix != "Z"
+        guard !hasOffset || zoneSuffix.wholeMatch(of: /[+-](?:[01][0-9]|2[0-3]):?[0-5][0-9]/) != nil else { return nil }
         let iso = base + (zoneSuffix.isEmpty ? "Z" : String(zoneSuffix))
         guard let wall = try? style.parse(iso),
               let fractionTicks = Int64(fraction + String(repeating: "0", count: 7 - fraction.count)) else { return nil }
+        // Pump-local dates use the request zone. A numeric offset, when present,
+        // was already applied by the ISO parser. Never apply the device offset twice.
+        let seconds = Int64(wall.timeIntervalSince1970.rounded()) - Int64(hasOffset ? 0 : Self.wallOffset(wall, in: zone))
+        ticks = (62_135_596_800 + seconds) * 10_000_000 + fractionTicks
+        // Preserve the millisecond timestamps used for existing Health samples.
+        date = Date(timeIntervalSince1970: Double(seconds) + Double(fractionTicks / 10_000) / 1000)
+    }
+
+    private static func wallOffset(_ wall: Date, in zone: TimeZone) -> Int {
         // Resolve offsets on either side of a transition, using the standard time
         // offset for both repeated and nonexistent local wall-clock values.
         let before = wall.addingTimeInterval(-86400)
@@ -36,10 +46,7 @@ private struct PumpTimestamp {
             }
             offset = matches.count == 1 ? matches[0] : (zone.isDaylightSavingTime(for: before) ? afterOffset : beforeOffset)
         }
-        let seconds = Int64(wall.timeIntervalSince1970.rounded()) - Int64(offset)
-        ticks = (62_135_596_800 + seconds) * 10_000_000 + fractionTicks
-        // Legacy JSONCodec truncated wire dates to milliseconds before HealthKit.
-        date = Date(timeIntervalSince1970: Double(seconds) + Double(fractionTicks / 10_000) / 1000)
+        return offset
     }
 }
 
@@ -72,7 +79,8 @@ enum TandemPumpReports {
             guard let id = pump.assignmentId, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             let latest = pump.maxDateOfEvents.flatMap { PumpTimestamp($0, zone: zone)?.ticks }
                 ?? pump.lastUploadDate.flatMap { PumpTimestamp($0, zone: zone)?.ticks } ?? .min
-            if selected == nil || latest > selected!.latest { selected = (id, latest) }
+            if let selected, selected.latest >= latest { continue }
+            selected = (id, latest)
         }
         guard let selected else { throw DirectTandemError.noPump }
         return selected.id
@@ -105,7 +113,7 @@ enum TandemPumpReports {
         var sourceID: String { "\(eventCode)-\(sequenceGroup ?? 0)-\(sequenceNumber)" }
     }
 
-    private struct Properties: Decodable {
+    private struct Properties: Decodable, Equatable {
         let bolusId: Int64?
         let carbAmount: Decimal?
         let insulinDelivered: Decimal?
@@ -146,40 +154,55 @@ enum TandemPumpReports {
 
     static func samples(_ data: Data, pump: String, zone: TimeZone, window: ClosedRange<Date>) throws -> [SampleDTO] {
         let events = try JSONDecoder().decode(Report.self, from: data).events
-        var seen = Set<SequenceKey>()
+        var indices = [SequenceKey: Int]()
         var points: [Point] = []
         for row in events {
             try Task.checkCancellation()
             guard let event = row.event, let stamp = PumpTimestamp(event.pumpDateTime, zone: zone) else { continue }
             let key = SequenceKey(group: event.sequenceGroup ?? 0, number: event.sequenceNumber)
-            if seen.insert(key).inserted { points.append(Point(event: event, timestamp: stamp)) }
+            if let index = indices[key] {
+                // Provider repeats are normal. Conflicting doses or timestamps
+                // for one sequence must not depend on response ordering.
+                let previous = points[index]
+                guard previous.timestamp.ticks == stamp.ticks, previous.event.eventCode == event.eventCode,
+                      previous.event.eventProperties == event.eventProperties else {
+                    throw DirectTandemError.invalidResponse
+                }
+                continue
+            }
+            indices[key] = points.count
+            points.append(Point(event: event, timestamp: stamp))
         }
+        guard events.isEmpty || !points.isEmpty else { throw DirectTandemError.invalidResponse }
         points.sort {
             if $0.timestamp.ticks != $1.timestamp.ticks { return $0.timestamp.ticks < $1.timestamp.ticks }
+            // Requests must be visible to completions at the same instant.
+            if ($0.event.eventCode == 64) != ($1.event.eventCode == 64) { return $0.event.eventCode == 64 }
             return $0.event.sourceID < $1.event.sourceID
         }
         let tickWindow = utcTicks(window.lowerBound)...utcTicks(window.upperBound)
         var samples = try basalSamples(points: points, pump: pump, window: tickWindow)
-        let inWindow = points.filter { tickWindow.contains($0.timestamp.ticks) }
-        var requests = [Int64: [Point]]()
-        for point in inWindow where point.event.eventCode == 64 {
-            if let id = point.event.eventProperties.bolusId { requests[id, default: []].append(point) }
-        }
+        var requests = [Int64: Point]()
         var linked = Set<String>()
-        for point in inWindow where point.event.eventCode == 20 || point.event.eventCode == 21 {
+        for point in points where tickWindow.contains(point.timestamp.ticks) {
+            try Task.checkCancellation()
             let properties = point.event.eventProperties
-            guard let id = properties.bolusId, let delivered = properties.insulinDelivered else { continue }
+            guard let id = properties.bolusId else { continue }
+            if point.event.eventCode == 64 {
+                // Keep the first source ID at a tie. Reused IDs replace an
+                // earlier request only once their own timestamp is reached.
+                if requests[id]?.timestamp.ticks != point.timestamp.ticks { requests[id] = point }
+                continue
+            }
+            guard point.event.eventCode == 20 || point.event.eventCode == 21,
+                  let delivered = properties.insulinDelivered, delivered >= 0 else { continue }
             if delivered > 0 {
                 samples.append(point.sample(pump: pump, prefix: "tandem-bolus-\(id)", type: "insulin.bolus", value: delivered,
                                             unit: "IU", metadata: ["deliveryReason": "bolus", "bolusId": String(id),
                                             "completionStatusRaw": String(properties.completionStatus ?? 0),
                                             "isExtended": point.event.eventCode == 21 ? "True" : "False"]))
             }
-            guard let candidates = requests[id] else { continue }
-            let latest = candidates.last(where: { $0.timestamp.ticks <= point.timestamp.ticks })?.timestamp.ticks
-            // When multiple requests share a timestamp, preserve first source-ID
-            // order, matching the stable OrderByDescending in the reference.
-            let request = latest.flatMap { ticks in candidates.first(where: { $0.timestamp.ticks == ticks }) } ?? candidates[0]
+            guard let request = requests[id] else { continue }
             if let carbs = request.event.eventProperties.carbAmount, carbs > 0, linked.insert(request.event.sourceID).inserted {
                 samples.append(request.sample(pump: pump, prefix: "tandem-carb-\(id)", type: "nutrition.carbohydrates",
                                               value: carbs, unit: "g", metadata: ["bolusId": String(id)]))
@@ -201,6 +224,7 @@ enum TandemPumpReports {
     private static func basalSamples(points: [Point], pump: String, window: ClosedRange<Int64>) throws -> [StampedSample] {
         var basal: [(point: Point, rate: Decimal, kind: String)] = []
         for point in points {
+            try Task.checkCancellation()
             switch point.event.eventCode {
             case 3:
                 if let rate = point.event.eventProperties.commandedBasalRate { basal.append((point, rate, "BasalRateChange")) }
@@ -214,7 +238,9 @@ enum TandemPumpReports {
             try Task.checkCancellation()
             let begin = start.point.timestamp
             let end = next.point.timestamp
-            guard end.ticks > begin.ticks, end.ticks > window.lowerBound, begin.ticks < window.upperBound else { continue }
+            // A report covers entire local days. Only completed intervals are
+            // eligible, including a full interval crossing the lower boundary.
+            guard end.ticks > begin.ticks, end.ticks > window.lowerBound, end.ticks <= window.upperBound else { continue }
             // Round the duration in hours to 15 significant digits as a Decimal
             // before multiplying, so amounts match the golden fixture.
             let hours = Double(end.ticks - begin.ticks) / 36_000_000_000

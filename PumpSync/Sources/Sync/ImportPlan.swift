@@ -83,7 +83,14 @@ enum ImportPlanner {
             guard sample.unit == (insulin ? "IU" : "g"), !sample.externalId.isEmpty,
                   !sample.value.isNaN, sample.value >= 0,
                   sample.startAt.timeIntervalSince1970.isFinite, sample.endAt.timeIntervalSince1970.isFinite,
-                  sample.startAt <= sample.endAt else { throw HealthImportError.invalidSample }
+                  sample.startAt <= sample.endAt,
+                  sample.endAt <= response.effectiveMaxDate,
+                  // Pump timestamps are truncated to milliseconds after filtering
+                  // by their original 100 ns ticks. Closed basal intervals can
+                  // begin before the lower bound, but must still overlap it.
+                  sample.endAt.timeIntervalSince(response.effectiveMinDate) > -0.001,
+                  sample.type == "insulin.basal" || sample.startAt.timeIntervalSince(response.effectiveMinDate) > -0.001
+            else { throw HealthImportError.invalidSample }
             let converted = insulin ? concentration.appleHealthValue(forPumpReportedValue: sample.value) : sample.value
             guard !converted.isNaN, NSDecimalNumber(decimal: converted).doubleValue.isFinite else { throw HealthImportError.invalidSample }
             let planned = PlannedImportSample(original: sample, convertedValue: converted)

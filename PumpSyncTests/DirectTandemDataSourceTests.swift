@@ -41,6 +41,83 @@ final class DirectTandemDataSourceTests: XCTestCase {
         XCTAssertEqual(narrower.first, actual.first, "Overlapping windows must return the full closed basal interval")
     }
 
+    func testExplicitOffsetOnReportEventIsAppliedOnlyOnce() throws {
+        let data = Data(#"""
+        {"events":[
+          {"eventCode":20,"sequenceNumber":1,"pumpDateTime":"2026-11-01T01:30:00.1234567-04:00","eventProperties":{"bolusId":9,"insulinDelivered":1}},
+          {"eventCode":20,"sequenceNumber":2,"pumpDateTime":"2026-11-01T01:30:00-0500","eventProperties":{"bolusId":10,"insulinDelivered":1}}
+        ]}
+        """#.utf8)
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let samples = try TandemPumpReports.samples(data, pump: "fixture", zone: zone, window: start...end)
+        XCTAssertEqual(samples.count, 2)
+        XCTAssertEqual(samples.first?.startAt, JSONCodec.parseDate("2026-11-01T05:30:00.123Z"))
+        XCTAssertEqual(samples.last?.startAt, JSONCodec.parseDate("2026-11-01T06:30:00Z"))
+    }
+
+    func testPendingBasalEndsOnlyWhenTheNextEventIsInsideTheWindow() throws {
+        let data = Data(#"""
+        {"events":[
+          {"eventCode":3,"sequenceNumber":1,"pumpDateTime":"2026-11-01T08:30:00","eventProperties":{"commandedBasalRate":1}},
+          {"eventCode":279,"sequenceNumber":2,"pumpDateTime":"2026-11-01T09:15:00","eventProperties":{"commandedRate":10}}
+        ]}
+        """#.utf8)
+        let pending = try TandemPumpReports.samples(data, pump: "fixture", zone: .gmt, window: start...end)
+        XCTAssertTrue(pending.isEmpty)
+        let later = end.addingTimeInterval(900)
+        let closed = try TandemPumpReports.samples(data, pump: "fixture", zone: .gmt, window: start...later)
+        XCTAssertEqual(closed.count, 1)
+        XCTAssertEqual(closed.first?.endAt, later)
+        XCTAssertEqual(closed.first?.value, 0.75)
+    }
+
+    func testEarlierCompletionCannotClaimCarbsFromAFutureRequestWithAReusedID() throws {
+        let data = Data(#"""
+        {"events":[
+          {"eventCode":64,"sequenceNumber":2,"pumpDateTime":"2026-11-01T08:40:00","eventProperties":{"bolusId":9,"carbAmount":42}},
+          {"eventCode":20,"sequenceNumber":1,"pumpDateTime":"2026-11-01T08:15:00","eventProperties":{"bolusId":9,"insulinDelivered":1}}
+        ]}
+        """#.utf8)
+        let samples = try TandemPumpReports.samples(data, pump: "fixture", zone: .gmt, window: start...end)
+        XCTAssertEqual(samples.map(\.type), ["insulin.bolus"])
+    }
+
+    func testTiedRequestsUseFirstSourceOrderAndLinkOnlyOnce() throws {
+        let data = Data(#"""
+        {"events":[
+          {"eventCode":64,"sequenceNumber":2,"pumpDateTime":"2026-11-01T08:00:00","eventProperties":{"bolusId":9,"carbAmount":31}},
+          {"eventCode":64,"sequenceNumber":1,"pumpDateTime":"2026-11-01T08:00:00","eventProperties":{"bolusId":9,"carbAmount":12}},
+          {"eventCode":20,"sequenceNumber":3,"pumpDateTime":"2026-11-01T08:00:00","eventProperties":{"bolusId":9,"insulinDelivered":1}},
+          {"eventCode":21,"sequenceNumber":4,"pumpDateTime":"2026-11-01T08:20:00","eventProperties":{"bolusId":9,"insulinDelivered":1}}
+        ]}
+        """#.utf8)
+        let samples = try TandemPumpReports.samples(data, pump: "fixture", zone: .gmt, window: start...end)
+        XCTAssertEqual(samples.filter { $0.type == "nutrition.carbohydrates" }.map(\.value), [12])
+        XCTAssertEqual(samples.filter { $0.type == "insulin.bolus" }.count, 2)
+    }
+
+    func testAnUnreadableReportCannotAdvanceTheImportAsAnEmptySuccess() throws {
+        let empty = Data(#"{"events":[]}"#.utf8)
+        XCTAssertTrue(try TandemPumpReports.samples(empty, pump: "fixture", zone: .gmt, window: start...end).isEmpty)
+        let garbage = Data(#"{"events":[{"sequenceNumber":"bad"},null,{}]}"#.utf8)
+        XCTAssertThrowsError(try TandemPumpReports.samples(garbage, pump: "fixture", zone: .gmt, window: start...end))
+        let badDate = Data(#"""
+        {"events":[{"eventCode":20,"sequenceNumber":1,"pumpDateTime":"2026-11-01T08:10:00+00:00garbage",
+          "eventProperties":{"bolusId":9,"insulinDelivered":1}}]}
+        """#.utf8)
+        XCTAssertThrowsError(try TandemPumpReports.samples(badDate, pump: "fixture", zone: .gmt, window: start...end))
+    }
+
+    func testConflictingPumpSequencesCannotArbitrarilyChooseOneDose() {
+        let data = Data(#"""
+        {"events":[
+          {"eventCode":20,"sequenceNumber":1,"pumpDateTime":"2026-11-01T08:00:00","eventProperties":{"bolusId":9,"insulinDelivered":1}},
+          {"eventCode":20,"sequenceNumber":1,"pumpDateTime":"2026-11-01T08:00:00","eventProperties":{"bolusId":9,"insulinDelivered":2}}
+        ]}
+        """#.utf8)
+        XCTAssertThrowsError(try TandemPumpReports.samples(data, pump: "fixture", zone: .gmt, window: start...end))
+    }
+
     func testMalformedOrIrrelevantRowsDoNotDropOtherSamples() throws {
         var input = String(decoding: try fixture("tandem-pump-events"), as: UTF8.self)
         let malformed: [[String: Any]] = [
