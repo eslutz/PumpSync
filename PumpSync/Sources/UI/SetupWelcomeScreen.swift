@@ -31,10 +31,15 @@ struct SetupWelcomeScreen: View {
       } header: {
         SectionHeader("What syncs")
       } footer: {
-        Label("PumpSync saves your Tandem login in Keychain and sends it only to Tandem.", systemImage: "lock")
-          .foregroundStyle(Color.secondaryText)
-          .fixedSize(horizontal: false, vertical: true)
-          .accessibilityIdentifier("WelcomePrivacy")
+        Label {
+          Text("PumpSync saves your Tandem login in Keychain and sends it only to Tandem.")
+        } icon: {
+          Image(systemName: "lock").accessibilityHidden(true)
+        }
+        .foregroundStyle(Color.secondaryText)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("WelcomePrivacy")
       }
     } actions: {
       SetupPrimaryButton(title: String(localized: "Get started"), action: getStarted)

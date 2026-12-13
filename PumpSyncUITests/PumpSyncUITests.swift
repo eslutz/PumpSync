@@ -1117,6 +1117,9 @@ final class PumpSyncUITests: XCTestCase {
         revealFormControl(element, in: app, above: action)
       }
       XCTAssertTrue(element.exists, name)
+      if name == "WelcomePrivacy" {
+        XCTAssertTrue(element.label.contains("Keychain"), element.debugDescription)
+      }
       XCTAssertLessThanOrEqual(element.frame.maxY, action.frame.minY - 8, "\(name) should end above Get started")
     }
     XCTAssertTrue(action.isHittable)
@@ -1165,10 +1168,15 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(notice.label.contains("Tandem didn’t accept this sign-in"))
     XCTAssertFalse(app.alerts.firstMatch.exists)
     XCTAssertEqual(save.label, "Try again")
-    XCTAssertTrue(app.links["Reset password in Tandem Source"].exists)
     attachScreenshot(named: "setup-connect-rejected", from: app)
+    let reset = app.descendants(matching: .any)["ResetTandemPassword"].firstMatch
+    revealFormControl(reset, in: app, above: save)
+    XCTAssertEqual(reset.label, "Reset password in Tandem Source")
+    XCTAssertTrue(reset.isHittable)
+    XCTAssertGreaterThanOrEqual(reset.frame.height, 44)
+    attachScreenshot(named: "setup-password-reset", from: app)
     // A secure field clears when editing begins again.
-    revealFormControl(password, in: app, above: save)
+    revealFormControl(password, in: app, above: save, searchingUp: true)
     password.tap()
     password.typeText("fixture-only\n")
     XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 5))

@@ -108,7 +108,8 @@ final class TandemAccountDraft {
       if isSetupForm {
         setupError = error as? DirectTandemError == .credentialsRejected
           ? SetupError(title: String(localized: "Tandem didn’t accept this sign-in"),
-                       message: String(localized: "Check the email and password you use for Tandem Source."))
+                       message: String(localized: "Check the email and password you use for Tandem Source."),
+                       suggestsPasswordReset: true)
           : SetupError(title: String(localized: "Couldn’t connect to Tandem"), message: message)
       } else {
         alert = CredentialAlert(title: "Account setup failed", message: message)
@@ -121,6 +122,7 @@ final class TandemAccountDraft {
 struct SetupError: Equatable {
   let title: String
   let message: String
+  var suggestsPasswordReset = false
 }
 
 struct CredentialAlert: Identifiable {

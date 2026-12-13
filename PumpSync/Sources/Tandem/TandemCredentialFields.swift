@@ -8,7 +8,8 @@ struct TandemCredentialFields: View {
   let focusedField: FocusState<CredentialField?>.Binding
   let isSetupForm: Bool
   let usesSavedEmail: Bool
-  private var fieldCaptionColor: Color { draft.setupError == nil ? .secondaryText : .statusNegative }
+  private var offersReset: Bool { isSetupForm && draft.setupError?.suggestsPasswordReset == true }
+  private var fieldCaptionColor: Color { offersReset ? .statusNegative : .secondaryText }
 
   var body: some View {
     Section {
@@ -55,6 +56,15 @@ struct TandemCredentialFields: View {
         .buttonStyle(.borderless)
         .disabled(draft.password.isEmpty)
       }
+      if offersReset {
+        Link(destination: resetPasswordURL) {
+          Text("Reset password in Tandem Source")
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("ResetTandemPassword")
+      }
     } header: {
       if !isSetupForm {
         Text("Tandem Source")
@@ -62,15 +72,11 @@ struct TandemCredentialFields: View {
       }
     } footer: {
       Group {
-        if isSetupForm, draft.setupError != nil {
-          Link(destination: resetPasswordURL) {
-            Text("Reset password in Tandem Source")
-              .frame(maxWidth: .infinity, minHeight: 44)
-              .contentShape(Rectangle())
+        if isSetupForm {
+          if !offersReset {
+            Text(DeviceCopy.setupKeychainNote(DeviceCopy.current))
+              .foregroundStyle(Color.secondaryText)
           }
-        } else if isSetupForm {
-          Text(DeviceCopy.setupKeychainNote(DeviceCopy.current))
-            .foregroundStyle(Color.secondaryText)
         } else if usesSavedEmail {
           Text("PumpSync checks this sign-in with Tandem and saves it in Keychain on this device.")
             .foregroundStyle(Color.secondaryText)

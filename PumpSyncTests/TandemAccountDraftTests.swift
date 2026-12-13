@@ -64,6 +64,20 @@ final class TandemAccountDraftTests: XCTestCase {
     XCTAssertFalse(draft.isShowingPassword)
   }
 
+  func testSetupOffersPasswordResetOnlyForARejectedSignIn() async {
+    let draft = TandemAccountDraft()
+    let credentials = TandemCredentials(username: "other@example.invalid", password: "fixture", region: "us")
+    for failure in [DirectTandemError.credentialsRejected, .unavailable, .serviceUnavailable,
+                    .rateLimited(retryAfter: nil), .accessDenied, .noPump] {
+      let saved = await draft.validateAndSave(
+        credentials, detectingRegion: true, isSetupForm: true,
+        dataSource: DirectImportTestSource(.failure(failure)), credentialStore: store, diagnostics: diagnostics)
+      XCTAssertFalse(saved)
+      XCTAssertEqual(draft.setupError?.suggestsPasswordReset, failure == .credentialsRejected, "\(failure)")
+    }
+    XCTAssertEqual(try store.load()?.username, "pilot@example.com")
+  }
+
   func testDiscardCancelsValidationAndRestoresTheSavedSignIn() async {
     let draft = TandemAccountDraft()
     draft.load(credentialStore: store, diagnostics: diagnostics)
