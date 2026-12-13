@@ -54,26 +54,62 @@ final class NativeDiagnosticsStore {
 
   private let defaults: UserDefaults
   private let directory: URL?
-  private(set) var storageMessage: String?
-  private(set) var entries: [NativeDiagnosticEntry]
+  private enum PendingRecovery { case restore, save }
+  private var recovery: PendingRecovery?
+  private(set) var entries: [NativeDiagnosticEntry] = []
+
+  var storageMessage: String? {
+    switch recovery {
+    case .restore: String(localized: "Performance diagnostics are temporarily unavailable. Existing reports have been preserved.")
+    case .save: String(localized: "Performance diagnostics could not be saved. Existing reports have been preserved.")
+    case nil: nil
+    }
+  }
 
   init(defaults: UserDefaults = .standard, directory: URL? = nil) {
     self.defaults = defaults
     self.directory = directory ?? (defaults === UserDefaults.standard
       ? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("NativeDiagnostics", isDirectory: true) : nil)
-    entries = []
-    if let directory = self.directory, FileManager.default.fileExists(atPath: directory.appendingPathComponent("reports.json").path) {
-      do {
-        let data = try Data(contentsOf: directory.appendingPathComponent("reports.json"))
-        entries = try JSONDecoder().decode([NativeDiagnosticEntry].self, from: data).prefix(Self.maxEntries).map(Self.sanitized)
-      } catch {
-        storageMessage = "Performance diagnostics are temporarily unavailable. Existing reports have been preserved."
-        return
+    restore()
+  }
+
+  /// New installs need no file until the first report arrives. For an existing
+  /// file, repair legacy fields or protection without rewriting every launch.
+  private func restore() {
+    do {
+      if let directory {
+        let file = directory.appendingPathComponent("reports.json")
+        if FileManager.default.fileExists(atPath: file.path) {
+          let loaded = try JSONDecoder().decode([NativeDiagnosticEntry].self, from: Data(contentsOf: file))
+          entries = loaded.prefix(Self.maxEntries).map(Self.sanitized)
+          let protectionIsCurrent = try Self.hasExpectedProtection(file)
+          let excluded = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+          if entries != loaded || !protectionIsCurrent || excluded != true {
+            save()
+          } else if defaults.object(forKey: Self.defaultsKey) != nil {
+            defaults.removeObject(forKey: Self.defaultsKey)
+          }
+          return
+        }
       }
-    } else {
-      entries = Self.load(defaults: defaults).map(Self.sanitized)
+      guard let legacy = defaults.object(forKey: Self.defaultsKey) else { return }
+      guard let data = legacy as? Data else { throw CocoaError(.fileReadCorruptFile) }
+      let loaded = try JSONDecoder().decode([NativeDiagnosticEntry].self, from: data)
+      entries = loaded.prefix(Self.maxEntries).map(Self.sanitized)
+      if directory != nil || entries != loaded { save() }
+    } catch {
+      recovery = .restore
     }
-    save()
+  }
+
+  private static func hasExpectedProtection(_ file: URL) throws -> Bool {
+    let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+#if targetEnvironment(simulator)
+    // Simulator can omit data protection metadata even for a protected write.
+    // Rewriting the file on every launch cannot add that device-only attribute.
+    if attributes[.protectionKey] == nil { return true }
+#endif
+    return attributes[.protectionKey] as? FileProtectionType == .completeUntilFirstUserAuthentication
   }
 
   private static func sanitized(_ entry: NativeDiagnosticEntry) -> NativeDiagnosticEntry {
@@ -85,24 +121,16 @@ final class NativeDiagnosticsStore {
   }
 
   func reloadIfUnavailable() {
-    guard storageMessage != nil, let directory else { return }
-    if !FileManager.default.fileExists(atPath: directory.appendingPathComponent("reports.json").path) {
-      // Initial migration failed before creating a file. The in-memory/legacy
-      // entries are still authoritative and must be retried, not discarded.
-      storageMessage = nil
-      _ = save()
-      return
+    guard let pending = recovery else { return }
+    recovery = nil
+    switch pending {
+    case .restore: restore()
+    case .save: save()
     }
-    do {
-      let data = try Data(contentsOf: directory.appendingPathComponent("reports.json"))
-      let loaded = try JSONDecoder().decode([NativeDiagnosticEntry].self, from: data)
-      entries = loaded.prefix(Self.maxEntries).map(Self.sanitized)
-      storageMessage = nil
-    } catch { /* Preserve inaccessible or malformed reports for a later recovery. */ }
   }
 
   func record(_ entry: NativeDiagnosticEntry) {
-    guard storageMessage == nil else { return }
+    guard recovery == nil else { return }
     let entry = Self.sanitized(entry)
     guard entry.shouldShowInPerformanceLog else { return }
     entries.insert(entry, at: 0)
@@ -113,7 +141,7 @@ final class NativeDiagnosticsStore {
   }
 
   func clear() {
-    guard storageMessage == nil else { return }
+    guard recovery == nil else { return }
     let previous = entries
     entries.removeAll()
     if !save() { entries = previous }
@@ -121,7 +149,7 @@ final class NativeDiagnosticsStore {
 
   @discardableResult
   private func save() -> Bool {
-    guard storageMessage == nil else { return false }
+    guard recovery == nil else { return false }
     do {
       let data = try JSONEncoder().encode(entries)
       if var directory {
@@ -136,20 +164,9 @@ final class NativeDiagnosticsStore {
       }
       return true
     } catch {
-      storageMessage = "Performance diagnostics could not be saved. Existing reports have been preserved."
+      recovery = .save
       return false
     }
-  }
-
-  private static func load(defaults: UserDefaults) -> [NativeDiagnosticEntry] {
-    guard
-      let data = defaults.data(forKey: defaultsKey),
-      let entries = try? JSONDecoder().decode([NativeDiagnosticEntry].self, from: data)
-    else {
-      return []
-    }
-
-    return Array(entries.prefix(maxEntries))
   }
 }
 

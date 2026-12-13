@@ -1,6 +1,34 @@
 import Foundation
 
+/// Retain supported numeric fields and validated metadata instead of full crash payloads.
 struct NativeDiagnosticReport: Codable, Equatable, Sendable {
+  private static let groups: Set<String> = [
+    "timeStampBegin", "timeStampEnd", "cpuMetrics", "memoryMetrics", "diskIOMetrics", "networkTransferMetrics",
+    "applicationTimeMetrics", "applicationLaunchMetrics", "applicationResponsivenessMetrics",
+    "cellularConditionMetrics", "applicationExitMetrics", "gpuMetrics", "displayMetrics", "animationMetrics",
+    "locationActivityMetrics", "crashDiagnostics", "hangDiagnostics", "cpuExceptionDiagnostics",
+    "diskWriteExceptionDiagnostics"
+  ]
+  private static let fields: Set<String> = [
+    "exceptionType", "exceptionCode", "signal", "terminationReason", "callStackTree", "callStacks",
+    "callStackRootFrames", "subFrames", "binaryUUID", "offsetIntoBinaryTextSegment", "address", "threadAttributed",
+    "duration", "totalCPUTime", "totalSampledTime", "writesCaused",
+    "cumulativeCPUTime", "cumulativeGPUTime", "cumulativeForegroundTime", "cumulativeBackgroundTime",
+    "cumulativeHangTime", "cumulativeMemoryResourceLimitTime", "cumulativeLogicalWrites",
+    "cumulativeCellularDownload", "cumulativeCellularUpload", "cumulativeWifiDownload", "cumulativeWifiUpload",
+    "histogrammedTimeToFirstDraw", "histogrammedOptimizedTimeToFirstDraw", "histogrammedExtendedLaunch",
+    "histogrammedApplicationResumeTime", "histogrammedAppLaunchTime", "histogrammedTimeToHang",
+    "histogramNumBuckets", "histogramValue", "histogramBuckets", "bucketStart", "bucketEnd", "bucketCount",
+    "averageSuspendedMemory", "peakMemoryUsage", "averagePixelLuminance", "cumulativeBestAccuracyTime",
+    "cumulativeBestAccuracyForNavigationTime", "cumulativeNearestTenMetersAccuracyTime", "cumulativeHundredMetersAccuracyTime",
+    "cumulativeKilometerAccuracyTime", "cumulativeThreeKilometersAccuracyTime", "averageMemory", "averageValue",
+    "sampleCount", "standardDeviation", "foregroundExitData", "backgroundExitData",
+    "cumulativeNormalAppExitCount", "cumulativeMemoryResourceLimitExitCount", "cumulativeAbnormalExitCount",
+    "cumulativeBadAccessExitCount", "cumulativeIllegalInstructionExitCount", "cumulativeAppWatchdogExitCount",
+    "cumulativeCPUResourceLimitExitCount", "cumulativeBackgroundTaskAssertionTimeoutExitCount",
+    "cumulativeSuspendedWithLockedFileExitCount", "cumulativeMemoryPressureExitCount"
+  ]
+
   let windowStart: Date?
   let windowEnd: Date?
   let measurements: [String: String]
@@ -25,7 +53,6 @@ struct NativeDiagnosticReport: Codable, Equatable, Sendable {
 
   static func make(from payload: Any, windowStart: Date? = nil, windowEnd: Date? = nil) -> NativeDiagnosticReport {
     let source = payload as? [String: Any] ?? [:]
-    let groups: Set<String> = ["timeStampBegin", "timeStampEnd", "cpuMetrics", "memoryMetrics", "diskIOMetrics", "networkTransferMetrics", "applicationTimeMetrics", "applicationLaunchMetrics", "applicationResponsivenessMetrics", "cellularConditionMetrics", "applicationExitMetrics", "gpuMetrics", "displayMetrics", "animationMetrics", "locationActivityMetrics", "crashDiagnostics", "hangDiagnostics", "cpuExceptionDiagnostics", "diskWriteExceptionDiagnostics"]
     var safe = source.filter { groups.contains($0.key) }.compactMapValues(sanitize)
     if let windowStart { safe["timeStampBegin"] = DiagnosticPresentation.exactTime(windowStart) }
     if let windowEnd { safe["timeStampEnd"] = DiagnosticPresentation.exactTime(windowEnd) }
@@ -53,24 +80,7 @@ struct NativeDiagnosticReport: Codable, Equatable, Sendable {
   private static func sanitize(_ value: Any) -> Any? {
     if let number = value as? NSNumber { return number.doubleValue.isFinite ? number : nil }
     if let dictionary = value as? [String: Any] {
-      let fields: Set<String> = [
-        "exceptionType", "exceptionCode", "signal", "terminationReason", "callStackTree", "callStacks", "callStackRootFrames", "subFrames", "binaryUUID", "offsetIntoBinaryTextSegment", "address", "threadAttributed", "duration", "totalCPUTime", "totalSampledTime", "writesCaused",
-        "cumulativeCPUTime", "cumulativeGPUTime", "cumulativeForegroundTime", "cumulativeBackgroundTime",
-        "cumulativeHangTime", "cumulativeMemoryResourceLimitTime", "cumulativeLogicalWrites",
-        "cumulativeCellularDownload", "cumulativeCellularUpload", "cumulativeWifiDownload", "cumulativeWifiUpload",
-        "histogrammedTimeToFirstDraw", "histogrammedOptimizedTimeToFirstDraw", "histogrammedExtendedLaunch",
-        "histogrammedApplicationResumeTime", "histogrammedAppLaunchTime", "histogrammedTimeToHang",
-        "histogramNumBuckets", "histogramValue", "histogramBuckets", "bucketStart", "bucketEnd", "bucketCount",
-        "averageSuspendedMemory", "peakMemoryUsage", "averagePixelLuminance", "cumulativeBestAccuracyTime",
-        "cumulativeBestAccuracyForNavigationTime", "cumulativeNearestTenMetersAccuracyTime", "cumulativeHundredMetersAccuracyTime",
-        "cumulativeKilometerAccuracyTime", "cumulativeThreeKilometersAccuracyTime", "averageMemory", "averageValue",
-        "sampleCount", "standardDeviation", "foregroundExitData", "backgroundExitData",
-        "cumulativeNormalAppExitCount", "cumulativeMemoryResourceLimitExitCount", "cumulativeAbnormalExitCount",
-        "cumulativeBadAccessExitCount", "cumulativeIllegalInstructionExitCount", "cumulativeAppWatchdogExitCount",
-        "cumulativeCPUResourceLimitExitCount", "cumulativeBackgroundTaskAssertionTimeoutExitCount",
-        "cumulativeSuspendedWithLockedFileExitCount", "cumulativeMemoryPressureExitCount"
-      ]
-      return dictionary.filter { fields.contains($0.key) || $0.key.range(of: #"^bucket[0-9]+$"#, options: .regularExpression) != nil }.compactMapValues(sanitize)
+      return dictionary.filter { fields.contains($0.key) || $0.key.wholeMatch(of: /bucket[0-9]+/) != nil }.compactMapValues(sanitize)
     }
     if let array = value as? [Any] { return array.compactMap(sanitize) }
     if let string = value as? String {

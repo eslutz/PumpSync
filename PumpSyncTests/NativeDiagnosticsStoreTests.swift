@@ -75,6 +75,56 @@ final class NativeDiagnosticsStoreTests: XCTestCase {
     XCTAssertTrue(NativeDiagnosticsStore(defaults: defaults).entries.isEmpty)
   }
 
+  func testEmptyLaunchAndUnchangedProtectedReportsDoNotRewriteFiles() throws {
+    let suite = "NativeDiagnosticsStoreTests-\(UUID())"
+    let defaults = UserDefaults(suiteName: suite)!
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+    let file = directory.appendingPathComponent("reports.json")
+    defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: directory) }
+    let store = NativeDiagnosticsStore(defaults: defaults, directory: directory)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+
+    let report = NativeDiagnosticReport.make(from: ["memoryMetrics": ["peakMemoryUsage": "24 MB"]])
+    let entry = NativeDiagnosticEntry(kind: .performance, title: "Performance", summary: "Peak memory",
+                                      appVersion: "1", buildNumber: "2", report: report)
+    store.record(entry)
+    let original = Date(timeIntervalSince1970: 1_800_000)
+    try FileManager.default.setAttributes([.modificationDate: original], ofItemAtPath: file.path)
+    let relaunched = NativeDiagnosticsStore(defaults: defaults, directory: directory)
+    XCTAssertNil(relaunched.storageMessage)
+    XCTAssertEqual(relaunched.entries, [entry])
+    let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+    XCTAssertEqual(attributes[.modificationDate] as? Date, original)
+#if !targetEnvironment(simulator)
+    XCTAssertNotNil(attributes[.protectionKey])
+#endif
+    if attributes[.protectionKey] != nil {
+      XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType, .completeUntilFirstUserAuthentication)
+    }
+    XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+  }
+
+  func testMalformedLegacyReportsRemainAvailableForRecovery() throws {
+    let suite = "NativeDiagnosticsStoreTests-\(UUID())"
+    let defaults = UserDefaults(suiteName: suite)!
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+    let key = "native-diagnostics"
+    defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: directory) }
+    let malformed = Data("incomplete".utf8)
+    defaults.set(malformed, forKey: key)
+    let store = NativeDiagnosticsStore(defaults: defaults, directory: directory)
+    store.reloadIfUnavailable()
+    XCTAssertNotNil(store.storageMessage)
+    XCTAssertEqual(defaults.data(forKey: key), malformed)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("reports.json").path))
+    let recovered = NativeDiagnosticEntry(kind: .hang, title: "Recovered", summary: "Hang", appVersion: "1", buildNumber: "2")
+    defaults.set(try JSONEncoder().encode([recovered]), forKey: key)
+    store.reloadIfUnavailable()
+    XCTAssertNil(store.storageMessage)
+    XCTAssertEqual(store.entries, [recovered])
+    XCTAssertNil(defaults.data(forKey: key))
+  }
+
   func testMetricKitFlattenRedactsSensitiveValues() {
     let flattened = MetricKitDiagnosticsCollector.flatten([
       "diagnosticMetaData": [
