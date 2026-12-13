@@ -551,6 +551,24 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertNil(metadata.metadata.lastRetryAfter)
   }
 
+  func testChangingConcentrationDuringDownloadAppliesOnlyToTheNextImport() async throws {
+    try await prepare(samples: [sample("first")], held: true)
+    coordinator.startManualSync()
+    try await until { await self.source.callCount == 1 }
+    health.concentration = .u200
+    await source.release()
+    try await until { !self.coordinator.hasActiveSyncExecution }
+    XCTAssertEqual(health.savedConcentrations, [.u100])
+    XCTAssertEqual(health.savedSamples.map(\.externalId), ["first"])
+
+    await source.setResult(.success(.init(samples: [sample("first"), sample("second")],
+      effectiveMinDate: boundary.addingTimeInterval(-86400), effectiveMaxDate: boundary, dataSourceMode: .tandemSource)))
+    let next = await coordinator.run(reason: .manual)
+    XCTAssertEqual(next, .completed)
+    XCTAssertEqual(health.savedConcentrations, [.u100, .u200])
+    XCTAssertEqual(health.savedSamples.map(\.externalId), ["second"])
+  }
+
   func testInitialRangeCapturedWhenManualImportStarts() async throws {
     try await prepare()
     metadata.setInitialImportRange(.pastTwoDays)
