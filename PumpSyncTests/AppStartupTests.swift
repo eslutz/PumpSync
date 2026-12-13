@@ -1,9 +1,15 @@
+import AppIntents
 import Security
 import XCTest
 @testable import PumpSync
 
 @MainActor
 final class AppStartupTests: XCTestCase {
+    func testShortcutRequiresLocalUnlockBeforeOpeningPumpSync() {
+        XCTAssertEqual(OpenPumpSyncIntent.authenticationPolicy, IntentAuthenticationPolicy.requiresLocalDeviceAuthentication)
+        XCTAssertEqual(OpenPumpSyncIntent.supportedModes, .foreground(.immediate))
+    }
+
     func testColdBackgroundWakeAndForegroundShareOneOpenEvenWhenTheWakeExpires() async {
         let client = RefreshClientStub()
         let suite = isolatedSuite()
