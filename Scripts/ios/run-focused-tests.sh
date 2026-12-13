@@ -36,20 +36,12 @@ esac
 (( ${#tests[@]} > 0 )) || usage
 
 results_dir="${PUMPSYNC_FOCUSED_RESULTS_DIR:-TestResults/focused-$(date -u +%Y%m%dT%H%M%SZ)}"
-mkdir -p "$results_dir"
+source Scripts/ios/test-session.sh
+prepare_test_results "$results_dir"
 results_dir="$(cd "$results_dir" && pwd)"
 
-device_id=""
-original_content_size=""
-restore_text_size() {
-  if [[ -n "$device_id" && -n "$original_content_size" ]]; then
-    xcrun simctl ui "$device_id" content_size "$original_content_size" >/dev/null 2>&1 || true
-  fi
-}
-trap restore_text_size EXIT
-
 device_id="$(bash Scripts/ios/select-compact-simulator.sh)"
-original_content_size="$(xcrun simctl ui "$device_id" content_size)"
+preserve_simulator_text_size "$device_id"
 xcrun simctl ui "$device_id" content_size "$text_size"
 
 {
@@ -92,4 +84,5 @@ if any(c != expected for c in native) or any(pair != (expected, expected) for pa
 if native or feedback:
     print(f"Verified actual UIKit Dynamic Type category: {expected}")
 PYCODE
+restore_simulator_text_size
 echo "Focused rerun passed. Evidence: $results_dir"

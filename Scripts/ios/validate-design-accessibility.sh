@@ -8,14 +8,14 @@ if (( $# != 1 )); then
 fi
 device_id="$1"
 results_dir="${PUMPSYNC_DESIGN_RESULTS_DIR:-TestResults/design-type-$(date -u +%Y%m%dT%H%M%SZ)}"
-mkdir -p "$results_dir"
+source Scripts/ios/test-session.sh
+prepare_test_results "$results_dir"
 results_dir="$(cd "$results_dir" && pwd)"
 derived_data_path="${PUMPSYNC_DESIGN_DERIVED_DATA:-$results_dir/DerivedData}"
-original_size="$(xcrun simctl ui "$device_id" content_size)"
-trap 'xcrun simctl ui "$device_id" content_size "$original_size" >/dev/null 2>&1 || true' EXIT
+preserve_simulator_text_size "$device_id"
 xcodebuild -version > "$results_dir/environment.txt"
 xcrun simctl list devices available --json > "$results_dir/devices.json"
-git ls-files -z --cached --others --exclude-standard -- PumpSync PumpSyncTests PumpSyncUITests project.yml PumpSync.xcodeproj Scripts/ios/validate-design-accessibility.sh \
+git ls-files -z --cached --others --exclude-standard -- PumpSync PumpSyncTests PumpSyncUITests project.yml PumpSync.xcodeproj Scripts/ios/test-session.sh Scripts/ios/validate-design-accessibility.sh Scripts/ios/run-tests.sh Scripts/validate-swift.sh \
   | xargs -0 shasum -a 256 > "$results_dir/source-hashes.txt"
 export PUMPSYNC_TEST_DESTINATION="platform=iOS Simulator,id=$device_id"
 # A successful UI test under a stale simulator setting does not check the requested layout.
@@ -43,4 +43,5 @@ for setting in extra-small:XS small:S medium:M large:L extra-large:XL extra-extr
   xcrun xcresulttool get test-results summary --path "$results_dir/$size.xcresult" > "$results_dir/$size-summary.json"
 done
 shasum -a 256 -c "$results_dir/source-hashes.txt" > "$results_dir/source-verification.txt"
+restore_simulator_text_size
 echo "All twelve text categories passed. Evidence: $results_dir"
