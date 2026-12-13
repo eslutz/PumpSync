@@ -10,8 +10,12 @@ final class NativeRefactorUITests: XCTestCase {
     func testToolbarSyncActionAndDetailsContainOrderedCounts() {
         let app = fixture()
         let progress = app.buttons["RecentSyncRow0"]
-        let action = app.buttons["SyncNowButton"]
-        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        let action = app.syncNowAction
+        XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        // At accessibility sizes the form may not create the first history
+        // row until the user scrolls. Verify the row and toolbar together.
+        revealEnd(of: progress, in: app, minimumVisibleHeight: UIFont.preferredFont(forTextStyle: .body).lineHeight)
+        XCTAssertTrue(action.isHittable)
         XCTAssertLessThan(action.frame.midY, progress.frame.minY)
         XCTAssertFalse(app.staticTexts["Insulin concentration"].exists)
         XCTAssertFalse(app.staticTexts["SyncRecordsReceived"].exists)
@@ -19,9 +23,24 @@ final class NativeRefactorUITests: XCTestCase {
         open("RecentSyncRow0", app: app)
         let received = app.staticTexts["SyncRecordsReceived"]
         let saved = app.staticTexts["SyncSamplesSaved"]
-        XCTAssertTrue(received.waitForExistence(timeout: 5))
-        XCTAssertTrue(saved.exists)
+        XCTAssertTrue(app.navigationBars["Sync details"].waitForExistence(timeout: 5))
+        let lineHeight = UIFont.preferredFont(forTextStyle: .body).lineHeight
+        revealEnd(of: received, in: app, minimumVisibleHeight: lineHeight)
+        XCTAssertEqual(received.label, "Received from Tandem, 48")
+        // Bring both rows into the accessibility tree before comparing their
+        // coordinates. A full swipe can recycle the first row at large sizes.
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<8 {
+            if saved.exists { break }
+            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTAssertTrue(received.exists && saved.exists)
         XCTAssertLessThan(received.frame.minY, saved.frame.minY)
+        revealEnd(of: saved, in: app, minimumVisibleHeight: lineHeight)
+        XCTAssertEqual(saved.label, "Saved to Apple Health, 48")
+        capture("native-ordered-counts", app: app)
         settings(app)
         open("InsulinConcentrationLink", app: app)
         XCTAssertTrue(app.navigationBars["Insulin concentration"].waitForExistence(timeout: 3))
@@ -185,7 +204,8 @@ final class NativeRefactorUITests: XCTestCase {
         open("EditSavedTandemAccount", app: app)
         XCTAssertTrue(app.secureTextFields["Tandem password"].waitForExistence(timeout: 5))
         assertReadableText("PumpSync checks this sign-in with Tandem and saves it in Keychain on this device.",
-            app: app, bodyLineHeight: bodyLineHeight, evidenceName: "native-typography-tandem-instructions")
+            app: app, bodyLineHeight: bodyLineHeight, evidenceName: "native-typography-tandem-instructions",
+            above: app.buttons["ConnectTandemButton"])
         // Editing hides Back: Cancel returns to Manage connection first.
         let cancel = app.navigationBars.buttons["Cancel"].firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 3))
@@ -291,9 +311,9 @@ final class NativeRefactorUITests: XCTestCase {
     }
 
     private func assertReadableText(_ text: String, app: XCUIApplication,
-        bodyLineHeight: CGFloat, evidenceName: String) {
+        bodyLineHeight: CGFloat, evidenceName: String, above pinnedAction: XCUIElement? = nil) {
         let element = app.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch
-        revealEnd(of: element, in: app, minimumVisibleHeight: bodyLineHeight)
+        revealEnd(of: element, in: app, minimumVisibleHeight: bodyLineHeight, above: pinnedAction)
         XCTAssertEqual(element.label, text)
         // SwiftUI reports pixel-aligned frames. On 27.2 a single body line measures
         // 20.33 or 20.5 pt against a fractional 20.64 pt minimum.
@@ -307,7 +327,9 @@ final class NativeRefactorUITests: XCTestCase {
         capture(evidenceName, app: app)
     }
 
-    private func revealEnd(of element: XCUIElement, in app: XCUIApplication, minimumVisibleHeight: CGFloat) {
+    private func revealEnd(of element: XCUIElement, in app: XCUIApplication, minimumVisibleHeight: CGFloat,
+                           above pinnedAction: XCUIElement? = nil) {
+        if let pinnedAction { XCTAssertTrue(pinnedAction.waitForExistence(timeout: 5)) }
         // A paragraph can be taller than a compact screen at maximum text size.
         // Verify its final line is reachable rather than requiring the entire
         // paragraph to fit onscreen or treating native wrapping as clipping.
@@ -323,7 +345,8 @@ final class NativeRefactorUITests: XCTestCase {
             let action = app.buttons["SyncNowButton"]
             let isTopAction = action.exists && action.frame.midY < app.frame.midY
             let top = isTopAction ? max(navigationBottom, action.frame.maxY) : navigationBottom
-            let bottom = action.exists && !isTopAction ? min(tabsTop, action.frame.minY) : tabsTop
+            let visibleBottom = action.exists && !isTopAction ? min(tabsTop, action.frame.minY) : tabsTop
+            let bottom = pinnedAction.map { min(visibleBottom, $0.frame.setupContentMaxY) } ?? visibleBottom
             if element.exists {
                 let frame = element.frame
                 let finalLineHeight = min(minimumVisibleHeight, frame.height)

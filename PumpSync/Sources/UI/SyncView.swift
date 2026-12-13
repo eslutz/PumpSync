@@ -75,7 +75,7 @@ struct SyncView: View {
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) { syncNowButton(now: now, state: state) }
     }
-    .keepsSyncActionVisible()
+    .keepsNavigationActionsVisible()
   }
 
   @ViewBuilder
@@ -257,18 +257,5 @@ struct SyncView: View {
     if !hasValidatedCredentials { return String(localized: "Sign in to your Tandem account to sync your pump history.") }
     if !hasAnyHealthWritePermission { return String(localized: "Enable at least one Apple Health write permission before syncing.") }
     return nil
-  }
-}
-
-private extension View {
-  /// Keep the primary action accessible when the system would otherwise
-  /// minimize the navigation bar while scrolling through history.
-  @ViewBuilder
-  func keepsSyncActionVisible() -> some View {
-    if #available(iOS 27, *) {
-      toolbarMinimizationBehavior(.never, for: .navigationBar)
-    } else {
-      self
-    }
   }
 }

@@ -42,6 +42,7 @@ struct TandemCredentialForm: View {
           }
         }
       }
+      .keepsNavigationActionsVisible(isEditing)
       // A shared draft outlives this view: Settings discards it when its page is left, so an edit survives the page
       // being rebuilt in the other container on resize.
       .task(id: profileRevision) {
