@@ -25,6 +25,7 @@ final class SyncExecutionLease: Sendable {
 struct SyncIntent {
   let operationID: UUID
   let trigger: SyncTriggerReason
+  let startedAt: Date
   let context: ImportSessionSnapshot?
   let concentration: InsulinConcentration
   let initialRange: InitialImportRange

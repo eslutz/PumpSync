@@ -461,7 +461,8 @@ final class SyncCoordinatorTests: XCTestCase {
     guard case .failed(let failure) = coordinator.dashboardState else { return XCTFail("Lost the latest failure") }
     XCTAssertEqual(failure.retryAfter, deadline)
     coordinator.startManualSync()
-    coordinator.retry()
+    let manual = await coordinator.run(reason: .manual)
+    XCTAssertEqual(manual, .deferred(.rateLimited))
     let foreground = await coordinator.reconcileForegroundRecovery()
     let background = await coordinator.run(reason: .background, lease: grant())
     XCTAssertEqual(foreground, .deferred(.rateLimited))
@@ -585,6 +586,65 @@ final class SyncCoordinatorTests: XCTestCase {
     let rejected = await lateRejection.value
     XCTAssertEqual(rejected, .contextReplaced)
     XCTAssertTrue(account.hasValidatedCredentials)
+  }
+
+  func testBackgroundTimeCannotAuthorizeAManualFirstImportOrAppOpen() async throws {
+    try prepare(samples: [sample("wrong-trigger")])
+    coordinator.setForegroundActive(false)
+    let manual = await coordinator.run(reason: .manual, lease: grant())
+    let appOpen = await coordinator.run(reason: .appOpen, lease: grant())
+    let scheduled = await coordinator.run(reason: .background, lease: SyncExecutionLease(kind: .foreground))
+    XCTAssertEqual(manual, .deferred(.executionLeaseExpired))
+    XCTAssertEqual(appOpen, .deferred(.executionLeaseExpired))
+    XCTAssertEqual(scheduled, .deferred(.executionLeaseExpired))
+    let calls = await source.callCount
+    XCTAssertEqual(calls, 0)
+    XCTAssertTrue(health.savedSamples.isEmpty)
+    XCTAssertTrue(coordinator.attemptStore.history.isEmpty)
+    XCTAssertNil(metadata.metadata.lastSuccessfulSyncAt)
+    XCTAssertNil(metadata.metadata.syncWatermark)
+  }
+
+  func testForegroundButtonTakesOverACancelledBackgroundWaiterWithoutRestarting() async throws {
+    try prepare(samples: [sample("one")], held: true)
+    let owner = TandemSyncOwner(accountId: try XCTUnwrap(account.accountId))
+    let old = Date().addingTimeInterval(-AppConstants.automaticSyncInterval - 1)
+    metadata.recordSuccess(sampleCount: 0, importedCount: 0, completedAt: old, watermark: old, owner: owner)
+    let lease = grant()
+    let background = Task { await coordinator.run(reason: .background, lease: lease) }
+    try await until { await self.source.callCount == 1 }
+    coordinator.startManualSync()
+    coordinator.startManualSync()
+    background.cancel()
+    await source.release()
+    let result = await background.value
+    XCTAssertEqual(result, .canceled)
+    try await until { !self.coordinator.hasActiveSyncExecution }
+    let calls = await source.callCount
+    XCTAssertEqual(calls, 1)
+    XCTAssertEqual(health.savedConcentrations, [.u100])
+    XCTAssertEqual(metadata.metadata.lastImportedCount, 1)
+    XCTAssertEqual(coordinator.attemptStore.history.count, 1)
+    XCTAssertFalse(lease.isValid)
+  }
+
+  func testLeavingTheForegroundRevokesEveryManualTapButNotTheNextImport() async throws {
+    try prepare(samples: [sample("one")], held: true)
+    coordinator.startManualSync()
+    coordinator.startManualSync()
+    try await until { await self.source.callCount == 1 }
+    coordinator.setForegroundActive(false)
+    await source.release()
+    try await until { !self.coordinator.hasActiveSyncExecution }
+    XCTAssertTrue(health.savedSamples.isEmpty)
+    XCTAssertNil(metadata.metadata.syncWatermark)
+    coordinator.setForegroundActive(true)
+    coordinator.startManualSync()
+    try await until { !self.coordinator.hasActiveSyncExecution }
+    let calls = await source.callCount
+    XCTAssertEqual(calls, 2)
+    XCTAssertEqual(health.savedConcentrations, [.u100])
+    XCTAssertEqual(metadata.metadata.lastImportedCount, 1)
   }
 
   func testCoalescedWaitersKeepDownloadAliveAfterInitialForegroundLeaseEnds() async throws {

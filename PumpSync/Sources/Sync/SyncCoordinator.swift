@@ -135,10 +135,7 @@ final class SyncCoordinator {
   private let syncMetadataStore: SyncMetadataStore
   private let diagnostics: DiagnosticsLogStore?
   let attemptStore: SyncAttemptStore
-  private var syncTask: Task<SyncRunOutcome, Never>?
-  private var syncOperationID: UUID?
-  private var syncPreparation: SyncProgress?
-  private var syncWaiters: [UUID: [UUID: SyncExecutionLease]] = [:]
+  private var execution: SyncExecution?
   private var foregroundActive = false
   // Results remain available in the Sync screen until another operation or explicit recovery.
   private(set) var operationState: SyncOperationState = .idle
@@ -219,23 +216,13 @@ final class SyncCoordinator {
     }
   }
 
-  private(set) var activeInitialImportRange: InitialImportRange?
-
-  /// Includes foreground recovery and freshness evaluation before visible syncing.
-  var hasActiveSyncExecution: Bool { syncTask != nil }
+  var hasActiveSyncExecution: Bool { execution != nil }
 
   var isSyncing: Bool {
     if case .running = operationState {
       return true
     }
     return false
-  }
-
-  var syncPhase: SyncPhase? {
-    guard case .running(let progress) = operationState else {
-      return nil
-    }
-    return progress.phase
   }
 
 #if DEBUG
@@ -312,66 +299,28 @@ final class SyncCoordinator {
 
   func startManualSync() {
     guard foregroundActive else { return }
-    let lease = SyncExecutionLease(kind: .foreground)
-    let task: Task<SyncRunOutcome, Never>
-    if let existing = syncTask {
-      guard !existing.isCancelled else { return }
-      task = existing
-    } else {
-      guard let created = makeSyncTask(reason: .manual) else { return }
-      task = created
-    }
-    guard let operationID = syncOperationID else { return }
-    let waiterID = UUID()
-    syncWaiters[operationID, default: [:]][waiterID] = lease
-    showSyncProgress()
-    Task { _ = await awaitSyncTask(task, operationID: operationID, waiterID: waiterID, lease: lease, trigger: .manual) }
+    let active = execution ?? startSync(reason: .manual)
+    active?.retainForForeground()
   }
 
   func setForegroundActive(_ active: Bool) {
     foregroundActive = active
-    guard !active, let operationID = syncOperationID else { return }
-    if let waiters = syncWaiters[operationID] {
-      for lease in waiters.values where lease.kind == .foreground { lease.revoke() }
-    }
-    if !hasExecutionLease(operationID) { syncTask?.cancel() }
-  }
-
-  func retry() {
-    guard case .failed(let failure) = dashboardState,
-          failure.recovery == .retry || failure.recovery == .waitAndRetry else {
-      return
-    }
-    startManualSync()
-  }
-
-  func dismissResult() {
-    switch operationState {
-    case .succeeded, .failed:
-      operationState = .idle
-    case .idle, .running:
-      break
-    }
-  }
-
-  @discardableResult
-  func sync(reason: SyncTriggerReason, lease: SyncExecutionLease? = nil) async -> Bool {
-    await run(reason: reason, lease: lease).succeeded
+    if !active { execution?.leaveForeground() }
   }
 
   /// All triggers share one execution and retain their individual leases.
   /// Canceling one caller cannot cancel work still owned by another caller.
   func run(reason: SyncTriggerReason, lease: SyncExecutionLease? = nil) async -> SyncRunOutcome {
     guard !Task.isCancelled else { return .canceled }
-    guard reason != .background || lease?.kind == .background else { return .deferred(.executionLeaseExpired) }
     let lease = lease ?? SyncExecutionLease(kind: .foreground)
-    guard lease.isValid, lease.kind != .foreground || foregroundActive else { return .deferred(.executionLeaseExpired) }
-    if let previous = syncTask, previous.isCancelled {
+    guard lease.kind == (reason == .background ? .background : .foreground),
+          lease.isValid, lease.kind != .foreground || foregroundActive else { return .deferred(.executionLeaseExpired) }
+    if let previous = execution?.task, previous.isCancelled {
       _ = await previous.value
       guard !Task.isCancelled else { return .canceled }
       guard lease.isValid, lease.kind != .foreground || foregroundActive else { return .deferred(.executionLeaseExpired) }
     }
-    if let syncTask { return await awaitSyncTask(syncTask, lease: lease, trigger: reason) }
+    if let execution { return await execution.result(for: lease) }
     reconcileHistoryOwner()
     if isRateLimited { return .deferred(.rateLimited) }
     if isAwaitingSetup(for: reason) { return .deferred(.awaitingSetup) }
@@ -380,39 +329,13 @@ final class SyncCoordinator {
        (0..<AppConstants.automaticSyncInterval).contains(Date().timeIntervalSince(success)) {
       return .skippedFresh
     }
-    guard let task = makeSyncTask(reason: reason) else { return .failed }
-    return await awaitSyncTask(task, lease: lease, trigger: reason)
-  }
-
-  private func awaitSyncTask(
-    _ task: Task<SyncRunOutcome, Never>, operationID: UUID? = nil, waiterID: UUID = UUID(), lease: SyncExecutionLease, trigger: SyncTriggerReason
-  ) async -> SyncRunOutcome {
-    guard let operationID = operationID ?? syncOperationID else { return .contextReplaced }
-    syncWaiters[operationID, default: [:]][waiterID] = lease
-    if trigger == .manual { showSyncProgress() }
-    defer { removeSyncWaiter(waiterID, operationID: operationID) }
-    return await withTaskCancellationHandler(operation: {
-      let result = await task.value
-      if Task.isCancelled || result == .canceled { return .canceled }
-      guard lease.isValid else { return lease.kind == .foreground ? .canceled : .deferred(.executionLeaseExpired) }
-      return result
-    }, onCancel: {
-      lease.revoke()
-      Task { @MainActor [weak self] in
-        guard let self else { return }
-        self.removeSyncWaiter(waiterID, operationID: operationID)
-        if self.syncOperationID == operationID, !self.hasExecutionLease(operationID) { task.cancel() }
-      }
-    })
+    guard let execution = startSync(reason: reason) else { return .failed }
+    return await execution.result(for: lease)
   }
 
   private func hasExecutionLease(_ operationID: UUID) -> Bool {
-    syncWaiters[operationID]?.values.contains(where: { $0.isValid }) == true
-  }
-
-  private func removeSyncWaiter(_ waiterID: UUID, operationID: UUID) {
-    syncWaiters[operationID]?.removeValue(forKey: waiterID)
-    if syncWaiters[operationID]?.isEmpty == true { syncWaiters[operationID] = nil }
+    guard let execution, execution.id == operationID else { return false }
+    return execution.hasValidLease
   }
 
   /// Choosing a concentration or history range is not consent to start the first import.
@@ -428,54 +351,42 @@ final class SyncCoordinator {
     return deadline > Date()
   }
 
-  private func makeSyncTask(reason: SyncTriggerReason) -> Task<SyncRunOutcome, Never>? {
-    guard syncTask == nil, !isSyncing else { return nil }
-#if DEBUG
-    if AppPreviewDemo.isEnabled { return makePreviewDemoTask(reason: reason) }
-#endif
+  private func startSync(reason: SyncTriggerReason) -> SyncExecution? {
+    guard execution == nil, !isSyncing else { return nil }
     reconcileHistoryOwner()
     guard !isRateLimited, !isAwaitingSetup(for: reason),
           let concentration = healthKitService.concentration else { return nil }
+
     let metadata = syncMetadataStore.metadata
-    let range = metadata.initialImportRange
-    activeInitialImportRange = metadata.lastSuccessfulSyncAt == nil ? range : nil
-    syncPreparation = SyncProgress(phase: .preparing, trigger: reason, startedAt: Date())
-    showSyncProgress()
-    let operationID = UUID()
-    let intent = SyncIntent(operationID: operationID, trigger: reason,
-      context: credentialStore.currentImportSnapshot, concentration: concentration, initialRange: range)
-    attemptStore.begin(operationID: operationID, trigger: reason, historyScopeID: syncMetadataStore.metadata.historyScopeID)
+    let intent = SyncIntent(operationID: UUID(), trigger: reason, startedAt: Date(),
+      context: credentialStore.currentImportSnapshot, concentration: concentration, initialRange: metadata.initialImportRange)
+    operationState = .running(SyncProgress(phase: .preparing, trigger: reason, startedAt: intent.startedAt))
+    attemptStore.begin(operationID: intent.operationID, trigger: reason,
+                       at: intent.startedAt, historyScopeID: metadata.historyScopeID)
     let task = Task { @MainActor [weak self] in
       guard let self else { return SyncRunOutcome.canceled }
       let result = await self.performSync(intent: intent)
       if case .failed = result, case .failed(let failure) = self.operationState {
-        self.attemptStore.recordFailureKind(operationID: operationID, kind: failure.displayKind)
+        self.attemptStore.recordFailureKind(operationID: intent.operationID, kind: failure.displayKind)
       }
-      self.attemptStore.finish(operationID: operationID, result: result)
-      if self.syncOperationID == operationID {
-        self.syncTask = nil
-        self.syncOperationID = nil
-        self.syncPreparation = nil
-        self.activeInitialImportRange = nil
-      }
+      self.attemptStore.finish(operationID: intent.operationID, result: result)
+      if self.execution?.id == intent.operationID { self.execution = nil }
       return result
     }
-    syncOperationID = operationID
-    syncTask = task
-    return task
-  }
-
-  private func showSyncProgress() {
-    guard !isSyncing, let syncPreparation else { return }
-    operationState = .running(syncPreparation)
+    let active = SyncExecution(id: intent.operationID, task: task)
+    execution = active
+    return active
   }
 
   private func performSync(intent: SyncIntent) async -> SyncRunOutcome {
     let reason = intent.trigger
     let concentration = intent.concentration
-    guard let startedAt = syncPreparation?.startedAt else { return .failed }
+    let startedAt = intent.startedAt
 
     if let stopped = stoppedOutcome(intent) { recordCancellation(reason: reason); return stopped }
+#if DEBUG
+    if AppPreviewDemo.isEnabled { return await performPreviewDemo(intent) }
+#endif
 
     // A background launch has no view lifecycle to refresh permission state,
     // so refresh it here rather than relying on a view's .task/.onAppear.
@@ -543,18 +454,15 @@ final class SyncCoordinator {
         window: DateInterval(start: plan.effectiveMinDate, end: plan.effectiveMaxDate),
         returned: plan.downloadedRecordCount, duplicates: plan.downloadedRecordCount - unseenSamples.count
       )
-      // Record only what Apple Health confirmed: save() drops samples whose
-      // per-type permission is missing, and marking those imported would
-      // permanently lose them because a
-      // later permission grant could never backfill an already-ledgered
-      // sample.
+      // Only record confirmed writes. Records skipped for lack of permission
+      // must stay eligible if the person later grants that permission.
       operationState = .running(SyncProgress(phase: .updatingHealth, trigger: reason, startedAt: startedAt))
       attemptStore.advance(operationID: intent.operationID, stage: .updatingHealth)
       recordBackgroundStage(.updatingHealth, startedAt: startedAt, reason: reason)
       try checkExecution(intent)
       guard let current = credentialStore.currentImportSnapshot else { throw HealthImportError.staleContext }
       let batch = try HealthImportPolicy.authorize(plan: plan.selectingSamples(unseenSamples), current: current, executionIsValid: { [weak self] in
-        self?.syncOperationID == intent.operationID && self?.hasExecutionLease(intent.operationID) == true
+        self?.hasExecutionLease(intent.operationID) == true
       })
       attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .healthSaveStarted)
       let writtenSamples = try await healthKitService.save(batch: batch)
@@ -698,53 +606,44 @@ final class SyncCoordinator {
 
 #if DEBUG
 extension SyncCoordinator {
-  /// App Store preview recordings: walks the real status card through each stage and
-  /// records the attempt history, without Tandem, HealthKit or the import ledger.
-  fileprivate func makePreviewDemoTask(reason: SyncTriggerReason) -> Task<SyncRunOutcome, Never>? {
-    let metadata = syncMetadataStore.metadata
-    let isFirstImport = metadata.lastSuccessfulSyncAt == nil
-    let range = metadata.initialImportRange
-    activeInitialImportRange = isFirstImport ? range : nil
-    let startedAt = Date()
-    syncPreparation = SyncProgress(phase: .preparing, trigger: reason, startedAt: startedAt)
-    showSyncProgress()
-    let operationID = UUID()
-    attemptStore.begin(operationID: operationID, trigger: reason, at: startedAt, historyScopeID: metadata.historyScopeID)
-    let count = isFirstImport ? AppPreviewDemo.firstImportCount(range: range, now: startedAt)
-                              : AppPreviewDemo.followUpRecordCount
-    let windowStart = isFirstImport ? range.minimumDate(relativeTo: startedAt)
-                                    : (metadata.lastSuccessfulSyncAt ?? startedAt)
-    let task = Task { @MainActor [weak self] in
-      guard let self else { return SyncRunOutcome.canceled }
-      try? await Task.sleep(for: .seconds(AppPreviewDemo.preparingSeconds))
-      self.operationState = .running(SyncProgress(phase: .downloading, trigger: reason, startedAt: startedAt))
-      self.attemptStore.advance(operationID: operationID, stage: .downloading)
-      try? await Task.sleep(for: .seconds(AppPreviewDemo.downloadingSeconds))
-      self.syncMetadataStore.recordAttempt()
-      self.attemptStore.recordRetrieval(operationID: operationID,
-                                        window: DateInterval(start: min(windowStart, startedAt), end: startedAt),
-                                        returned: count, duplicates: 0)
-      self.operationState = .running(SyncProgress(phase: .updatingHealth, trigger: reason, startedAt: startedAt))
-      self.attemptStore.advance(operationID: operationID, stage: .updatingHealth)
-      try? await Task.sleep(for: .seconds(AppPreviewDemo.savingSeconds))
-      self.attemptStore.recordCounts(operationID: operationID, returned: count, imported: count, permissionSkipped: 0)
-      let completedAt = Date()
-      if count > 0 { self.syncMetadataStore.recordSavedRecords() }
-      if let accountId = self.credentialStore.accountId {
-        self.syncMetadataStore.recordSuccess(sampleCount: count, importedCount: count, completedAt: completedAt,
-                                             watermark: completedAt, owner: TandemSyncOwner(accountId: accountId))
-      }
-      self.attemptStore.finish(operationID: operationID, outcome: .completed, reason: .completed, at: completedAt)
-      self.operationState = .succeeded(SyncCompletion(received: count, saved: count, completedAt: completedAt))
-      self.syncTask = nil
-      self.syncOperationID = nil
-      self.syncPreparation = nil
-      self.activeInitialImportRange = nil
-      return .completed
+  /// App Store preview recordings use the same execution lifecycle, without
+  /// accessing Tandem, HealthKit or the import ledger.
+  private func performPreviewDemo(_ intent: SyncIntent) async -> SyncRunOutcome {
+    let startedAt = intent.startedAt
+    let operationID = intent.operationID
+    let lastSuccess = syncMetadataStore.metadata.lastSuccessfulSyncAt
+    let count = lastSuccess == nil ? AppPreviewDemo.firstImportCount(range: intent.initialRange, now: startedAt)
+                                   : AppPreviewDemo.followUpRecordCount
+    let windowStart = lastSuccess ?? intent.initialRange.minimumDate(relativeTo: startedAt)
+
+    do {
+      try await Task.sleep(for: .seconds(AppPreviewDemo.preparingSeconds))
+      operationState = .running(SyncProgress(phase: .downloading, trigger: intent.trigger, startedAt: startedAt))
+      attemptStore.advance(operationID: operationID, stage: .downloading)
+      try await Task.sleep(for: .seconds(AppPreviewDemo.downloadingSeconds))
+      syncMetadataStore.recordAttempt()
+      attemptStore.recordRetrieval(operationID: operationID,
+                                    window: DateInterval(start: min(windowStart, startedAt), end: startedAt),
+                                    returned: count, duplicates: 0)
+      operationState = .running(SyncProgress(phase: .updatingHealth, trigger: intent.trigger, startedAt: startedAt))
+      attemptStore.advance(operationID: operationID, stage: .updatingHealth)
+      try await Task.sleep(for: .seconds(AppPreviewDemo.savingSeconds))
+      try checkExecution(intent)
+    } catch {
+      recordCancellation(reason: intent.trigger)
+      return .canceled
     }
-    syncOperationID = operationID
-    syncTask = task
-    return task
+    guard let context = intent.context, context == credentialStore.currentImportSnapshot else {
+      operationState = .idle
+      return .contextReplaced
+    }
+    let completedAt = Date()
+    attemptStore.recordCounts(operationID: operationID, returned: count, imported: count, permissionSkipped: 0)
+    if count > 0 { syncMetadataStore.recordSavedRecords() }
+    syncMetadataStore.recordSuccess(sampleCount: count, importedCount: count, completedAt: completedAt,
+                                    watermark: completedAt, owner: TandemSyncOwner(accountId: context.accountId))
+    operationState = .succeeded(SyncCompletion(received: count, saved: count, completedAt: completedAt))
+    return .completed
   }
 }
 #endif

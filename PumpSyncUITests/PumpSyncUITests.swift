@@ -929,6 +929,27 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "first-import-in-progress", from: running)
   }
 
+  func testFirstImportButtonFinishesOneDemoAttemptAndEnablesTheNextSync() {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync", "--pumpsync-app-preview"])
+    let start = app.buttons["SyncNowButton"]
+    XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 8))
+    XCTAssertEqual(start.label, "Start first import")
+    XCTAssertFalse(app.buttons["RecentSyncRow0"].exists)
+    start.tap()
+    let first = app.buttons["RecentSyncRow0"]
+    XCTAssertTrue(first.waitForExistence(timeout: 20))
+    XCTAssertTrue(first.label.contains("6 records saved"), first.label)
+    XCTAssertFalse(app.buttons["RecentSyncRow1"].exists)
+    let again = app.buttons["SyncNowButton"]
+    XCTAssertTrue(again.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    XCTAssertEqual(again.label, "Sync now")
+    again.tap()
+    XCTAssertTrue(app.buttons["RecentSyncRow1"].waitForExistence(timeout: 20))
+    XCTAssertFalse(app.buttons["RecentSyncRow2"].exists)
+    XCTAssertTrue(again.isEnabled)
+    attachScreenshot(named: "two-manual-imports", from: app)
+  }
+
   func testMinimumHitTargetAcceptsOnlyFloatingPointPrecisionError() {
     XCTAssertTrue(meetsMinimumHitTargetDimension(CGFloat(44).nextDown))
     XCTAssertTrue(meetsMinimumHitTargetDimension(43.999999999999986))
