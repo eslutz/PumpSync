@@ -42,17 +42,23 @@ final class NativeRefactorUITests: XCTestCase {
         developer(app)
         open("devicePerformanceLogLink", app: app)
         open("Performance metrics", app: app)
-        XCTAssertTrue(app.staticTexts["Measurements"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["CPU time"].exists)
+        assertReadableText("This report may include multiple syncs.", app: app,
+            bodyLineHeight: UIFont.preferredFont(forTextStyle: .subheadline).lineHeight,
+            evidenceName: "native-typography-report-context")
+        let lineHeight = UIFont.preferredFont(forTextStyle: .body).lineHeight
+        revealEnd(of: app.staticTexts["From"].firstMatch, in: app, minimumVisibleHeight: lineHeight)
+        revealEnd(of: app.staticTexts["Measurements"].firstMatch, in: app, minimumVisibleHeight: lineHeight)
         let cpu = app.staticTexts["PerformanceMeasurement-CPU time"]
-        XCTAssertTrue(cpu.waitForExistence(timeout: 5))
+        revealEnd(of: cpu, in: app, minimumVisibleHeight: lineHeight)
+        XCTAssertTrue(app.staticTexts["CPU time"].exists)
         XCTAssertEqual(cpu.label, "CPU time, 1 sec")
-        XCTAssertTrue(app.staticTexts["From"].exists)
         assertDiagnosticExportActions(app)
         XCTAssertFalse(app.staticTexts["DiagnosticRecordDetail"].exists)
         capture("native-performance", app: app)
         open("Report data", app: app)
-        XCTAssertTrue(app.staticTexts["DiagnosticRecordDetail"].waitForExistence(timeout: 3))
+        let detail = app.staticTexts["DiagnosticRecordDetail"].firstMatch
+        revealEnd(of: detail, in: app, minimumVisibleHeight: lineHeight)
+        XCTAssertFalse(detail.label.isEmpty)
     }
 
     func testEventsGroupStagesWithoutLosingTheirTimeline() {
