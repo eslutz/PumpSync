@@ -134,6 +134,62 @@ final class DirectTandemDataSourceTests: XCTestCase {
         }
     }
 
+    func testDamagedDeliveryCannotDisappearInsideAnOtherwiseReadableWindow() throws {
+        let valid = #"{"eventCode":20,"sequenceNumber":10,"pumpDateTime":"2026-11-01T04:30:00","eventProperties":{"bolusId":1,"insulinDelivered":1}}"#
+        let delivery = #"{"eventCode":21,"sequenceNumber":11,"pumpDateTime":"2026-11-01T08:15:00","eventProperties":{"bolusId":2,"insulinDelivered":2}}"#
+        func samples(_ row: String, in window: ClosedRange<Date>) throws -> [SampleDTO] {
+            let data = Data(#"{"events":[\#(row),\#(valid)]}"#.utf8)
+            return try TandemPumpReports.samples(data, pump: "fixture", zone: .gmt, window: window)
+        }
+        for row in [
+            delivery.replacingOccurrences(of: ":21,", with: #":"20","#),
+            delivery.replacingOccurrences(of: ":11,", with: ":null,"),
+            delivery.replacingOccurrences(of: #""bolusId":2"#, with: #""bolusId":"bad""#),
+            delivery.replacingOccurrences(of: ":2}", with: ":-1}"),
+            delivery.replacingOccurrences(of: ":2}", with: #":"bad"}"#),
+            delivery.replacingOccurrences(of: ":2}", with: ":null}"),
+            delivery.replacingOccurrences(of: #","insulinDelivered":2"#, with: "")
+        ] {
+            XCTAssertThrowsError(try samples(row, in: start...end), row) {
+                XCTAssertEqual($0 as? DirectTandemError, .invalidResponse)
+            }
+            XCTAssertEqual(try samples(row, in: start...end.addingTimeInterval(-3600)).map(\.value), [1])
+        }
+        let unplaced = delivery.replacingOccurrences(of: "08:15", with: "99:15")
+        XCTAssertThrowsError(try samples(unplaced, in: start...end))
+        XCTAssertEqual(try samples(delivery, in: start...end).map(\.value), [1, 2])
+        let zero = delivery.replacingOccurrences(of: ":2}", with: ":0}")
+        XCTAssertEqual(try samples(zero, in: start...end).map(\.value), [1])
+    }
+
+    func testDamagedRequestCannotRelinkACompletionToOlderCarbohydrates() throws {
+        let older = #"{"eventCode":64,"sequenceNumber":1,"pumpDateTime":"2026-11-01T08:00:00","eventProperties":{"bolusId":9,"carbAmount":12}}"#
+        let changed = #"{"eventCode":64,"sequenceNumber":2,"pumpDateTime":"2026-11-01T08:10:00","eventProperties":{"bolusId":9,"carbAmount":19}}"#
+        let delivery = #"{"eventCode":20,"sequenceNumber":3,"pumpDateTime":"2026-11-01T08:20:00","eventProperties":{"bolusId":9,"insulinDelivered":1}}"#
+        func amounts(_ rows: String...) throws -> [Decimal] {
+            let data = Data(#"{"events":[\#(rows.joined(separator: ","))]}"#.utf8)
+            return try TandemPumpReports.samples(data, pump: "fixture", zone: .gmt, window: start...end).map(\.value)
+        }
+        for row in [
+            changed.replacingOccurrences(of: ":64,", with: #":"64","#),
+            changed.replacingOccurrences(of: ":2,", with: ":null,"),
+            changed.replacingOccurrences(of: ":19}", with: ":-1}"),
+            changed.replacingOccurrences(of: ":19}", with: #":"bad"}"#),
+            changed.replacingOccurrences(of: ":9,", with: #":"bad","#)
+        ] {
+            XCTAssertThrowsError(try amounts(delivery, row, older)) { XCTAssertEqual($0 as? DirectTandemError, .invalidResponse) }
+            XCTAssertThrowsError(try amounts(row, delivery))
+            XCTAssertTrue(try amounts(older, row).isEmpty)
+            XCTAssertEqual(try amounts(row.replacingOccurrences(of: "08:10", with: "08:30"), delivery, older), [12, 1])
+            XCTAssertEqual(try amounts(row.replacingOccurrences(of: "08:10", with: "07:50"), delivery, older), [12, 1])
+        }
+        let unplaced = changed.replacingOccurrences(of: "08:10", with: "99:10")
+        XCTAssertThrowsError(try amounts(older, unplaced, delivery))
+        XCTAssertEqual(try amounts(older, unplaced.replacingOccurrences(of: ":9,", with: ":8,"), delivery), [12, 1])
+        XCTAssertEqual(try amounts(older, changed, delivery), [19, 1])
+        XCTAssertEqual(try amounts(older, changed.replacingOccurrences(of: ":19}", with: ":null}"), delivery), [1])
+    }
+
     func testAnUnreadableReportCannotAdvanceTheImportAsAnEmptySuccess() throws {
         let empty = Data(#"{"events":[]}"#.utf8)
         XCTAssertTrue(try TandemPumpReports.samples(empty, pump: "fixture", zone: .gmt, window: start...end).isEmpty)

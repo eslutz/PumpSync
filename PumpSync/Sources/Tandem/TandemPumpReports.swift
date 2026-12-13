@@ -93,39 +93,28 @@ enum TandemPumpReports {
 
     private struct Report: Decodable { let events: [ReportRow] }
 
-    // A malformed row usually has no effect on other records. A known basal
-    // change is different. Even if its rate or sequence is missing, the prior
-    // rate cannot safely be extrapolated through its timestamp.
+    // Keep whatever boundary can be established for a damaged row. A
+    // recognizable code in a string can flag uncertainty, never authorize a write.
     private enum ReportRow: Decodable {
         case event(Event)
-        case unknownBasalChange(String?)
+        case incomplete(code: Int, time: String?, bolusId: Int64?)
         case unusable
 
         init(from decoder: Decoder) {
             if let event = try? Event(from: decoder) {
-                if let change = event.basalChange {
-                    guard let rate = change.rate, rate >= 0 else {
-                        self = .unknownBasalChange(event.pumpDateTime)
-                        return
-                    }
-                }
                 self = .event(event)
                 return
             }
-
-            // A string instead of the numeric event code is enough to mark
-            // a possible boundary, never enough to accept a new rate.
-            guard let values = try? decoder.container(keyedBy: Event.Keys.self) else {
+            guard let values = try? decoder.container(keyedBy: Event.Keys.self),
+                  let code = (try? values.decode(Int32.self, forKey: .eventCode))
+                    ?? (try? values.decode(String.self, forKey: .eventCode)).flatMap({ Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) })
+            else {
                 self = .unusable
                 return
             }
-            let code = (try? values.decode(Int32.self, forKey: .eventCode))
-                ?? (try? values.decode(String.self, forKey: .eventCode)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-            if code == 3 || code == 279 {
-                self = .unknownBasalChange(try? values.decode(String.self, forKey: .pumpDateTime))
-            } else {
-                self = .unusable
-            }
+            let fields = try? values.nestedContainer(keyedBy: Properties.Keys.self, forKey: .eventProperties)
+            self = .incomplete(code: Int(code), time: try? values.decode(String.self, forKey: .pumpDateTime),
+                               bolusId: try? fields?.decode(Int64.self, forKey: .bolusId))
         }
     }
 
@@ -142,7 +131,11 @@ enum TandemPumpReports {
             sequenceNumber = try values.decode(Int64.self, forKey: .sequenceNumber)
             sequenceGroup = try values.decodeIfPresent(Int32.self, forKey: .sequenceGroup).map(Int.init)
             pumpDateTime = try values.decode(String.self, forKey: .pumpDateTime)
-            eventProperties = try values.decode(Properties.self, forKey: .eventProperties)
+            let fields = try values.nestedContainer(keyedBy: Properties.Keys.self, forKey: .eventProperties)
+            eventProperties = try Properties(fields, code: eventCode)
+            if let change = basalChange {
+                guard let rate = change.rate, rate >= 0 else { throw DirectTandemError.invalidResponse }
+            }
         }
 
         var basalChange: (rate: Decimal?, kind: String)? {
@@ -156,7 +149,7 @@ enum TandemPumpReports {
         var sourceID: String { "\(eventCode)-\(sequenceGroup ?? 0)-\(sequenceNumber)" }
     }
 
-    private struct Properties: Decodable, Equatable {
+    private struct Properties: Equatable {
         let bolusId: Int64?
         let carbAmount: Decimal?
         let insulinDelivered: Decimal?
@@ -165,11 +158,20 @@ enum TandemPumpReports {
         let commandedRate: Decimal?
 
         enum Keys: CodingKey { case bolusId, carbAmount, insulinDelivered, completionStatus, commandedBasalRate, commandedRate }
-        init(from decoder: Decoder) throws {
-            let values = try decoder.container(keyedBy: Keys.self)
+        init(_ values: KeyedDecodingContainer<Keys>, code: Int) throws {
             bolusId = try? values.decode(Int64.self, forKey: .bolusId)
-            carbAmount = try? values.decode(Decimal.self, forKey: .carbAmount)
             insulinDelivered = try? values.decode(Decimal.self, forKey: .insulinDelivered)
+            if code == 64 {
+                // Optional in an insulin-only request. A malformed value is
+                // different from an omitted amount or an explicit zero.
+                carbAmount = try values.decodeIfPresent(Decimal.self, forKey: .carbAmount)
+                guard bolusId != nil, (carbAmount ?? 0) >= 0 else { throw DirectTandemError.invalidResponse }
+            } else {
+                carbAmount = try? values.decode(Decimal.self, forKey: .carbAmount)
+            }
+            if code == 20 || code == 21 {
+                guard bolusId != nil, let insulinDelivered, insulinDelivered >= 0 else { throw DirectTandemError.invalidResponse }
+            }
             completionStatus = (try? values.decode(Int32.self, forKey: .completionStatus)).map(Int.init)
             commandedBasalRate = try? values.decode(Decimal.self, forKey: .commandedBasalRate)
             commandedRate = try? values.decode(Decimal.self, forKey: .commandedRate)
@@ -204,28 +206,65 @@ enum TandemPumpReports {
         var points: [Point] = []
         var unknownBasalChanges: [Int64] = []
         var hasUnplacedChange = false
+        var incompleteRequests = IncompleteRequests()
 
-        mutating func recordUnknownChange(at time: String?, zone: TimeZone) {
-            if let time, let stamp = PumpTimestamp(time, zone: zone) {
-                unknownBasalChanges.append(stamp.ticks)
-            } else {
-                hasUnplacedChange = true
+        mutating func recordIssue(code: Int, time: PumpTimestamp?, id: Int64?, window: ClosedRange<Int64>) throws {
+            switch code {
+            case 3, 279:
+                if let time { unknownBasalChanges.append(time.ticks) }
+                else { hasUnplacedChange = true }
+            case 20, 21:
+                // A damaged completion cannot disappear behind other valid rows.
+                guard let time, !window.contains(time.ticks) else { throw DirectTandemError.invalidResponse }
+            case 64:
+                if let time {
+                    if window.contains(time.ticks) { incompleteRequests.dated.append((time.ticks, id)) }
+                } else {
+                    incompleteRequests.unplaced.insert(id)
+                }
+            default:
+                break
             }
         }
     }
 
-    private static func timeline(_ events: [ReportRow], zone: TimeZone) throws -> Timeline {
+    // A malformed request can supersede a prior one with the same bolus ID.
+    // An unreadable ID might match any completion. Walk both lists in time
+    // order so a later, valid request can supersede a known earlier issue.
+    private struct IncompleteRequests {
+        var unplaced = Set<Int64?>()
+        var dated: [(ticks: Int64, id: Int64?)] = []
+        private var latest = [Int64?: Int64]()
+
+        mutating func validate(id: Int64, since start: Int64, through end: Int64) throws {
+            while let issue = dated.last, issue.ticks <= end {
+                latest[issue.id] = issue.ticks
+                dated.removeLast()
+            }
+            if couldMatch(id, since: start) || couldMatch(nil, since: start) {
+                throw DirectTandemError.invalidResponse
+            }
+        }
+
+        private func couldMatch(_ id: Int64?, since start: Int64) -> Bool {
+            if unplaced.contains(id) { return true }
+            guard let time = latest[id] else { return false }
+            return time >= start
+        }
+    }
+
+    private static func timeline(_ events: [ReportRow], zone: TimeZone, window: ClosedRange<Int64>) throws -> Timeline {
         var indices = [SequenceKey: Int]()
         var result = Timeline()
         for row in events {
             try Task.checkCancellation()
-            if case .unknownBasalChange(let time) = row {
-                result.recordUnknownChange(at: time, zone: zone)
+            if case .incomplete(let code, let time, let id) = row {
+                try result.recordIssue(code: code, time: time.flatMap { PumpTimestamp($0, zone: zone) }, id: id, window: window)
                 continue
             }
             guard case .event(let event) = row else { continue }
             guard let stamp = PumpTimestamp(event.pumpDateTime, zone: zone) else {
-                if event.basalChange != nil { result.hasUnplacedChange = true }
+                try result.recordIssue(code: event.eventCode, time: nil, id: event.eventProperties.bolusId, window: window)
                 continue
             }
             let key = SequenceKey(group: event.sequenceGroup ?? 0, number: event.sequenceNumber)
@@ -254,12 +293,23 @@ enum TandemPumpReports {
 
     static func samples(_ data: Data, pump: String, zone: TimeZone, window: ClosedRange<Date>) throws -> [SampleDTO] {
         let events = try JSONDecoder().decode(Report.self, from: data).events
-        let timeline = try timeline(events, zone: zone)
         let tickWindow = utcTicks(window.lowerBound)...utcTicks(window.upperBound)
+        let timeline = try timeline(events, zone: zone, window: tickWindow)
         var samples = try basalSamples(in: timeline, pump: pump, window: tickWindow)
+        samples += try bolusSamples(in: timeline, pump: pump, window: tickWindow)
+        return samples.sorted {
+            $0.startTicks == $1.startTicks ? $0.sample.externalId < $1.sample.externalId : $0.startTicks < $1.startTicks
+        }.map(\.sample)
+    }
+
+    private static func bolusSamples(in timeline: Timeline, pump: String,
+                                     window: ClosedRange<Int64>) throws -> [StampedSample] {
+        var samples: [StampedSample] = []
+        var incomplete = timeline.incompleteRequests
+        incomplete.dated.sort { $0.ticks > $1.ticks }
         var requests = [Int64: (point: Point, conflictingAmount: Bool)]()
         var linked = Set<String>()
-        for point in timeline.points where tickWindow.contains(point.timestamp.ticks) {
+        for point in timeline.points where window.contains(point.timestamp.ticks) {
             try Task.checkCancellation()
             let properties = point.event.eventProperties
             guard let id = properties.bolusId else { continue }
@@ -275,6 +325,8 @@ enum TandemPumpReports {
             }
             guard point.event.eventCode == 20 || point.event.eventCode == 21,
                   let delivered = properties.insulinDelivered, delivered >= 0 else { continue }
+            let latestRequest = requests[id]?.point.timestamp.ticks ?? window.lowerBound
+            try incomplete.validate(id: id, since: latestRequest, through: point.timestamp.ticks)
             if delivered > 0 {
                 samples.append(point.sample(pump: pump, prefix: "tandem-bolus-\(id)", type: "insulin.bolus", value: delivered,
                                             unit: "IU", metadata: ["deliveryReason": "bolus", "bolusId": String(id),
@@ -289,9 +341,7 @@ enum TandemPumpReports {
                                               value: carbs, unit: "g", metadata: ["bolusId": String(id)]))
             }
         }
-        return samples.sorted {
-            $0.startTicks == $1.startTicks ? $0.sample.externalId < $1.sample.externalId : $0.startTicks < $1.startTicks
-        }.map(\.sample)
+        return samples
     }
 
     private static func utcTicks(_ date: Date) -> Int64 {
