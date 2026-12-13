@@ -71,16 +71,24 @@ enum TandemPumpReports {
 
     static func selectedPump(_ data: Data, zone: TimeZone) throws -> String {
         let devices = try JSONDecoder().decode(PumpList.self, from: data).pumps
-        var selected: (id: String, latest: Int64)?
+        var mostRecent = Set<String>()
+        var latest = Int64.min
         for pump in devices {
             guard let id = pump.assignmentId, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-            let latest = pump.maxDateOfEvents.flatMap { PumpTimestamp($0, zone: zone)?.ticks }
+            let timestamp = pump.maxDateOfEvents.flatMap { PumpTimestamp($0, zone: zone)?.ticks }
                 ?? pump.lastUploadDate.flatMap { PumpTimestamp($0, zone: zone)?.ticks } ?? .min
-            if let selected, selected.latest >= latest { continue }
-            selected = (id, latest)
+            guard timestamp >= latest else { continue }
+            if timestamp > latest {
+                latest = timestamp
+                mostRecent.removeAll(keepingCapacity: true)
+            }
+            mostRecent.insert(id)
         }
-        guard let selected else { throw DirectTandemError.noPump }
-        return selected.id
+        // An array position cannot distinguish two equally recent assignments.
+        // A later entry can still resolve an earlier tie, so check only at the end.
+        guard let selected = mostRecent.first else { throw DirectTandemError.noPump }
+        guard mostRecent.count == 1 else { throw DirectTandemError.ambiguousPump }
+        return selected
     }
 
     private struct Report: Decodable { let events: [ReportRow] }

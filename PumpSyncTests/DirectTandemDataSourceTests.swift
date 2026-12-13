@@ -221,6 +221,25 @@ final class DirectTandemDataSourceTests: XCTestCase {
         XCTAssertEqual(samples.first?.value, 1.5)
     }
 
+    func testAmbiguousPumpAssignmentsCannotDependOnArrayOrder() throws {
+        func select(_ pumps: [[String: String]]) throws -> String {
+            let data = try JSONSerialization.data(withJSONObject: ["pumps": pumps])
+            return try TandemPumpReports.selectedPump(data, zone: .gmt)
+        }
+        let one = ["assignmentId": "first", "maxDateOfEvents": "2026-11-01T02:00:00Z"]
+        let two = ["assignmentId": "second", "maxDateOfEvents": "2026-11-01T03:00:00+01:00"]
+        let latest = ["assignmentId": "active", "lastUploadDate": "2026-11-01T04:00:00Z"]
+        for candidates in [[one, two], [two, one], [["assignmentId": "first"], ["assignmentId": "second"]]] {
+            XCTAssertThrowsError(try select(candidates)) { error in
+                XCTAssertEqual(error as? DirectTandemError, .ambiguousPump)
+            }
+            XCTAssertEqual(try select(candidates + [latest]), "active")
+            XCTAssertEqual(try select([latest] + candidates), "active")
+        }
+        XCTAssertEqual(try select([one, one]), "first")
+        XCTAssertEqual(try select([["assignmentId": "only"]]), "only")
+    }
+
     func testBothRegionsDownloadOnlyFromTheirOwnTandemEndpoints() async throws {
         let logs = try fixture("tandem-pump-events")
         let expected = try JSONCodec.decoder.decode([SampleDTO].self, from: fixture("tandem-expected-samples"))
@@ -568,7 +587,7 @@ final class DirectTandemDataSourceTests: XCTestCase {
     }
 
     func testConnectStopsWhenTandemFailsForAnotherReason() async {
-        for failure: DirectTandemError in [.unavailable, .serviceUnavailable, .rateLimited(retryAfter: nil), .accessDenied, .noPump] {
+        for failure: DirectTandemError in [.unavailable, .serviceUnavailable, .rateLimited(retryAfter: nil), .accessDenied, .noPump, .ambiguousPump] {
             let source = RegionTestSource(accepting: "eu", failure: failure)
             do {
                 _ = try await source.connect(request().tandem, regions: [.us, .eu])

@@ -35,7 +35,7 @@ extension TandemDataSource {
 
 enum DirectTandemError: Error, LocalizedError, Equatable {
     case rateLimited(retryAfter: Date?)
-    case credentialsRejected, accessDenied, invalidResponse, unavailable, serviceUnavailable, invalidWindow, noPump
+    case credentialsRejected, accessDenied, invalidResponse, unavailable, serviceUnavailable, invalidWindow, noPump, ambiguousPump
 
     var errorDescription: String? {
         switch self {
@@ -47,6 +47,7 @@ enum DirectTandemError: Error, LocalizedError, Equatable {
         case .unavailable: "PumpSync could not reach Tandem. Check your connection and try again."
         case .invalidWindow: "The requested pump data range is unavailable."
         case .noPump: "Tandem returned no pump for this account."
+        case .ambiguousPump: "PumpSync couldn’t tell which pump is current. Check the latest upload in Tandem Source and try again."
         }
     }
 }
