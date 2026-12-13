@@ -26,6 +26,7 @@ final class JSONCodecDateTests: XCTestCase {
 
   func testRejectsMalformedDatesWithoutEchoingTheirContent() throws {
     for value in ["invalid-private-value", "2026-99-17T12:00:00Z", "2026-06-17T12:00:00",
+                  "2026-02-29T12:00:00Z", "2026-01-01T12:60:00.45+02:00", "2026-01-01T12:00:00+24:00",
                   "2026-06-17T12:00:00Zprivate", "2026-06-17T12:00:00.000-05:00\nprivate"] {
       let data = try JSONSerialization.data(withJSONObject: ["date": value])
       XCTAssertThrowsError(try JSONCodec.decoder.decode(Payload.self, from: data)) { error in

@@ -55,6 +55,23 @@ final class DirectTandemDataSourceTests: XCTestCase {
         XCTAssertEqual(samples.last?.startAt, JSONCodec.parseDate("2026-11-01T06:30:00Z"))
     }
 
+    func testImpossibleReportDatesCannotBecomeAnEventOnADifferentDay() throws {
+        func samples(at timestamp: String) throws -> [SampleDTO] {
+            let data = Data(#"""
+            {"events":[{"eventCode":20,"sequenceNumber":1,"pumpDateTime":"\#(timestamp)",
+              "eventProperties":{"bolusId":9,"insulinDelivered":1}}]}
+            """#.utf8)
+            return try TandemPumpReports.samples(data, pump: "fixture", zone: .gmt,
+                                                   window: Date.distantPast...Date.distantFuture)
+        }
+        for invalid in ["2026-02-29T08:10:00", "2026-09-31T08:10:00Z", "2026-02-30T08:10:00-05:00",
+                        "2026-11-01T25:00:00", "2026-11-01T08:60:00Z", "2026-11-01T08:10:70Z"] {
+            XCTAssertThrowsError(try samples(at: invalid), invalid)
+        }
+        XCTAssertEqual(try samples(at: "2024-02-29T08:10:00").first?.startAt, JSONCodec.parseDate("2024-02-29T08:10:00Z"))
+        XCTAssertEqual(try samples(at: "2024-02-29 23:59:59-05:00").first?.startAt, JSONCodec.parseDate("2024-03-01T04:59:59Z"))
+    }
+
     func testPendingBasalEndsOnlyWhenTheNextEventIsInsideTheWindow() throws {
         let data = Data(#"""
         {"events":[

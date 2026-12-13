@@ -10,7 +10,6 @@ private struct PumpTimestamp {
         let input = input.utf8.count == 10 ? input + "T00:00:00" : input
         guard (19...33).contains(input.utf8.count), input.count >= 19 else { return nil }
         let base = input.prefix(19).replacingOccurrences(of: " ", with: "T")
-        let style = Date.ISO8601FormatStyle()
         let suffix = input.dropFirst(19)
         var fraction = Substring()
         var zoneSuffix = suffix
@@ -20,9 +19,7 @@ private struct PumpTimestamp {
             zoneSuffix = suffix.dropFirst(fraction.count + 1)
         }
         let hasOffset = !zoneSuffix.isEmpty && zoneSuffix != "Z"
-        guard !hasOffset || zoneSuffix.wholeMatch(of: /[+-](?:[01][0-9]|2[0-3]):?[0-5][0-9]/) != nil else { return nil }
-        let iso = base + (zoneSuffix.isEmpty ? "Z" : String(zoneSuffix))
-        guard let wall = try? style.parse(iso),
+        guard let wall = JSONCodec.wholeSeconds(base, offset: zoneSuffix),
               let fractionTicks = Int64(fraction + String(repeating: "0", count: 7 - fraction.count)) else { return nil }
         // Pump-local dates use the request zone. A numeric offset, when present,
         // was already applied by the ISO parser. Never apply the device offset twice.
