@@ -303,8 +303,16 @@ extension PumpSyncUITests {
         XCTAssertLessThan(title.frame.maxY, username.frame.minY, "The header stays above the fields in one column")
         XCTAssertTrue(username.value(forKey: "hasKeyboardFocus") as? Bool ?? false, "The field keeps keyboard focus")
         attachScreenshot(named: "ipad-portrait-setup-keyboard", from: app)
-        username.typeText("pilot")
-        XCTAssertEqual(username.value as? String, "pilot", "The field kept what was typed")
+        let sample = "pilot"
+        username.typeText(sample)
+        // XCTest may still see a partial value as the keyboard changes size.
+        // Wait for this exact input without retyping any missing characters.
+        let complete = NSPredicate(format: "value == %@", sample)
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: complete, object: username)], timeout: 5)
+        if result != .completed { recordUIState(named: "ipad-incomplete-username", in: app) }
+        XCTAssertEqual(result, .completed, "The entire username must reach the field")
+        XCTAssertEqual(username.value as? String, sample, "The field kept what was typed")
+        attachScreenshot(named: "ipad-portrait-setup-typed", from: app)
     }
 
     private func restorePortraitIfNeeded() {
