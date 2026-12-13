@@ -31,6 +31,10 @@ final class PumpSyncUITests: XCTestCase {
         app.swipeUp()
       }
       XCTAssertTrue(record.isHittable)
+      if state == "populated" {
+        XCTAssertFalse(record.identifier.contains("fixture-"))
+        XCTAssertFalse(record.identifier.contains("Synthetic pump"))
+      }
       attachScreenshot(named: "review-source-" + state + "-records", from: app)
       let timeZone = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Time zone")).firstMatch
       revealFormControl(timeZone, in: app)
@@ -452,6 +456,48 @@ final class PumpSyncUITests: XCTestCase {
     let password = app.secureTextFields["Tandem password"]
     revealFormControl(password, in: app, above: app.buttons["ConnectTandemButton"])
     XCTAssertTrue(password.isHittable)
+  }
+
+  func testUnreadableSignInRequiresConfirmationToResetSetup() {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-unreadable-account"])
+    let check = app.buttons["RetryKeychainRead"]
+    let remove = app.buttons["RemoveInvalidSignIn"]
+    XCTAssertTrue(check.wait(for: \.isHittable, toEqual: true, timeout: 8))
+    check.tap()
+    revealFormControl(remove, in: app)
+    XCTAssertFalse(app.buttons["Sync now"].exists)
+    XCTAssertFalse(app.buttons["GetStartedButton"].exists)
+    attachScreenshot(named: "unreadable-sign-in", from: app)
+    remove.tap()
+    app.alerts.buttons["Cancel"].tap()
+    XCTAssertTrue(remove.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    remove.tap()
+    app.alerts.buttons["Remove"].tap()
+    XCTAssertTrue(app.buttons["GetStartedButton"].waitForExistence(timeout: 5))
+    XCTAssertFalse(check.exists)
+  }
+
+  func testCancelDuringValidationKeepsTheSavedAccount() {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-preview", "loading"])
+    navigate(to: "Settings", in: app)
+    tapNavigationLink("Tandem account", in: app)
+    let email = savedTandemEmail(in: app).value as? String
+    XCTAssertNotNil(email)
+    tapEditTandemAccount(in: app)
+    let password = app.secureTextFields["Tandem password"]
+    let save = app.buttons["ConnectTandemButton"]
+    revealFormControl(password, in: app, above: save)
+    password.tap()
+    password.typeText("replacement-only\n")
+    revealFormControl(save, in: app, dismissingPasswordPrompt: true)
+    save.tap()
+    XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: false, timeout: 5))
+    cancelTandemEditing(in: app)
+    XCTAssertEqual(savedTandemEmail(in: app).value as? String, email)
+    XCTAssertTrue(app.staticTexts["Connected to Tandem"].exists)
+    tapEditTandemAccount(in: app)
+    XCTAssertFalse(save.isEnabled)
+    XCTAssertTrue(app.secureTextFields["Tandem password"].exists)
   }
 
   func testTandemManagementReauthenticatesTheSavedAccount() {
@@ -1065,7 +1111,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(notice.label.contains("Tandem didn’t accept this sign-in"))
     XCTAssertFalse(app.alerts.firstMatch.exists)
     XCTAssertEqual(save.label, "Try again")
-    XCTAssertTrue(app.links["Reset it in Tandem Source"].exists)
+    XCTAssertTrue(app.links["Reset password in Tandem Source"].exists)
     attachScreenshot(named: "setup-connect-rejected", from: app)
     // A secure field clears when editing begins again.
     revealFormControl(password, in: app, above: save)

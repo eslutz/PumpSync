@@ -1,0 +1,59 @@
+import SwiftUI
+
+/// A locked Keychain must not look like an empty account or a rejected password.
+struct TandemSignInUnavailableView: View {
+  @Environment(AppServices.self) private var services
+  @State private var confirmingRemoval = false
+  @State private var removalFailed = false
+  let issue: TandemCredentialStore.ReadIssue
+
+  private var message: LocalizedStringKey {
+    switch issue {
+    case .unavailable: "PumpSync can’t access Keychain. Unlock this device and check again."
+    case .invalidRecord: "PumpSync can’t read the saved sign-in. You can remove it and connect your account again."
+    }
+  }
+
+  var body: some View {
+    ContentUnavailableView {
+      Label("Tandem sign-in unavailable", systemImage: "lock.fill")
+    } description: {
+      Text(message)
+    } actions: {
+      Button("Check again") {
+        services.credentialStore.refreshStatus()
+        if services.credentialStore.readIssue != nil {
+          AccessibilityNotification.Announcement(String(localized: "Tandem sign-in is still unavailable.")).post()
+        }
+      }
+      .buttonStyle(.borderedProminent)
+      .accessibilityIdentifier("RetryKeychainRead")
+      if issue == .invalidRecord {
+        Button("Remove unreadable sign-in", role: .destructive) { confirmingRemoval = true }
+          .disabled(services.syncCoordinator.hasActiveSyncExecution)
+          .accessibilityIdentifier("RemoveInvalidSignIn")
+      }
+    }
+    .alert("Remove saved sign-in?", isPresented: $confirmingRemoval) {
+      Button("Cancel", role: .cancel) {}
+      Button("Remove", role: .destructive) { removeInvalidSignIn() }
+    } message: {
+      Text("This clears the saved sign-in and resets setup on this device. Records already in Apple Health will stay there.")
+    }
+    .alert("Couldn’t remove sign-in", isPresented: $removalFailed) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text("Check that your device is unlocked and try again.")
+    }
+  }
+
+  private func removeInvalidSignIn() {
+    guard !services.syncCoordinator.hasActiveSyncExecution else { return }
+    do {
+      try services.credentialStore.removeInvalidRecord()
+    } catch {
+      removalFailed = true
+      services.diagnosticsLogStore.record(error: error, source: .credential, title: "Credentials removal failed")
+    }
+  }
+}

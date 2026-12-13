@@ -5,6 +5,7 @@ struct ImportPreviewView: View {
     let retry: () async -> Void
     @Environment(\.scenePhase) private var scenePhase
     @State private var expandedRecords: Set<String> = []
+    @State private var refreshID: UUID?
 
     var body: some View {
         Group {
@@ -22,18 +23,34 @@ struct ImportPreviewView: View {
             if scenePhase == .active, case .ready = controller.state {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Refresh records", systemImage: "arrow.clockwise") {
-                        Task { await retry() }
+                        refreshID = UUID()
                     }
                     .labelStyle(.iconOnly)
                     .disabled(controller.isRefreshing)
                 }
             }
         }
-        .onDisappear { controller.suspend() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .background { controller.suspend() }
-            if phase == .active { controller.validateSnapshot() }
+        .task(id: refreshID) {
+            guard let id = refreshID, scenePhase == .active, !Task.isCancelled else { return }
+            await retry()
+            if refreshID == id { refreshID = nil }
         }
+        .onDisappear { stopLoading() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { controller.validateSnapshot() } else { stopLoading() }
+        }
+        .onChange(of: controller.loadedAt) { _, loadedAt in
+            if loadedAt == nil {
+                expandedRecords.removeAll()
+            } else if !expandedRecords.isEmpty {
+                expandedRecords.formIntersection(controller.recordsNewestFirst.lazy.map(\.id))
+            }
+        }
+    }
+
+    private func stopLoading() {
+        refreshID = nil
+        controller.suspend()
     }
 
     private var records: some View {
@@ -42,13 +59,13 @@ struct ImportPreviewView: View {
                 switch controller.state {
                 case .idle:
                     Text("Load records from your connected Tandem account to inspect them here.")
-                    Button("Load records") { Task { await retry() } }
+                    Button("Load records") { refreshID = UUID() }
                 case .loading:
                     ProgressView("Loading records from Tandem…")
                     Button("Cancel") { controller.cancel() }
                 case .failed(let message):
                     Text(message)
-                    Button("Try again") { Task { await retry() } }
+                    Button("Try again") { refreshID = UUID() }
                 case .ready(let plan):
                     summary(plan)
                 }
@@ -77,7 +94,7 @@ struct ImportPreviewView: View {
 
             if case .ready(let plan) = controller.state, !plan.samples.isEmpty {
                 Section {
-                    ForEach(controller.recordsNewestFirst) { sample in
+                    ForEach(controller.recordsNewestFirst.enumerated(), id: \.element.id) { index, sample in
                         ImportPreviewRecordRow(
                             sample: sample,
                             concentration: plan.concentration,
@@ -89,6 +106,7 @@ struct ImportPreviewView: View {
                                 }
                             )
                         )
+                        .accessibilityIdentifier("InspectionRecord-\(index)")
                     }
                 } header: {
                     Text(plan.samples.count > 1 ? "Records · newest first" : "Records")
@@ -155,7 +173,6 @@ private struct ImportPreviewRecordRow: View {
             .foregroundStyle(Color.primary)
             .accessibilityElement(children: .combine)
         }
-        .accessibilityIdentifier("InspectionRecord-\(sample.id)")
     }
 
     private var isInsulin: Bool { sample.original.type.hasPrefix("insulin.") }
@@ -191,9 +208,9 @@ struct RealImportPreviewView: View {
 
     var body: some View {
         ImportPreviewView(controller: session.controller, retry: session.load)
-            .task { await session.loadIfNeeded() }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active { Task { await session.loadIfNeeded() } }
+            .task(id: scenePhase) {
+                guard scenePhase == .active, !Task.isCancelled else { return }
+                await session.loadIfNeeded()
             }
             .onChange(of: session.currentContext) { _, _ in session.controller.validateSnapshot() }
     }

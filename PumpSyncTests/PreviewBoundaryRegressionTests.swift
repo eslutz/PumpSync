@@ -30,6 +30,67 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
     guard case .failed = preview.controller.state else { return XCTFail("Removed account retained its snapshot") }
   }
 
+  func testInspectorDiscardsAnInFlightDownloadWhenTheAccountChanges() async throws {
+    let keychain = SecureKeychainStore(service: "InFlightPreview.\(UUID())")
+    defer { try? keychain.deleteAll() }
+    let store = TandemCredentialStore(keychain: keychain)
+    let response = TandemSyncResponse(samples: [], effectiveMinDate: Date(), effectiveMaxDate: Date(), dataSourceMode: .tandemSource)
+    let source = DirectImportTestSource(.success(response), held: true)
+    let credentials = TandemCredentials(username: "fixture", password: "fixture", region: "us")
+    try store.saveValidated(credentials)
+    let original = try XCTUnwrap(store.currentImportSnapshot)
+    let controller = ImportPreviewController(dataSource: source, currentContext: { store.currentImportSnapshot })
+    let request = TandemSyncRequest(tandem: credentials, minDate: nil, maxDate: nil, timeZoneIdentifier: "UTC")
+    let task = Task { await controller.load(request: request, context: original, concentration: .u100) }
+    for _ in 0..<500 {
+      if await source.callCount > 0 { break }
+      try await Task.sleep(for: .milliseconds(2))
+    }
+    let calls = await source.callCount
+    XCTAssertEqual(calls, 1)
+    try store.saveValidated(.init(username: "replacement", password: "fixture", region: "us"))
+    controller.validateSnapshot()
+    guard case .failed = controller.state else {
+      await source.release()
+      await task.value
+      return XCTFail("Account change should immediately invalidate the active request")
+    }
+    await source.release()
+    await task.value
+    guard case .failed = controller.state else { return XCTFail("A late response replaced the account-change notice") }
+    XCTAssertTrue(controller.recordsNewestFirst.isEmpty)
+    XCTAssertNil(controller.loadedAt)
+  }
+
+  func testInspectionNeverUsesAnotherAccountsRangeOrConcentration() async throws {
+    let keychain = SecureKeychainStore(service: "Preview.\(UUID())")
+    let suite = "Preview.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer {
+      try? keychain.deleteAll()
+      defaults.removePersistentDomain(forName: suite)
+    }
+    let store = TandemCredentialStore(keychain: keychain)
+    try store.saveValidated(.init(username: "fixture", password: "fixture", region: "us"))
+    let metadata = SyncMetadataStore(defaults: defaults)
+    metadata.reconcileOwner(.init(accountId: UUID()))
+    metadata.setInitialImportRange(.pastWeek)
+    let concentration = InsulinConcentrationStore(defaults: defaults)
+    concentration.confirm(.u500)
+    let before = metadata.metadata
+    let source = DirectImportTestSource(.success(.init(samples: [], effectiveMinDate: Date(), effectiveMaxDate: Date(), dataSourceMode: .tandemSource)))
+    let preview = RealImportPreviewSession(dataSource: source, credentialStore: store,
+                                           metadataStore: metadata, concentrationStore: concentration)
+    await preview.load()
+    let last = await source.requests.last
+    let request = try XCTUnwrap(last)
+    XCTAssertEqual(request.minDate, request.maxDate)
+    guard case .ready(let plan) = preview.controller.state else { return XCTFail("Expected a read-only snapshot") }
+    XCTAssertEqual(plan.concentration, .u100)
+    XCTAssertEqual(metadata.metadata, before)
+    XCTAssertEqual(concentration.concentration, .u500)
+  }
+
   func testStaleCompletionCannotRepublishClosedPreview() async throws {
     let context = ImportSessionSnapshot(accountId: UUID(), credentialRevision: 1)
     let source = DirectImportTestSource(.success(.init(samples: [], effectiveMinDate: Date(), effectiveMaxDate: Date(), dataSourceMode: .tandemSource)), held: true)

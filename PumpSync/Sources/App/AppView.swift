@@ -3,6 +3,7 @@ import Accessibility
 
 struct AppView: View {
   @Environment(AppServices.self) private var services
+  @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @ScaledMetric(relativeTo: .body) private var columnMax = LayoutMetrics.columnMax
@@ -18,7 +19,6 @@ struct AppView: View {
   @State private var settingsRoutes: [SettingsRoute] = []
   /// The Settings account page's entries, kept here for the same reason as the selection.
   @State private var tandemAccountDraft = TandemAccountDraft()
-  @State private var editingScreenDepartureID = UUID()
 
   private var usesAffectedIPadTabs: Bool {
     let version = ProcessInfo.processInfo.operatingSystemVersion
@@ -96,22 +96,32 @@ struct AppView: View {
         .accessibilityValue(Text("Needs attention"), isEnabled: showsAttention)
       }
     }
-    .environment(\.editingScreenDepartureID, editingScreenDepartureID)
     .environment(\.adaptiveLayout, layout)
     .tabViewStyle(.sidebarAdaptable)
-    .onChange(of: selectedTab) { _, tab in
-      editingScreenDepartureID = UUID()
-      discardTandemAccountDraft()
+    .modifier(BackgroundPrivacyCover())
+    .onChange(of: selectedTab) { oldTab, _ in
+      if oldTab == .settings { tandemAccountDraft.clear() }
+    }
+    .onChange(of: settingsRoutes) { previous, current in
+      if previous.contains(.manageTandemConnection), !current.contains(.manageTandemConnection),
+         settingsSelection == .tandemAccount, tandemAccountDraft.hasChanges {
+        tandemAccountDraft.discard(credentialStore: services.credentialStore, diagnostics: services.diagnosticsLogStore)
+      }
+    }
+    .onChange(of: services.syncMetadataStore.metadata.historyScopeID) { _, _ in
+      // Never leave details or an old account's reconnect form on the Sync stack.
+      if selectedTab != .sync || syncPath.last != .connect { syncPath.removeAll() }
     }
     .onChange(of: settingsSelection) { oldPage, page in
       guard oldPage != page else { return }
       settingsRoutes = []
-      if oldPage == .tandemAccount { discardTandemAccountDraft() }
+      if oldPage == .tandemAccount { tandemAccountDraft.clear() }
     }
     #if DEBUG
     .modifier(SyncFeedbackSequenceFixture())
     #endif
     .onChange(of: services.syncCoordinator.operationState) { oldState, state in
+      guard scenePhase == .active else { return }
       let announcement: String?
       switch state {
       case .succeeded, .failed:
@@ -136,9 +146,30 @@ struct AppView: View {
     let inset = edge == .leading ? contentGeometry?.leadingInset : contentGeometry?.trailingInset
     return margin + (inset ?? 0)
   }
+}
 
-  private func discardTandemAccountDraft() {
-    tandemAccountDraft.discard(credentialStore: services.credentialStore, diagnostics: services.diagnosticsLogStore)
+/// Hide the entire tab hierarchy, including history and account summaries, in
+/// app switcher snapshots. Keep navigation and scroll positions when resuming.
+struct BackgroundPrivacyCover: ViewModifier {
+  @Environment(\.scenePhase) private var phase
+
+  func body(content: Content) -> some View {
+    let hidden = phase == .background
+    content
+      .accessibilityHidden(hidden)
+      .overlay {
+        if hidden {
+          Color("SourcePrivacyBackground")
+            .ignoresSafeArea()
+            .overlay {
+              Image(systemName: "lock.fill")
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            }
+            .transition(.identity)
+        }
+      }
   }
 }
 
@@ -171,18 +202,6 @@ enum AppTab: String, CaseIterable, Identifiable {
     case .settings:
       return "gearshape"
     }
-  }
-
-}
-
-private struct EditingScreenDepartureKey: EnvironmentKey {
-  static let defaultValue = UUID()
-}
-
-extension EnvironmentValues {
-  var editingScreenDepartureID: UUID {
-    get { self[EditingScreenDepartureKey.self] }
-    set { self[EditingScreenDepartureKey.self] = newValue }
   }
 
 }

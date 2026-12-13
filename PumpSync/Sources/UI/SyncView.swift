@@ -27,7 +27,10 @@ struct SyncView: View {
     let recent = coordinator.recentSyncs
     TimelineView(.explicit(transitionDates(lastSuccess: lastSuccess, state: state, runs: recent))) { context in
       let now = max(context.date, .now)
-      if let step = setupStep(lastSuccess: lastSuccess, state: state) {
+      if let issue = services.credentialStore.readIssue {
+        TandemSignInUnavailableView(issue: issue)
+          .navigationTitle("Sync")
+      } else if let step = setupStep(lastSuccess: lastSuccess, state: state) {
         setupScreen(step, state: state, now: now)
       } else {
         homeScreen(state: effectiveState(state, lastSuccess: lastSuccess), lastSuccess: lastSuccess,
@@ -47,6 +50,7 @@ struct SyncView: View {
       }
     }
     .onAppear { services.healthKitService.refreshAuthorizationStatus() }
+    .onChange(of: services.syncMetadataStore.metadata.historyScopeID) { reviewedSetupStep = nil }
   }
 
   // MARK: Home

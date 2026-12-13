@@ -29,17 +29,26 @@ final class RealImportPreviewSession {
     }
 
     func load() async {
+        guard !Task.isCancelled else { return }
         guard let credentials = try? credentialStore.load(), credentialStore.hasValidatedCredentials,
               let context = currentContext else {
-            controller.fail("Validate your Tandem account in Settings to inspect records.")
+            controller.fail(credentialStore.ownershipAvailable
+                ? "Validate your Tandem account in Settings to inspect records."
+                : "The saved sign-in is unavailable. Check your Tandem account in Settings.")
             return
         }
         let now = Date()
         // Preview may use a cursor only when its durable owner matches. It does
         // not mutate live sync metadata while inspecting replacement credentials.
         let owner = credentialStore.accountId.map { TandemSyncOwner(accountId: $0) }
-        let watermark = owner != nil && metadataStore.metadata.owner == owner ? metadataStore.metadata.syncWatermark : nil
-        let minimum = watermark ?? metadataStore.metadata.initialImportRange.minimumDate(relativeTo: now)
-        await controller.load(request: .init(tandem: credentials, minDate: minimum, maxDate: now, timeZoneIdentifier: TimeZone.current.identifier), context: context, concentration: concentrationStore.concentration)
+        let metadata = metadataStore.metadata
+        let sameOwner = owner != nil && metadata.owner == owner
+        let replacingAccount = metadata.owner != nil && !sameOwner
+        let range = replacingAccount ? InitialImportRange.default : metadata.initialImportRange
+        let minimum = (sameOwner ? metadata.syncWatermark : nil) ?? range.minimumDate(relativeTo: now)
+        let request = TandemSyncRequest(tandem: credentials, minDate: minimum, maxDate: now,
+                                        timeZoneIdentifier: TimeZone.current.identifier)
+        await controller.load(request: request, context: context,
+                              concentration: replacingAccount ? .u100 : concentrationStore.concentration)
     }
 }

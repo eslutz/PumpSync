@@ -7,6 +7,28 @@ import UIKit
 final class ImportPreviewTests: XCTestCase {
     private var source: DirectImportTestSource?
 
+    func testBackgroundCoverMakesDifferentPrivateScreensIndistinguishable() throws {
+        func pixels(_ marker: Color, _ phase: ScenePhase, _ scheme: ColorScheme) throws -> Data {
+            let view = marker.frame(width: 220, height: 160)
+                .modifier(BackgroundPrivacyCover())
+                .environment(\.scenePhase, phase)
+                .environment(\.colorScheme, scheme)
+            let renderer = ImageRenderer(content: view)
+            let image = try XCTUnwrap(renderer.cgImage)
+            return try XCTUnwrap(image.dataProvider?.data) as Data
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            let activeRed = try pixels(.red, .active, scheme)
+            let activeBlue = try pixels(.blue, .active, scheme)
+            let coveredRed = try pixels(.red, .background, scheme)
+            let coveredBlue = try pixels(.blue, .background, scheme)
+            XCTAssertNotEqual(activeRed, activeBlue)
+            XCTAssertEqual(coveredRed, coveredBlue, "Background must conceal all of the screen")
+            XCTAssertNotEqual(coveredRed, activeRed)
+            XCTAssertEqual(try pixels(.red, .active, scheme), activeRed)
+        }
+    }
+
     func testLoadedRecordsSurviveSceneBackgroundAndResume() async throws {
         let date = Date(timeIntervalSince1970: 1_791_158_400)
         let sample = SampleDTO(externalId: "retained", type: "insulin.bolus", value: 1.2, unit: "IU", startAt: date, endAt: date, metadata: [:], source: .init(deviceId: "Test pump", eventIds: ["retained"]))

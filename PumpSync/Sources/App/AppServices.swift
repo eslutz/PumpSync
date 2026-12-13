@@ -171,6 +171,13 @@ final class AppServices {
       store.invalidateValidation()
       services.syncCoordinator.applyScreenshotFailure(recovery: .account)
     }
+    if arguments.contains("--pumpsync-screenshot-unreadable-account") {
+      // Simulate damage to the isolated fixture after it has established its own history.
+      do {
+        try keychain.writeData(Data("invalid".utf8), account: "tandem-source-credentials")
+        store.refreshStatus()
+      } catch { preconditionFailure("Could not prepare the isolated invalid sign-in") }
+    }
     let diagnosticsLogStore = services.diagnosticsLogStore
     let nativeDiagnosticsStore = services.nativeDiagnosticsStore
     diagnosticsLogStore.record(source: .credential, title: "Tandem account validated")

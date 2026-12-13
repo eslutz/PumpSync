@@ -31,6 +31,7 @@ final class ImportPreviewController {
     private let diagnostics: DiagnosticsLogStore?
     private let dataSource: any TandemDataSource
     private var operationID = UUID()
+    private var loadingContext: ImportSessionSnapshot?
     private var task: Task<Void, Never>?
     private let currentContext: () -> ImportSessionSnapshot?
     private(set) var loadedAt: Date?
@@ -49,14 +50,15 @@ final class ImportPreviewController {
     }
 
     func load(request: TandemSyncRequest, context: ImportSessionSnapshot, concentration: InsulinConcentration) async {
-        validateSnapshot()
+        guard !Task.isCancelled else { return }
         suspend()
-        if case .ready(let plan) = state, plan.context == context {
+        if case .ready(let plan) = state, plan.context == context, context == currentContext() {
             isRefreshing = true
         } else {
-            cancel()
+            loadedAt = nil
             state = .loading
         }
+        loadingContext = context
         refreshError = nil
         let id = operationID
         let task = Task { @MainActor in
@@ -94,6 +96,7 @@ final class ImportPreviewController {
         }
         if id == operationID {
             self.task = nil
+            loadingContext = nil
             isRefreshing = false
             // Parent cancellation can finish without a view lifecycle callback.
             if case .loading = state { state = .idle }
@@ -101,20 +104,26 @@ final class ImportPreviewController {
     }
 
     func fail(_ message: String) {
-        cancel()
+        clearSnapshot()
         state = .failed(message)
     }
 
     func cancel() {
+        clearSnapshot()
+        if case .idle = state { return }
+        state = .idle
+    }
+
+    private func clearSnapshot() {
         suspend()
         loadedAt = nil
         refreshError = nil
-        state = .idle
     }
 
     /// Stop unfinished work without discarding a completed in-memory snapshot.
     func suspend() {
         operationID = UUID()
+        loadingContext = nil
         task?.cancel()
         task = nil
         isRefreshing = false
@@ -122,10 +131,10 @@ final class ImportPreviewController {
     }
 
     func validateSnapshot() {
-        guard case .ready(let plan) = state else { return }
-        guard plan.context == currentContext() else {
+        let expected: ImportSessionSnapshot?
+        if case .ready(let plan) = state { expected = plan.context } else { expected = loadingContext }
+        if let expected, expected != currentContext() {
             fail("Your Tandem account changed. Load the records again.")
-            return
         }
     }
 }

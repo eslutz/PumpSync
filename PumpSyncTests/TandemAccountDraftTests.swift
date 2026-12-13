@@ -47,6 +47,23 @@ final class TandemAccountDraftTests: XCTestCase {
     XCTAssertTrue(renamed.hasChanges)
   }
 
+  func testLeavingTheFormClearsTheBaselineAndDoesNotReadKeychain() {
+    let draft = TandemAccountDraft()
+    draft.load(credentialStore: store, diagnostics: diagnostics)
+    draft.password = "typed"
+    draft.edit = .switchAccount
+    draft.isShowingPassword = true
+    persistence.failReads = true
+    draft.clear()
+    XCTAssertTrue(store.hasValidatedCredentials, "No Keychain read should have been attempted")
+    XCTAssertTrue(diagnostics.entries.isEmpty)
+    XCTAssertFalse(draft.hasChanges)
+    XCTAssertTrue(draft.username.isEmpty)
+    XCTAssertTrue(draft.baselineUsername.isEmpty)
+    XCTAssertTrue(draft.password.isEmpty)
+    XCTAssertFalse(draft.isShowingPassword)
+  }
+
   func testDiscardCancelsValidationAndRestoresTheSavedSignIn() async {
     let draft = TandemAccountDraft()
     draft.load(credentialStore: store, diagnostics: diagnostics)

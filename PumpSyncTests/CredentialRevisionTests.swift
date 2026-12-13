@@ -119,6 +119,54 @@ final class CredentialRevisionTests: XCTestCase {
     XCTAssertTrue(store.hasStoredCredentials)
   }
 
+  func testInFlightValidationCannotOverwriteAnExternallyChangedRecord() throws {
+    let persistence = FailingTandemPersistence()
+    defer { try? persistence.keychain.deleteAll() }
+    let original = TandemCredentials(username: "original", password: "fixture", region: "us")
+    let replacement = TandemCredentials(username: "replacement", password: "fixture", region: "eu")
+    let store = TandemCredentialStore(keychain: persistence)
+    try store.saveValidated(original)
+    let revision = store.revision
+    let second = TandemCredentialStore(keychain: persistence)
+    try second.saveValidated(replacement)
+    XCTAssertThrowsError(try store.saveValidated(original, replacing: revision)) { error in
+      XCTAssertTrue(error is CredentialSaveError)
+    }
+    XCTAssertEqual(try store.load(), replacement)
+    XCTAssertEqual(store.accountId, second.accountId)
+  }
+
+  func testInvalidRecordRemovalNeverDeletesALockedOrRecoveredAccount() throws {
+    let persistence = FailingTandemPersistence()
+    defer { try? persistence.keychain.deleteAll() }
+    let original = TandemCredentials(username: "original", password: "fixture", region: "us")
+    let store = TandemCredentialStore(keychain: persistence)
+    try store.saveValidated(original)
+    let name = "tandem-source-credentials"
+    let valid = try XCTUnwrap(persistence.readData(account: name))
+    persistence.failReads = true
+    store.refreshStatus()
+    XCTAssertEqual(store.readIssue, .unavailable)
+    try store.removeInvalidRecord()
+    persistence.failReads = false
+    XCTAssertEqual(try store.load(), original)
+
+    try persistence.writeData(Data("invalid".utf8), account: name)
+    store.refreshStatus()
+    XCTAssertEqual(store.readIssue, .invalidRecord)
+    try persistence.writeData(valid, account: name)
+    try store.removeInvalidRecord()
+    XCTAssertEqual(try store.load(), original)
+    XCTAssertNil(store.readIssue)
+
+    try persistence.writeData(Data("invalid".utf8), account: name)
+    store.refreshStatus()
+    try store.removeInvalidRecord()
+    XCTAssertNil(try persistence.readData(account: name))
+    XCTAssertTrue(store.ownershipAvailable)
+    XCTAssertFalse(store.hasStoredCredentials)
+  }
+
   func testReadsDoNotInvalidateButEditValidationAndDeletionDo() throws {
     let store = TandemCredentialStore(keychain: SecureKeychainStore(service: "CredentialRevisionTests.\(UUID().uuidString)"))
     let credentials = TandemCredentials(username: "test@example.com", password: "one", region: "us")

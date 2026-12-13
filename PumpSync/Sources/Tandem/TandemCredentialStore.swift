@@ -25,7 +25,9 @@ final class TandemCredentialStore {
   @ObservationIgnored private var observedRecord: HMAC<SHA256>.MAC?
   @ObservationIgnored private var rejectedRecord: HMAC<SHA256>.MAC?
   private(set) var accountId: UUID?
-  private(set) var ownershipAvailable = false
+  enum ReadIssue { case unavailable, invalidRecord }
+  private(set) var readIssue: ReadIssue? = .unavailable
+  var ownershipAvailable: Bool { readIssue == nil }
   private(set) var hasStoredCredentials = false
   private(set) var hasValidatedCredentials = false
   private(set) var validatedAt: Date?
@@ -42,10 +44,10 @@ final class TandemCredentialStore {
     HMAC<SHA256>.authenticationCode(for: data, using: comparisonKey)
   }
 
-  private func clearStatus(ownershipAvailable: Bool) {
+  private func clearStatus(issue: ReadIssue?) {
     if observedRecord != nil { revision &+= 1 }
     observedRecord = nil
-    self.ownershipAvailable = ownershipAvailable
+    readIssue = issue
     accountId = nil
     hasStoredCredentials = false
     hasValidatedCredentials = false
@@ -59,7 +61,7 @@ final class TandemCredentialStore {
     let isValid = record.status == .validated && record.validatedAt != nil && rejectedRecord != fingerprint
     if observedRecord != fingerprint || hasValidatedCredentials != isValid { revision &+= 1 }
     observedRecord = fingerprint
-    ownershipAvailable = true
+    readIssue = nil
     accountId = record.accountId
     hasStoredCredentials = true
     redactedUsername = record.credentials.redactedUsername
@@ -69,27 +71,39 @@ final class TandemCredentialStore {
   }
 
   func load() throws -> TandemCredentials? {
+    let data: Data
     do {
-      guard let data = try keychain.readData(account: Self.account) else {
-        clearStatus(ownershipAvailable: true)
+      guard let stored = try keychain.readData(account: Self.account) else {
+        clearStatus(issue: nil)
         return nil
       }
-      let record = try JSONDecoder().decode(TandemStoredCredentialRecord.self, from: data)
-      guard TandemRegion(rawValue: record.region) != nil, !record.username.isEmpty, !record.password.isEmpty else {
-        throw KeychainStoreError.invalidData
-      }
-      apply(record, data: data)
-      return record.credentials
+      data = stored
     } catch {
-      // An unreadable record must not leave a usable import or preview snapshot.
-      // Its owner is unknown, so reconciliation must preserve the stored history.
-      clearStatus(ownershipAvailable: false)
+      // A temporarily inaccessible Keychain does not mean the account was removed.
+      clearStatus(issue: .unavailable)
       throw error
     }
+    guard let record = try? JSONDecoder().decode(TandemStoredCredentialRecord.self, from: data),
+          TandemRegion(rawValue: record.region) != nil, !record.username.isEmpty, !record.password.isEmpty else {
+      clearStatus(issue: .invalidRecord)
+      throw KeychainStoreError.invalidData
+    }
+    apply(record, data: data)
+    return record.credentials
   }
 
-  func saveValidated(_ credentials: TandemCredentials, validatedAt: Date = Date()) throws {
+  /// After the person confirms removal, recheck that Keychain is readable and
+  /// the record is still invalid. A recovered sign-in must never be removed.
+  func removeInvalidRecord() throws {
+    guard readIssue == .invalidRecord else { return }
+    refreshStatus()
+    guard readIssue == .invalidRecord else { return }
+    try delete()
+  }
+
+  func saveValidated(_ credentials: TandemCredentials, validatedAt: Date = Date(), replacing expectedRevision: Int? = nil) throws {
     let previous = try load()
+    if let expectedRevision, revision != expectedRevision { throw CredentialSaveError.changed }
     guard TandemRegion(rawValue: credentials.region) != nil, !credentials.username.isEmpty,
           !credentials.password.isEmpty else { throw KeychainStoreError.invalidData }
     let sameAccount = previous?.username == credentials.username && previous?.region == credentials.region
@@ -159,6 +173,8 @@ final class TandemCredentialStore {
     _ = try? load()
   }
 }
+
+enum CredentialSaveError: Error { case changed }
 
 /// Credentials, validation and ownership share one atomic Keychain item.
 private struct TandemStoredCredentialRecord: Codable {
