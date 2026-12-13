@@ -64,8 +64,14 @@ struct SyncAttempt: Codable, Equatable {
 @MainActor
 @Observable
 final class SyncAttemptStore {
-  private struct State: Codable { var history: [SyncAttempt] = []; var active: SyncAttempt? }
+  private struct State: Codable {
+    var history: [SyncAttempt] = []
+    // Earlier releases stored the active operation alongside completed history.
+    var active: SyncAttempt?
+  }
+
   private static let key = "sync-attempt-history-v1"
+  private static let activeKey = "sync-attempt-active-v1"
   static let retentionDays = 30
 
   private static func retainedHistory(_ history: [SyncAttempt], now: Date) -> [SyncAttempt] {
@@ -84,11 +90,17 @@ final class SyncAttemptStore {
     self.diagnostics = diagnostics
     let state = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(State.self, from: $0) } ?? State()
     history = Self.retainedHistory(state.history, now: now)
-    active = state.active
-    if let interrupted = active {
-      finish(operationID: interrupted.operationID, outcome: .interrupted, reason: .processInterrupted, at: now)
-    } else if history.count != state.history.count {
-      persist()
+    let checkpoint = defaults.data(forKey: Self.activeKey)
+    let pending = checkpoint.flatMap { try? JSONDecoder().decode(SyncAttempt.self, from: $0) } ?? state.active
+    // A process can exit after saving the outcome but before removing its
+    // checkpoint. A recorded outcome always wins over a stale checkpoint.
+    if let pending, pending.outcome == nil, !state.history.contains(where: { $0.operationID == pending.operationID }) {
+      active = pending
+      finish(operationID: pending.operationID, outcome: .interrupted, reason: .processInterrupted, at: now)
+    } else if history.count != state.history.count || state.active != nil {
+      persistHistory()
+    } else if checkpoint != nil {
+      defaults.removeObject(forKey: Self.activeKey)
     }
   }
 
@@ -120,7 +132,7 @@ final class SyncAttemptStore {
     active?.returnedCount = returned
     active?.retrievedWindow = window
     active?.duplicateCount = duplicates
-    persist()
+    persistActive()
   }
 
   func recordCounts(operationID: UUID, returned: Int, imported: Int?, permissionSkipped: Int?) {
@@ -128,13 +140,13 @@ final class SyncAttemptStore {
     active?.returnedCount = returned
     active?.importedCount = imported
     active?.permissionSkippedCount = permissionSkipped
-    persist()
+    persistActive()
   }
 
   func recordFailureKind(operationID: UUID, kind: SyncFailureKind) {
     guard active?.operationID == operationID else { return }
     active?.failureKind = kind
-    persist()
+    persistActive()
   }
 
   func finish(operationID: UUID, outcome: SyncAttemptOutcome, reason: SyncAttemptReason, at: Date = Date()) {
@@ -154,7 +166,7 @@ final class SyncAttemptStore {
     history.insert(attempt, at: 0)
     history = Self.retainedHistory(history, now: at)
     active = nil
-    persist()
+    persistHistory()
     log(attempt)
   }
 
@@ -180,13 +192,27 @@ final class SyncAttemptStore {
     }
   }
 
-  private func persistAndLog() { persist(); if let active { log(active) } }
-  private func persist() {
-    if let data = try? JSONEncoder().encode(State(history: history, active: active)) { defaults.set(data, forKey: Self.key) }
+  private func persistAndLog() {
+    persistActive()
+    if let active { log(active) }
   }
+
+  // Avoid encoding 30 days of history at every progress and Health checkpoint.
+  private func persistActive() {
+    guard let active, let data = try? JSONEncoder().encode(active) else { return }
+    defaults.set(data, forKey: Self.activeKey)
+  }
+
+  private func persistHistory() {
+    guard let data = try? JSONEncoder().encode(State(history: history)) else { return }
+    defaults.set(data, forKey: Self.key)
+    defaults.removeObject(forKey: Self.activeKey)
+  }
+
   private func log(_ attempt: SyncAttempt) {
     diagnostics?.record(source: .sync, title: "Owned sync attempt", message: Self.description(attempt), syncAttempt: attempt)
   }
+
   nonisolated static func description(_ attempt: SyncAttempt) -> String {
     let duration = attempt.validDurationSeconds.map { String(Int($0)) }
     return [
