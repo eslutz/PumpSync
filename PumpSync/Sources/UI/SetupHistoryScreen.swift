@@ -75,6 +75,7 @@ private struct HistoryRangeRow: View {
       .frame(minHeight: 44)
       .contentShape(Rectangle())
     }
+    .listRowInsets(.vertical, 6)
     .accessibilityAddTraits(isSelected ? .isSelected : [])
     .accessibilityIdentifier("HistoryRange-\(range.rawValue)")
   }

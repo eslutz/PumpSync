@@ -109,6 +109,7 @@ struct InsulinConcentrationRow: View {
       .frame(minHeight: 44)
       .contentShape(Rectangle())
     }
+    .listRowInsets(.vertical, 6)
     .accessibilityAddTraits(isSelected ? .isSelected : [])
     .accessibilityIdentifier("Concentration-\(concentration.title)")
   }

@@ -1930,6 +1930,18 @@ final class PumpSyncUITests: XCTestCase {
     let action = app.buttons["SyncNowButton"]
     XCTAssertTrue(action.waitForExistence(timeout: 5))
     let last = app.buttons["HistoryRange-pastTwoWeeks"]
+    if UIApplication.shared.preferredContentSizeCategory == .large, !UIAccessibility.isBoldTextEnabled,
+       app.frame.width >= 375, app.frame.height >= 667, app.frame.width < app.frame.height {
+      // Before scrolling, a standard-size portrait window can show all four choices.
+      for item in ["startFromNow", "pastTwoDays", "pastWeek", "pastTwoWeeks"] {
+        let row = app.buttons["HistoryRange-" + item]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(meetsMinimumHitTargetDimension(row.frame.height), "Small hit area for \(item)")
+        XCTAssertLessThanOrEqual(row.frame.maxY, action.frame.minY - 8, "\(item) starts behind the pinned bar")
+        XCTAssertTrue(row.isHittable, item)
+      }
+      attachScreenshot(named: "initial-import-all-choices", from: app)
+    }
     revealFormControl(last, in: app, above: action)
     XCTAssertTrue(last.isHittable)
     XCTAssertGreaterThanOrEqual(last.frame.minX, 0)
