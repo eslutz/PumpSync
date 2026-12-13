@@ -98,7 +98,7 @@ enum TandemPumpReports {
     // rate cannot safely be extrapolated through its timestamp.
     private enum ReportRow: Decodable {
         case event(Event)
-        case unknownBasalChange(String)
+        case unknownBasalChange(String?)
         case unusable
 
         init(from decoder: Decoder) {
@@ -111,9 +111,8 @@ enum TandemPumpReports {
                 }
                 self = .event(event)
             } else if let values = try? decoder.container(keyedBy: Event.Keys.self),
-                      let code = try? values.decode(Int32.self, forKey: .eventCode), code == 3 || code == 279,
-                      let time = try? values.decode(String.self, forKey: .pumpDateTime) {
-                self = .unknownBasalChange(time)
+                      let code = try? values.decode(Int32.self, forKey: .eventCode), code == 3 || code == 279 {
+                self = .unknownBasalChange(try? values.decode(String.self, forKey: .pumpDateTime))
             } else {
                 self = .unusable
             }
@@ -186,43 +185,66 @@ enum TandemPumpReports {
 
     private struct SequenceKey: Hashable { let group: Int; let number: Int64 }
 
-    static func samples(_ data: Data, pump: String, zone: TimeZone, window: ClosedRange<Date>) throws -> [SampleDTO] {
-        let events = try JSONDecoder().decode(Report.self, from: data).events
-        var indices = [SequenceKey: Int]()
+    private struct Timeline {
         var points: [Point] = []
         var unknownBasalChanges: [Int64] = []
+        var hasUnplacedChange = false
+
+        mutating func recordUnknownChange(at time: String?, zone: TimeZone) {
+            if let time, let stamp = PumpTimestamp(time, zone: zone) {
+                unknownBasalChanges.append(stamp.ticks)
+            } else {
+                hasUnplacedChange = true
+            }
+        }
+    }
+
+    private static func timeline(_ events: [ReportRow], zone: TimeZone) throws -> Timeline {
+        var indices = [SequenceKey: Int]()
+        var result = Timeline()
         for row in events {
             try Task.checkCancellation()
-            if case .unknownBasalChange(let time) = row, let stamp = PumpTimestamp(time, zone: zone) {
-                unknownBasalChanges.append(stamp.ticks)
+            if case .unknownBasalChange(let time) = row {
+                result.recordUnknownChange(at: time, zone: zone)
+                continue
             }
-            guard case .event(let event) = row, let stamp = PumpTimestamp(event.pumpDateTime, zone: zone) else { continue }
+            guard case .event(let event) = row else { continue }
+            guard let stamp = PumpTimestamp(event.pumpDateTime, zone: zone) else {
+                if event.basalChange != nil { result.hasUnplacedChange = true }
+                continue
+            }
             let key = SequenceKey(group: event.sequenceGroup ?? 0, number: event.sequenceNumber)
             if let index = indices[key] {
                 // Provider repeats are normal. Conflicting doses or timestamps
                 // for one sequence must not depend on response ordering.
-                let previous = points[index]
+                let previous = result.points[index]
                 guard previous.timestamp.ticks == stamp.ticks, previous.event.eventCode == event.eventCode,
                       previous.event.eventProperties == event.eventProperties else {
                     throw DirectTandemError.invalidResponse
                 }
                 continue
             }
-            indices[key] = points.count
-            points.append(Point(event: event, timestamp: stamp))
+            indices[key] = result.points.count
+            result.points.append(Point(event: event, timestamp: stamp))
         }
-        guard events.isEmpty || !points.isEmpty else { throw DirectTandemError.invalidResponse }
-        points.sort {
+        guard events.isEmpty || !result.points.isEmpty else { throw DirectTandemError.invalidResponse }
+        result.points.sort {
             if $0.timestamp.ticks != $1.timestamp.ticks { return $0.timestamp.ticks < $1.timestamp.ticks }
             // Requests must be visible to completions at the same instant.
             if ($0.event.eventCode == 64) != ($1.event.eventCode == 64) { return $0.event.eventCode == 64 }
             return $0.event.sourceID < $1.event.sourceID
         }
+        return result
+    }
+
+    static func samples(_ data: Data, pump: String, zone: TimeZone, window: ClosedRange<Date>) throws -> [SampleDTO] {
+        let events = try JSONDecoder().decode(Report.self, from: data).events
+        let timeline = try timeline(events, zone: zone)
         let tickWindow = utcTicks(window.lowerBound)...utcTicks(window.upperBound)
-        var samples = try basalSamples(points: points, unknownChanges: unknownBasalChanges, pump: pump, window: tickWindow)
+        var samples = try basalSamples(in: timeline, pump: pump, window: tickWindow)
         var requests = [Int64: Point]()
         var linked = Set<String>()
-        for point in points where tickWindow.contains(point.timestamp.ticks) {
+        for point in timeline.points where tickWindow.contains(point.timestamp.ticks) {
             try Task.checkCancellation()
             let properties = point.event.eventProperties
             guard let id = properties.bolusId else { continue }
@@ -259,15 +281,34 @@ enum TandemPumpReports {
         return 631_139_040_000_000_000 + Int64(whole) * 10_000_000 + Int64(((seconds - whole) * 10_000_000).rounded())
     }
 
-    private static func basalSamples(points: [Point], unknownChanges: [Int64], pump: String,
-                                     window: ClosedRange<Int64>) throws -> [StampedSample] {
-        var basal: [(point: Point, rate: Decimal, kind: String)] = []
+    private struct BasalChange {
+        let point: Point
+        let rate: Decimal
+        let kind: String
+        let conflictingRate: Bool
+    }
+
+    private static func basalChanges(in points: [Point]) throws -> [BasalChange] {
+        var changes: [BasalChange] = []
         for point in points {
             try Task.checkCancellation()
             guard let change = point.event.basalChange, let rate = change.rate else { continue }
-            basal.append((point, rate, change.kind))
+            var conflict = false
+            if let previous = changes.last, previous.point.timestamp.ticks == point.timestamp.ticks {
+                // The final source ID at a tie preserves existing sample IDs.
+                // It cannot decide which of two different rates was active.
+                conflict = previous.conflictingRate || previous.rate != rate
+                changes.removeLast()
+            }
+            changes.append(BasalChange(point: point, rate: rate, kind: change.kind, conflictingRate: conflict))
         }
-        var unknown = unknownChanges.sorted()[...]
+        return changes
+    }
+
+    private static func basalSamples(in timeline: Timeline, pump: String,
+                                     window: ClosedRange<Int64>) throws -> [StampedSample] {
+        let basal = try basalChanges(in: timeline.points)
+        var unknown = timeline.unknownBasalChanges.sorted()[...]
         var result: [StampedSample] = []
         for (start, next) in zip(basal, basal.dropFirst()) {
             try Task.checkCancellation()
@@ -276,6 +317,9 @@ enum TandemPumpReports {
             // A report covers entire local days. Only completed intervals are
             // eligible, including a full interval crossing the lower boundary.
             guard end.ticks > begin.ticks, end.ticks > window.lowerBound, end.ticks <= window.upperBound else { continue }
+            // A change with no usable timestamp could be inside any interval.
+            // Ambiguity at an end still allows the preceding known rate to end.
+            guard !timeline.hasUnplacedChange, !start.conflictingRate else { throw DirectTandemError.invalidResponse }
             // Do not bridge an unreadable change, including one that predates
             // the lower bound of a straddling interval. Fail before any writes
             // so the next attempt can retry the same window.

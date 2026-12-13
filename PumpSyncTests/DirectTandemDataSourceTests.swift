@@ -163,13 +163,68 @@ final class DirectTandemDataSourceTests: XCTestCase {
         }
     }
 
+    func testAnUnplaceableBasalChangeCannotBeBridgedByACompletedInterval() throws {
+        let first = #"{"eventCode":3,"sequenceNumber":1,"pumpDateTime":"2026-11-01T05:00:00","eventProperties":{"commandedBasalRate":1}}"#
+        let last = #"{"eventCode":3,"sequenceNumber":3,"pumpDateTime":"2026-11-01T08:00:00","eventProperties":{"commandedBasalRate":0}}"#
+        let bolus = #"{"eventCode":20,"sequenceNumber":4,"pumpDateTime":"2026-11-01T05:10:00","eventProperties":{"bolusId":1,"insulinDelivered":1}}"#
+        for misplaced in [
+            #"{"eventCode":3,"sequenceNumber":2,"pumpDateTime":"2026-11-31T06:00:00","eventProperties":{"commandedBasalRate":0}}"#,
+            #"{"eventCode":279,"sequenceNumber":2,"eventProperties":{"commandedRate":0}}"#,
+            #"{"eventCode":3,"sequenceNumber":1,"sequenceGroup":2,"eventProperties":{},"pumpDateTime":"2026-11-01T00:00:0099999999999"}"#,
+            #"{"eventCode":3,"sequenceNumber":"unknown","eventProperties":{}}"#
+        ] {
+            let report = Data(#"{"events":[\#(first),\#(misplaced),\#(last),\#(bolus)]}"#.utf8)
+            XCTAssertThrowsError(try TandemPumpReports.samples(report, pump: "fixture", zone: .gmt, window: start...end)) {
+                XCTAssertEqual($0 as? DirectTandemError, .invalidResponse)
+            }
+            // With no closed interval inside this window, no rate is inferred.
+            let earlier = start...end.addingTimeInterval(-7200)
+            let safe = try TandemPumpReports.samples(report, pump: "fixture", zone: .gmt, window: earlier)
+            XCTAssertEqual(safe.map(\.type), ["insulin.bolus"])
+        }
+    }
+
+    func testConflictingRatesAtOneInstantCannotChooseAValueBySourceID() throws {
+        let first = #"{"eventCode":3,"sequenceNumber":9,"pumpDateTime":"2026-11-01T05:00:00","eventProperties":{"commandedBasalRate":1}}"#
+        let different = #"{"eventCode":3,"sequenceNumber":10,"pumpDateTime":"2026-11-01T05:00:00","eventProperties":{"commandedBasalRate":0}}"#
+        let matching = #"{"eventCode":279,"sequenceNumber":10,"pumpDateTime":"2026-11-01T05:00:00","eventProperties":{"commandedRate":1000}}"#
+        let last = #"{"eventCode":3,"sequenceNumber":11,"pumpDateTime":"2026-11-01T06:00:00","eventProperties":{"commandedBasalRate":0}}"#
+        let another = #"{"eventCode":3,"sequenceNumber":12,"pumpDateTime":"2026-11-01T05:00:00","eventProperties":{"commandedBasalRate":1}}"#
+        for rows in [[first, different, last], [last, different, first], [first, different, another, last]] {
+            let report = Data(#"{"events":[\#(rows.joined(separator: ","))]}"#.utf8)
+            XCTAssertThrowsError(try TandemPumpReports.samples(report, pump: "fixture", zone: .gmt, window: start...end)) {
+                XCTAssertEqual($0 as? DirectTandemError, .invalidResponse)
+            }
+        }
+        let aligned = Data(#"{"events":[\#(first),\#(matching),\#(last)]}"#.utf8)
+        let result = try TandemPumpReports.samples(aligned, pump: "fixture", zone: .gmt, window: start...end)
+        XCTAssertEqual(result.map(\.value), [1])
+        XCTAssertEqual(result.first?.source.eventIds, ["3-0-9"])
+    }
+
+    func testAConflictAtTheEndDoesNotChangeThePrecedingKnownInterval() throws {
+        let report = Data(#"""
+        {"events":[
+          {"eventCode":3,"sequenceNumber":1,"pumpDateTime":"2026-11-01T05:00:00","eventProperties":{"commandedBasalRate":1}},
+          {"eventCode":3,"sequenceNumber":2,"pumpDateTime":"2026-11-01T06:00:00","eventProperties":{"commandedBasalRate":0}},
+          {"eventCode":279,"sequenceNumber":3,"pumpDateTime":"2026-11-01T06:00:00","eventProperties":{"commandedRate":1000}},
+          {"eventCode":3,"sequenceNumber":4,"pumpDateTime":"2026-11-01T08:00:00","eventProperties":{"commandedBasalRate":0}}
+        ]}
+        """#.utf8)
+        let firstWindow = start...end.addingTimeInterval(-7200)
+        let result = try TandemPumpReports.samples(report, pump: "fixture", zone: .gmt, window: firstWindow)
+        XCTAssertEqual(result.map(\.value), [1])
+        XCTAssertEqual(result.first?.source.eventIds, ["3-0-1"])
+        XCTAssertThrowsError(try TandemPumpReports.samples(report, pump: "fixture", zone: .gmt, window: start...end))
+    }
+
     func testMalformedOrIrrelevantRowsDoNotDropOtherSamples() throws {
         let input = String(decoding: try fixture("tandem-pump-events"), as: UTF8.self)
         let malformed: [[String: Any]] = [
-            ["eventCode": 3, "sequenceNumber": 1, "sequenceGroup": 2, "eventProperties": [:], "pumpDateTime": "2026-11-01T00:00:0099999999999"],
+            ["eventCode": 65, "sequenceNumber": 1, "sequenceGroup": 2, "eventProperties": [:], "pumpDateTime": "2026-11-01T00:00:0099999999999"],
             ["eventCode": 279, "sequenceNumber": 1, "sequenceGroup": 2, "pumpDateTime": "2026-11-01T00:00:00"],
             ["sequenceNumber": 1],
-            ["eventCode": 3, "sequenceNumber": "unknown", "eventProperties": [:]],
+            ["eventCode": 66, "sequenceNumber": "unknown", "eventProperties": [:]],
             ["eventCode": 999, "sequenceNumber": 30, "eventProperties": [:], "pumpDateTime": "2026-11-01T01:30:00"]
         ]
         // Insert the extra rows directly to preserve the fixture’s decimal precision.
