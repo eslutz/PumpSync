@@ -6,7 +6,7 @@ struct DataHandlingView: View {
       Section {
         GuideRow(
           title: "Stored on this device",
-          detail: "Keychain stores your email and password until you remove your sign-in.",
+          detail: "Keychain stores your email and password until you disconnect.",
           systemImage: "key"
         )
 
