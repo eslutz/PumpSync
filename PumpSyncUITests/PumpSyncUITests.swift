@@ -2108,7 +2108,7 @@ final class PumpSyncUITests: XCTestCase {
   /// In two panes, History shows its placeholder while the first sync runs, so the right pane is never blank.
   func testIPadTwoPaneFirstSyncShowsHistoryPlaceholder() throws {
     guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Two panes need an iPad-sized window") }
-    defer { XCUIDevice.shared.orientation = .portrait }
+    defer { restorePortraitIfNeeded() }
     let app = launchScreenshotFixture(orientation: .landscapeLeft,
                                       launchArguments: ["--pumpsync-screenshot-initial-sync", "--pumpsync-screenshot-syncing"])
     let title = app.staticTexts["SyncProgressTitle"]
@@ -2128,7 +2128,7 @@ final class PumpSyncUITests: XCTestCase {
   func testSyncHomeMatchesAFreshLaunchAfterRotating() throws {
     continueAfterFailure = true
     guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Two panes need an iPad-sized window") }
-    defer { XCUIDevice.shared.orientation = .portrait }
+    defer { restorePortraitIfNeeded() }
     let arguments = ["--pumpsync-screenshot-sync-success"]
     let fresh = launchScreenshotFixture(orientation: .landscapeLeft, launchArguments: arguments)
     XCTAssertTrue(fresh.buttons["RecentSyncRow0"].waitForExistence(timeout: 5))
@@ -2195,7 +2195,7 @@ final class PumpSyncUITests: XCTestCase {
   /// On iPad, Settings shows the selected page beside the list, and the page stays open through rotation.
   func testIPadSettingsKeepsTheSelectedPageThroughRotation() throws {
     guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("The Settings split view needs an iPad") }
-    defer { XCUIDevice.shared.orientation = .portrait }
+    defer { restorePortraitIfNeeded() }
     let app = launchScreenshotFixture(orientation: .landscapeLeft)
     XCTAssertTrue(app.buttons["RecentSyncRow0"].waitForExistence(timeout: 5))
     waitForWindowShape(landscape: true, in: app)
@@ -2256,7 +2256,7 @@ final class PumpSyncUITests: XCTestCase {
   /// Settings keeps the pages opened from a Settings page when rotation switches it between its stack and split view.
   func testSettingsKeepsOpenedPagesWhenItSwitchesContainers() throws {
     guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Rotation switches Settings containers only on iPad") }
-    defer { XCUIDevice.shared.orientation = .portrait }
+    defer { restorePortraitIfNeeded() }
     let app = launchScreenshotFixture(orientation: .portrait)
     XCTAssertTrue(app.buttons["RecentSyncRow0"].waitForExistence(timeout: 5))
     waitForWindowShape(landscape: false, in: app)
@@ -2351,20 +2351,25 @@ final class PumpSyncUITests: XCTestCase {
     return window.width - (tab.frame.maxX + tab.frame.minX)
   }
 
-  /// Rotation set before launch can settle after the first frame; wait until the window has the wanted shape.
-  private func waitForWindowShape(landscape: Bool, in app: XCUIApplication) {
-    let orientation: UIDeviceOrientation = landscape ? .landscapeLeft : .portrait
+  private func restorePortraitIfNeeded() {
+    if XCUIDevice.shared.orientation != .portrait { XCUIDevice.shared.orientation = .portrait }
+  }
+
+  /// Wait for the requested rotation. Reversing it on the first stale
+  /// frame can interrupt the animation and make XCTest wait a full minute.
+  private func waitForWindowShape(landscape: Bool, in app: XCUIApplication,
+                                  file: StaticString = #filePath, line: UInt = #line) {
     let window = app.windows.firstMatch
-    for attempt in 0..<20 {
-      let frame = window.frame
-      if (frame.width > frame.height) == landscape && frame.width > 0 { return }
-      if attempt % 5 == 0 {
-        XCUIDevice.shared.orientation = .portrait == orientation ? .landscapeLeft : .portrait
-        XCUIDevice.shared.orientation = orientation
-      }
-      Thread.sleep(forTimeInterval: 0.5)
-    }
-    XCTFail("The window did not settle in \(landscape ? "landscape" : "portrait"): \(window.frame)")
+    var previousSize: CGSize?
+    let deadline = ContinuousClock.now + .seconds(10)
+    repeat {
+      let size = window.frame.size
+      let matches = landscape ? size.width > size.height : size.height > size.width
+      if matches, size.width > 0, size.height > 0, size == previousSize { return }
+      previousSize = size
+      RunLoop.current.run(until: Date.now.addingTimeInterval(0.25))
+    } while ContinuousClock.now < deadline
+    XCTFail("The window did not settle in \(landscape ? "landscape" : "portrait"): \(window.frame)", file: file, line: line)
   }
 
   func testRemediationPickerScreens() {
