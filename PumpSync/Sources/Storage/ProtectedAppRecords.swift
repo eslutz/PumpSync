@@ -129,7 +129,12 @@ private struct RecordCipher: Sendable {
         let protected = defaults.object(forKey: migrationMarker) != nil
             || AppRecordKey.allCases.contains { defaults.object(forKey: $0.protectedName) != nil }
         _ = try InstallStateReconciler.reconcile(defaults: defaults, protectedDataAvailable: protectedDataAvailable) {
-            guard !protected else { throw Failure.cannotVerify }
+            // Before the first encrypted upgrade, legacy fields or the
+            // duplicate ledger can be the only evidence of an existing setup.
+            // Never erase its sign-in or the only key for matching saved samples.
+            let hasLegacyRecords = AppRecordKey.allCases.contains { defaults.object(forKey: $0.rawValue) != nil }
+            guard !protected, !hasLegacyRecords,
+                  !ImportedSampleLedger.hasStoredHistory(in: defaults) else { throw Failure.cannotVerify }
             try keychain.deleteAll()
         }
         let key = try loadKey(keychain: keychain, canCreate: !protected)

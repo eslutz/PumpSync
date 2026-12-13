@@ -22,7 +22,7 @@ The app covers its content while the scene is inactive or in the background. If 
 
 ## Protected storage
 
-At launch the app registers its background handler synchronously. The first foreground or background request prepares storage off the main actor. Concurrent requests share that work. PumpSync checks the install marker before opening its device-only Keychain items. A missing marker while locked defers the check. If protected records already exist, a missing marker cannot trigger Keychain deletion.
+At launch the app registers its background handler synchronously. The first foreground or background request prepares storage off the main actor. Concurrent requests share that work. PumpSync checks the install marker before opening its device-only Keychain items. A missing marker while locked defers the check. If the marker is missing and saved settings, history or a duplicate ledger remain, PumpSync pauses and preserves the Keychain. Only a fresh installation without those records can clear leftover Keychain items during startup.
 
 The app verifies every protected field and prepares all pending changes before it writes new copies. Once the encrypted values are in place, it removes the original sync metadata before the concentration, so an older reader loses the previous success first. If interrupted, migration resumes with the remaining fields. When both copies of a field exist during migration, they must agree. A mismatch pauses the upgrade and leaves every field intact.
 

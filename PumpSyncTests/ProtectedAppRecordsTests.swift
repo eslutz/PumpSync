@@ -9,6 +9,9 @@ final class ProtectedAppRecordsTests: XCTestCase {
 
     func testExistingAccountChoiceHistoryActiveCheckpointAndEventsSurviveMigrationAndRelaunch() throws {
         let (defaults, keychain) = try isolatedStorage()
+        defaults.set(true, forKey: "direct.install.present")
+        let signIn = Data("synthetic existing account".utf8)
+        try keychain.writeData(signIn, account: "tandem-source-credentials")
         let owner = TandemSyncOwner(accountId: UUID())
         let previous = SyncMetadataStore(defaults: defaults)
         let now = Date()
@@ -26,6 +29,7 @@ final class ProtectedAppRecordsTests: XCTestCase {
         DiagnosticsLogStore(defaults: defaults) { scope }.record(source: .sync, title: "Synthetic event")
 
         let records = try open(defaults, keychain)
+        XCTAssertEqual(try keychain.readData(account: "tandem-source-credentials"), signIn)
         let sealed = try AppRecordKey.allCases.map(\.protectedName).map { field in
             try XCTUnwrap(defaults.dictionary(forKey: field) as? [String: Data])
         }
@@ -242,6 +246,40 @@ final class ProtectedAppRecordsTests: XCTestCase {
         settings.confirm(.u100)
         XCTAssertNil(defaults.object(forKey: AppRecordKey.events.protectedName))
         XCTAssertEqual(try open(defaults, keychain).object(forKey: .concentration) as? String, "u200")
+    }
+
+    func testMissingInstallMarkerWithOriginalSetupPreservesSettingsAndSignIn() throws {
+        let (defaults, keychain) = try isolatedStorage()
+        let signIn = Data("synthetic existing account".utf8)
+        try keychain.writeData(signIn, account: "tandem-source-credentials")
+        defaults.set("u500", forKey: choice)
+
+        XCTAssertThrowsError(try open(defaults, keychain)) { error in
+            XCTAssertTrue(error is ProtectedAppRecords.Failure)
+        }
+        XCTAssertNil(defaults.object(forKey: "direct.install.present"))
+        XCTAssertEqual(try keychain.readData(account: "tandem-source-credentials"), signIn)
+        XCTAssertNil(try keychain.readData(account: ProtectedAppRecords.keyAccount))
+        XCTAssertEqual(defaults.string(forKey: choice), "u500")
+    }
+
+    func testMissingInstallMarkerWithOnlyDuplicateHistoryCannotEraseItsKey() async throws {
+        let (defaults, keychain) = try isolatedStorage()
+        let ledger = ImportedSampleLedger(keychain: keychain, suiteName: keychain.service)
+        let timestamp = Date()
+        let record = SampleDTO(
+            externalId: "fixture", type: "insulin.bolus", value: 1, unit: "IU",
+            startAt: timestamp, endAt: timestamp, metadata: [:], source: SourceDTO(deviceId: "fixture", eventIds: ["1"])
+        )
+        try await ledger.recordImported([record])
+        let account = "imported-sample-ledger-hmac-key"
+        let original = try XCTUnwrap(keychain.readData(account: account))
+        XCTAssertThrowsError(try open(defaults, keychain))
+        XCTAssertEqual(try keychain.readData(account: account), original)
+        XCTAssertNil(defaults.object(forKey: "direct.install.present"))
+        let reopened = ImportedSampleLedger(keychain: keychain, suiteName: keychain.service)
+        let unseen = try await reopened.filterUnseen([record])
+        XCTAssertTrue(unseen.isEmpty)
     }
 
     func testLockedFirstLaunchAndMissingInstallMarkerDoNotEraseKeys() throws {

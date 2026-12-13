@@ -29,6 +29,11 @@ actor ImportedSampleLedger {
     }
   }
 
+  /// Even an unreadable index is evidence against treating this as a new install.
+  nonisolated static func hasStoredHistory(in defaults: UserDefaults) -> Bool {
+    defaults.object(forKey: defaultsKey) != nil || defaults.object(forKey: sourcesKey) != nil
+  }
+
   func filterUnseen(_ samples: [SampleDTO]) throws -> [SampleDTO] {
     guard !samples.isEmpty else { return [] }
     let history = try loadHistory()
