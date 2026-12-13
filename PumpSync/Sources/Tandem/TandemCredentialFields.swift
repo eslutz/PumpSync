@@ -16,7 +16,7 @@ struct TandemCredentialFields: View {
       if usesSavedEmail {
         TandemAccountEmail(username: draft.baselineUsername)
       } else {
-        usernameField
+        emailField
       }
 
       HStack {
@@ -72,37 +72,33 @@ struct TandemCredentialFields: View {
       }
     } footer: {
       Group {
-        if isSetupForm {
-          if !offersReset {
-            Text(DeviceCopy.setupKeychainNote(DeviceCopy.current))
-              .foregroundStyle(Color.secondaryText)
-          }
-        } else if usesSavedEmail {
+        if usesSavedEmail {
           Text("PumpSync checks this sign-in with Tandem and saves it in Keychain on this device.")
-            .foregroundStyle(Color.secondaryText)
-        } else {
+        } else if !offersReset {
           Text(DeviceCopy.accountKeychainNote(DeviceCopy.current))
-            .foregroundStyle(Color.secondaryText)
+            .accessibilityIdentifier("TandemRegionDisclosure")
         }
       }
+      .foregroundStyle(Color.secondaryText)
       .fixedSize(horizontal: false, vertical: true)
     }
     .disabled(draft.validation.isRunning)
   }
 
-  private var usernameField: some View {
-    VStack(alignment: .leading, spacing: 2) {
-      Text(isSetupForm ? "Tandem Source email" : "Username")
+  private var emailField: some View {
+    let label = Text("Tandem Source email")
+    return VStack(alignment: .leading, spacing: 2) {
+      label
         .font(.footnote)
         .foregroundStyle(fieldCaptionColor)
         .accessibilityHidden(true)
-      TextField("Username", text: $draft.username, prompt: Text("Tandem Source username"))
+      TextField(text: $draft.username, prompt: Text("Required")) { label }
         .textContentType(.username)
         .keyboardType(.emailAddress)
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
-        .accessibilityLabel("Tandem username")
-        .accessibilityHint("Enter the username for your pump account")
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("TandemSourceEmailField")
         .privacySensitive()
         .redacted(reason: scenePhase == .active ? [] : .privacy)
         .focused(focusedField, equals: .username)

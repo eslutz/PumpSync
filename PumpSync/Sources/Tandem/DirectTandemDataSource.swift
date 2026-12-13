@@ -40,7 +40,7 @@ enum DirectTandemError: Error, LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .credentialsRejected: "Tandem did not accept this sign-in. Check your username and password."
+        case .credentialsRejected: "Tandem did not accept this sign-in. Check your email and password."
         case .rateLimited(let deadline?) where deadline > .now:
             String(localized: "Tandem asked PumpSync to wait. Try again after \(deadline.formatted(date: .abbreviated, time: .standard)).")
         case .rateLimited: "Tandem asked PumpSync to wait. Try again later."

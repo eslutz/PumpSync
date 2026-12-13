@@ -47,7 +47,7 @@ final class AppPreviewRecordingTests: XCTestCase {
     tap(getStarted, "getStarted")
 
     // Connect Tandem
-    let username = app.textFields["Tandem username"]
+    let username = app.textFields["TandemSourceEmailField"]
     XCTAssertTrue(username.waitForExistence(timeout: 5))
     mark("connect")
     hold(0.6)

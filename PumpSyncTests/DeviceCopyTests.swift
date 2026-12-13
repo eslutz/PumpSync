@@ -8,10 +8,18 @@ final class DeviceCopyTests: XCTestCase {
     XCTAssertTrue(DeviceCopy.accountKeychainNote(.iPhone).contains("this iPhone’s Keychain"))
   }
 
+  func testRegionalSignInDisclosureCoversBothServersAndStorage() {
+    for device in [DeviceCopy.Device.iPhone, .iPad] {
+      let disclosure = DeviceCopy.accountKeychainNote(device)
+      XCTAssertTrue(disclosure.contains("email and password"))
+      XCTAssertTrue(disclosure.contains("Tandem’s US and EU servers"))
+      XCTAssertTrue(disclosure.contains("Keychain after you connect"))
+    }
+  }
+
   func testIPadNamesTheIPadEverywhere() {
     let sentences = [
       DeviceCopy.healthConfirmation(.iPad),
-      DeviceCopy.setupKeychainNote(.iPad),
       DeviceCopy.accountKeychainNote(.iPad)
     ]
     for sentence in sentences {

@@ -260,7 +260,7 @@ final class PumpSyncUITests: XCTestCase {
       if title == "Tandem account" {
         XCTAssertTrue(speech.contains { $0.localizedCaseInsensitiveContains("Tandem email") })
         XCTAssertTrue(speech.contains { $0.contains("Manage connection") && $0.contains("Button") })
-        XCTAssertFalse(speech.contains { $0.contains("Secure Text Field") })
+        XCTAssertFalse(speech.contains { $0.localizedCaseInsensitiveContains("secure text field") })
       }
       if title == "How PumpSync works" {
         let entries = [
@@ -580,7 +580,7 @@ final class PumpSyncUITests: XCTestCase {
     recovery.tap()
     XCTAssertTrue(app.navigationBars["Sign in again"].waitForExistence(timeout: 5))
     XCTAssertTrue(savedTandemEmail(in: app).exists)
-    XCTAssertFalse(app.textFields["Tandem username"].exists)
+    XCTAssertFalse(app.textFields["TandemSourceEmailField"].exists)
     let password = app.secureTextFields["Tandem password"]
     revealFormControl(password, in: app, above: app.buttons["ConnectTandemButton"])
     XCTAssertTrue(password.isHittable)
@@ -662,7 +662,7 @@ final class PumpSyncUITests: XCTestCase {
     let save = app.buttons["ConnectTandemButton"]
     revealFormControl(password, in: app, above: save)
     XCTAssertEqual(savedTandemEmail(in: app).value as? String, email)
-    XCTAssertFalse(app.textFields["Tandem username"].exists)
+    XCTAssertFalse(app.textFields["TandemSourceEmailField"].exists)
     password.tap()
     password.typeText("synthetic-only\n")
     revealFormControl(save, in: app, dismissingPasswordPrompt: true)
@@ -1311,6 +1311,31 @@ final class PumpSyncUITests: XCTestCase {
     attachScreenshot(named: "welcome-privacy", from: app)
   }
 
+  @available(iOS 27.0, *)
+  func testVoiceOverNamesTandemFieldsAndAnnouncesTheRegionalDisclosure() throws {
+    let voiceOver = XCUIDevice.shared.voiceOverService
+    defer { try? voiceOver.disable() }
+    try voiceOver.disable()
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-new-account"])
+    let start = app.buttons["GetStartedButton"]
+    XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    start.tap()
+    XCTAssertTrue(app.textFields["TandemSourceEmailField"].waitForExistence(timeout: 5))
+    try enableVoiceOver()
+    try focusVoiceOver("Tandem Source email", alsoContaining: "Text Field")
+    let speech = try recordVoiceOverScreen("regional-sign-in", maximum: 12, fromCurrentFocus: true)
+    XCTAssertFalse(speech.contains { $0.localizedCaseInsensitiveContains("username") })
+    let password = try XCTUnwrap(speech.firstIndex { $0.contains("Tandem password") && $0.localizedCaseInsensitiveContains("secure text field") })
+    // The service can return only the beginning of a long utterance.
+    // Check its position in speech and the entire accessible label separately.
+    let disclosure = try XCTUnwrap(speech.firstIndex { $0.contains("US and EU servers") })
+    let note = app.staticTexts["TandemRegionDisclosure"].label
+    XCTAssertTrue(note.contains("US and EU servers") && note.contains("email and password") && note.contains("Keychain"))
+    let connect = try XCTUnwrap(speech.firstIndex { $0.contains("Connect") && $0.contains("Button") })
+    XCTAssertLessThan(password, disclosure)
+    XCTAssertLessThan(disclosure, connect)
+  }
+
   func testFreshInstallConnectsDirectlyFromSync() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-new-account"])
     let account = app.buttons["GetStartedButton"]
@@ -1336,8 +1361,14 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertFalse(app.buttons["SetupStep-4"].exists, "Setup cannot skip ahead to an unreached step")
     let save = app.buttons["ConnectTandemButton"]
     // Reveal the entire field above the pinned action before tapping it.
-    let username = app.textFields["Tandem username"]
+    let username = app.textFields["TandemSourceEmailField"]
     revealFormControl(username, in: app, above: save)
+    XCTAssertEqual(username.label, "Tandem Source email")
+    XCTAssertEqual(username.placeholderValue, "Required")
+    let disclosure = app.staticTexts["TandemRegionDisclosure"]
+    XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
+    XCTAssertTrue(disclosure.label.contains("US and EU servers"))
+    attachScreenshot(named: "setup-before-sign-in", from: app)
     username.tap()
     username.typeText("fixture@example.invalid\n")
     let password = app.secureTextFields["Tandem password"]
@@ -1730,9 +1761,11 @@ final class PumpSyncUITests: XCTestCase {
       let savedUsername = savedTandemEmail(in: app).value as? String
       openManageTandemConnection(in: app)
       app.buttons["SwitchTandemAccount"].tap()
-      let username = app.textFields["Tandem username"]
+      let username = app.textFields["TandemSourceEmailField"]
       let password = app.secureTextFields["Tandem password"]
       assertEmptyField(username)
+      XCTAssertEqual(username.label, "Tandem Source email")
+      XCTAssertTrue(app.staticTexts["TandemRegionDisclosure"].exists)
       replaceText(in: username, with: "unsaved@pumpsync.example", app: app)
       password.tap()
       password.typeText("unsaved-password\n")
@@ -1777,7 +1810,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(app.buttons["EditSavedTandemAccount"].exists)
     remove.tap()
     confirmation.buttons["Disconnect"].tap()
-    let username = app.textFields["Tandem username"]
+    let username = app.textFields["TandemSourceEmailField"]
     XCTAssertTrue(username.waitForExistence(timeout: 5))
     replaceText(in: username, with: "unsaved@pumpsync.example", app: app)
     app.secureTextFields["Tandem password"].tap()
@@ -2568,7 +2601,7 @@ final class PumpSyncUITests: XCTestCase {
     }
     revealFormControl(start, in: app)
     start.tap()
-    let username = app.textFields["Tandem username"]
+    let username = app.textFields["TandemSourceEmailField"]
     XCTAssertTrue(username.waitForExistence(timeout: 5))
     username.tap()
     let focused = NSPredicate(format: "hasKeyboardFocus == true")

@@ -15,21 +15,12 @@ enum DeviceCopy {
     }
   }
 
-  static func setupKeychainNote(_ device: Device) -> String {
-    switch device {
-    case .iPhone:
-      String(localized: "PumpSync checks this sign-in with Tandem, finds your region, then saves it in this iPhone’s Keychain. It is never sent anywhere else.")
-    case .iPad:
-      String(localized: "PumpSync checks this sign-in with Tandem, finds your region, then saves it in this iPad’s Keychain. It is never sent anywhere else.")
-    }
-  }
-
   static func accountKeychainNote(_ device: Device) -> String {
     switch device {
     case .iPhone:
-      String(localized: "PumpSync checks this sign-in with Tandem, finds your Tandem Source region, then saves the sign-in in this iPhone’s Keychain. It is never sent anywhere else.")
+      String(localized: "PumpSync may use Tandem’s US and EU servers to check your email and password. It saves them in this iPhone’s Keychain after you connect.")
     case .iPad:
-      String(localized: "PumpSync checks this sign-in with Tandem, finds your Tandem Source region, then saves the sign-in in this iPad’s Keychain. It is never sent anywhere else.")
+      String(localized: "PumpSync may use Tandem’s US and EU servers to check your email and password. It saves them in this iPad’s Keychain after you connect.")
     }
   }
 }
