@@ -6,6 +6,9 @@ import Foundation
 actor ImportedSampleLedger {
   private static let hmacKeyAccount = "imported-sample-ledger-hmac-key"
   private static let defaultsKey = "imported-sample-ledger"
+  private static let sourcesKey = "imported-sample-sources-v1"
+  private static let keyCheck = "key-check"
+  private static let keyChallenge = Data("\0PumpSync.ledger.key.v1".utf8)
   private static let targetEntries = 5000
   private static let retentionInterval: TimeInterval = 370 * 24 * 60 * 60
 
@@ -28,11 +31,15 @@ actor ImportedSampleLedger {
 
   func filterUnseen(_ samples: [SampleDTO]) throws -> [SampleDTO] {
     guard !samples.isEmpty else { return [] }
-    let digests = try Self.digests(for: samples, key: hmacKey())
+    let history = try loadHistory()
+    let digests = Self.digests(for: samples, key: history.key)
     try Task.checkCancellation()
-    let ledger = try loadLedger()
-    return zip(samples, digests).compactMap { sample, digest in
-      ledger[digest] == nil ? sample : nil
+    return try zip(samples, digests).compactMap { sample, digest in
+      if let tag = history.sources[Self.indexKey(digest)] {
+        guard history.dates[digest] != nil else { throw HealthImportError.unreadableLedger }
+        guard tag == history.sourceTag(for: sample, digest: digest) else { throw HealthImportError.conflictingDuplicate }
+      }
+      return history.dates[digest] == nil ? sample : nil
     }
   }
 
@@ -41,11 +48,22 @@ actor ImportedSampleLedger {
     // A confirmed HealthKit write must be ledgered even if the task has since
     // been cancelled. No suspension points between reading and committing.
     guard let defaults else { throw HealthImportError.unreadableLedger }
-    let digests = try Self.digests(for: samples, key: hmacKey())
-    var ledger = try loadLedger(now: importedAt)
-    let timestamp = importedAt.timeIntervalSince1970
-    for digest in digests { ledger[digest] = timestamp }
-    defaults.set(prune(ledger, now: importedAt), forKey: Self.defaultsKey)
+    var history = try loadHistory(now: importedAt)
+    let digests = Self.digests(for: samples, key: history.key)
+    for (sample, digest) in zip(samples, digests) {
+      let tag = history.sourceTag(for: sample, digest: digest)
+      if let known = history.sources[Self.indexKey(digest)], known != tag { throw HealthImportError.conflictingDuplicate }
+      history.dates[digest] = importedAt.timeIntervalSince1970
+      history.sources[Self.indexKey(digest)] = tag
+    }
+    // Save membership first, in the existing format. If interrupted between
+    // writes, an entry without a source retains the earlier duplicate behavior.
+    let retained = prune(history.dates, now: importedAt)
+    let ids = Set(retained.keys.map(Self.indexKey))
+    var sources = history.sources.filter { ids.contains($0.key) }
+    sources[Self.keyCheck] = Data(HMAC<SHA256>.authenticationCode(for: Self.keyChallenge, using: history.key))
+    defaults.set(retained, forKey: Self.defaultsKey)
+    defaults.set(sources, forKey: Self.sourcesKey)
   }
 
   /// Upgrades only a ledger key created before background Keychain access was
@@ -56,10 +74,44 @@ actor ImportedSampleLedger {
     try keychain.migrateAccessibilityToAfterFirstUnlock(account: Self.hmacKeyAccount)
   }
 
-  private func loadLedger(now: Date = Date()) throws -> [String: TimeInterval] {
+  // Only the secondary index uses an abbreviated locator. A collision
+  // cannot authorize a write or suppress a record in the full ledger.
+  private static func indexKey(_ digest: String) -> String { String(digest.prefix(32)) }
+
+  private struct History {
+    let key: SymmetricKey
+    var dates: [String: TimeInterval]
+    var sources: [String: Data]
+
+    // A pump replacement can reuse a sequence. Bind the assignment and type
+    // to this record without retaining the pump ID or a common tracking tag.
+    func sourceTag(for sample: SampleDTO, digest: String) -> Data {
+      let input = "\0PumpSync.ledger.source.v1\0\(digest)\0\(sample.type)\0\(sample.source.deviceId)"
+      return Data(HMAC<SHA256>.authenticationCode(for: Data(input.utf8), using: key).prefix(16))
+    }
+  }
+
+  private func loadHistory(now: Date = Date()) throws -> History {
     guard let defaults else { throw HealthImportError.unreadableLedger }
+    let dates = try loadLedger(defaults: defaults, now: now)
+    let stored = defaults.object(forKey: Self.sourcesKey)
+    let key = try hmacKey(hasHistory: !dates.isEmpty || stored != nil)
+    var sources: [String: Data] = [:]
+    if let stored {
+      guard !dates.isEmpty, let index = stored as? [String: Data],
+            let check = index[Self.keyCheck],
+            HMAC<SHA256>.isValidAuthenticationCode(check, authenticating: Self.keyChallenge, using: key),
+            index.allSatisfy({ $0.key == Self.keyCheck || (Self.isDigest($0.key, count: 32) && $0.value.count == 16) })
+      else { throw HealthImportError.unreadableLedger }
+      sources = index
+    }
+    cachedHmacKey = key
+    return History(key: key, dates: dates, sources: sources)
+  }
+
+  private func loadLedger(defaults: UserDefaults, now: Date) throws -> [String: TimeInterval] {
     guard let value = defaults.object(forKey: Self.defaultsKey) else { return [:] }
-    guard let stored = value as? [String: Any], stored.keys.allSatisfy(Self.isDigest) else {
+    guard let stored = value as? [String: Any], stored.keys.allSatisfy({ Self.isDigest($0) }) else {
       throw HealthImportError.unreadableLedger
     }
     // The digest establishes membership. A missing retention date must
@@ -77,10 +129,10 @@ actor ImportedSampleLedger {
 
   // Both the existing release and the current writer use 32 bytes of
   // lowercase hexadecimal. A malformed key can hide a previously saved sample.
-  nonisolated private static func isDigest(_ key: String) -> Bool {
+  nonisolated private static func isDigest(_ key: String, count: Int = 64) -> Bool {
     let numbers = UInt8(ascii: "0")...UInt8(ascii: "9")
     let letters = UInt8(ascii: "a")...UInt8(ascii: "f")
-    return key.utf8.count == 64 && key.utf8.allSatisfy { numbers.contains($0) || letters.contains($0) }
+    return key.utf8.count == count && key.utf8.allSatisfy { numbers.contains($0) || letters.contains($0) }
   }
 
   private func prune(_ ledger: [String: TimeInterval], now: Date) -> [String: TimeInterval] {
@@ -120,7 +172,7 @@ actor ImportedSampleLedger {
     }
   }
 
-  private func hmacKey() throws -> SymmetricKey {
+  private func hmacKey(hasHistory: Bool) throws -> SymmetricKey {
     if let cachedHmacKey {
       return cachedHmacKey
     }
@@ -132,7 +184,7 @@ actor ImportedSampleLedger {
     } else {
       // Device-only keys may be absent after a restore. A fresh key cannot
       // match an existing ledger. Preserve it and block before writing to Health.
-      guard try loadLedger().isEmpty else { throw HealthImportError.unreadableLedger }
+      guard !hasHistory else { throw HealthImportError.unreadableLedger }
       let candidate = SymmetricKey(size: .bits256)
       let data = candidate.withUnsafeBytes { Data($0) }
       if try keychain.insertIfAbsent(data, account: Self.hmacKeyAccount) {
@@ -146,7 +198,6 @@ actor ImportedSampleLedger {
       }
     }
 
-    cachedHmacKey = key
     return key
   }
 }

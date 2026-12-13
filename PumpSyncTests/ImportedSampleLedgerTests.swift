@@ -27,6 +27,104 @@ final class ImportedSampleLedgerTests: XCTestCase {
     XCTAssertTrue(unseen.isEmpty)
   }
 
+  func testReusedIdentifierOnAnotherPumpStopsTheBatchWithoutReassigningIt() async throws {
+    let domain = "LedgerSources.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+    let keychain = SecureKeychainStore(service: domain)
+    defer {
+      try? keychain.deleteAll()
+      defaults.removePersistentDomain(forName: domain)
+    }
+    let saved = sample(externalId: "tandem-bolus-5-20-0-410", pump: "synthetic-A")
+    let other = sample(externalId: saved.externalId, pump: "synthetic-B")
+    let fresh = sample(externalId: "tandem-bolus-6-20-0-412", pump: "synthetic-B")
+    try await ImportedSampleLedger(keychain: keychain, suiteName: domain).recordImported([saved])
+    let ledger = ImportedSampleLedger(keychain: keychain, suiteName: domain)
+    do {
+      _ = try await ledger.filterUnseen([fresh, other])
+      XCTFail("An identifier shared between pumps is ambiguous, not a known duplicate")
+    } catch HealthImportError.conflictingDuplicate {}
+    do {
+      try await ledger.recordImported([fresh, other])
+      XCTFail("A conflict must not replace the known source or commit part of this batch")
+    } catch HealthImportError.conflictingDuplicate {}
+    let remaining = try await ledger.filterUnseen([saved, fresh])
+    XCTAssertEqual(remaining, [fresh])
+    let preferences = try XCTUnwrap(defaults.persistentDomain(forName: domain))
+    let encoded = try PropertyListSerialization.data(fromPropertyList: preferences, format: .xml, options: 0)
+    for raw in [saved.externalId, saved.source.deviceId, other.source.deviceId, saved.type] {
+      XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains(raw))
+    }
+  }
+
+  func testWrongFullLengthKeyCannotRewriteExistingMembership() async throws {
+    let domain = "LedgerKeyChange.\(UUID())"
+    let keychain = SecureKeychainStore(service: domain)
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+    defer {
+      try? keychain.deleteAll()
+      defaults.removePersistentDomain(forName: domain)
+    }
+    let record = sample(externalId: "known")
+    let account = "imported-sample-ledger-hmac-key"
+    try await ImportedSampleLedger(keychain: keychain, suiteName: domain).recordImported([record])
+    let original = try XCTUnwrap(keychain.readData(account: account))
+    let stored = try XCTUnwrap(defaults.dictionary(forKey: "imported-sample-ledger") as? [String: Double])
+    var replacement = original
+    replacement[replacement.startIndex] ^= 1
+    try keychain.writeData(replacement, account: account)
+    let reopened = ImportedSampleLedger(keychain: keychain, suiteName: domain)
+    do {
+      _ = try await reopened.filterUnseen([record])
+      XCTFail("A key with the right size still has to match this ledger")
+    } catch HealthImportError.unreadableLedger {}
+    do {
+      try await reopened.recordImported([record])
+      XCTFail("Do not append identifiers derived from an unrelated key")
+    } catch HealthImportError.unreadableLedger {}
+    XCTAssertEqual(defaults.dictionary(forKey: "imported-sample-ledger") as? [String: Double], stored)
+    try keychain.writeData(original, account: account)
+    let remaining = try await reopened.filterUnseen([record])
+    XCTAssertTrue(remaining.isEmpty, "A failed key check must not cache the rejected key")
+  }
+
+  func testMissingOrDamagedSourceInformationCannotReimportARecord() async throws {
+    let domain = "LedgerInterruption.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+    let keychain = SecureKeychainStore(service: domain)
+    defer {
+      try? keychain.deleteAll()
+      defaults.removePersistentDomain(forName: domain)
+    }
+    let stored = "imported-sample-sources-v1"
+    let ledger = ImportedSampleLedger(keychain: keychain, suiteName: domain)
+    let first = sample(externalId: "one")
+    let second = sample(externalId: "two")
+    try await ledger.recordImported([first])
+    let oldSources = try XCTUnwrap(defaults.dictionary(forKey: stored) as? [String: Data])
+    try await ledger.recordImported([second])
+    // A process can exit between the membership and source writes.
+    defaults.set(oldSources, forKey: stored)
+    let relaunched = ImportedSampleLedger(keychain: keychain, suiteName: domain)
+    let unseen = try await relaunched.filterUnseen([first, second])
+    XCTAssertTrue(unseen.isEmpty)
+
+    for damage in [["key-check": Data(repeating: 0, count: 32)], oldSources.merging(["invalid": Data()]) { _, new in new }] {
+      defaults.set(damage, forKey: stored)
+      do {
+        _ = try await relaunched.filterUnseen([second])
+        XCTFail("An invalid source index must not reset the saved membership")
+      } catch HealthImportError.unreadableLedger {}
+      XCTAssertEqual(defaults.dictionary(forKey: stored) as? [String: Data], damage)
+    }
+    defaults.set(oldSources, forKey: stored)
+    defaults.removeObject(forKey: "imported-sample-ledger")
+    do {
+      _ = try await relaunched.filterUnseen([first])
+      XCTFail("Source information without any duplicate ledger is not a fresh install")
+    } catch HealthImportError.unreadableLedger {}
+  }
+
   func testConcurrentConfirmationsPreserveEveryImportedIdentifier() async throws {
     let ledger = makeLedger()
     let records = (0..<32).map { sample(externalId: "concurrent-\($0)") }
@@ -139,6 +237,8 @@ final class ImportedSampleLedgerTests: XCTestCase {
     try await relaunched.recordImported([last], importedAt: atBoundary.addingTimeInterval(1))
     let stored = try XCTUnwrap(defaults.dictionary(forKey: "imported-sample-ledger"))
     XCTAssertEqual(stored.count, 5000, "Resume ordinary pruning once older entries age out of the download window")
+    let sources = try XCTUnwrap(defaults.dictionary(forKey: "imported-sample-sources-v1"))
+    XCTAssertEqual(sources.count, stored.count + 1, "Prune source checks with their records and retain one key check")
     let newest = try await relaunched.filterUnseen([later, last])
     XCTAssertTrue(newest.isEmpty)
   }
@@ -349,7 +449,7 @@ final class ImportedSampleLedgerTests: XCTestCase {
     return (result as? [String: Any])?[kSecAttrAccessible as String] as? String
   }
 
-  private func sample(externalId: String) -> SampleDTO {
+  private func sample(externalId: String, pump: String = "pump-1") -> SampleDTO {
     SampleDTO(
       externalId: externalId,
       type: "insulin.bolus",
@@ -358,7 +458,7 @@ final class ImportedSampleLedgerTests: XCTestCase {
       startAt: Date(timeIntervalSince1970: 1_000),
       endAt: Date(timeIntervalSince1970: 1_060),
       metadata: [:],
-      source: SourceDTO(deviceId: "pump-1", eventIds: ["1"])
+      source: SourceDTO(deviceId: pump, eventIds: ["1"])
     )
   }
 }

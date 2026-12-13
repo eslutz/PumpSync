@@ -167,6 +167,27 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(defaults.string(forKey: "imported-sample-ledger"), "damaged")
   }
 
+  func testCrossPumpCollisionCannotSubmitOtherRecordsOrAdvanceTheCursor() async throws {
+    let previous = sample("reused")
+    try await prepare(samples: [previous])
+    let first = await coordinator.run(reason: .manual)
+    XCTAssertEqual(first, .completed)
+    let originalWatermark = try XCTUnwrap(metadata.metadata.syncWatermark)
+    let conflicting = SampleDTO(externalId: previous.externalId, type: previous.type, value: previous.value,
+      unit: previous.unit, startAt: boundary, endAt: boundary, metadata: [:],
+      source: SourceDTO(deviceId: "other-assignment", eventIds: previous.source.eventIds))
+    let next = sample("unrelated")
+    await source.setResult(.success(.init(samples: [next, conflicting], effectiveMinDate: originalWatermark,
+      effectiveMaxDate: boundary.addingTimeInterval(60), dataSourceMode: .tandemSource)))
+    let result = await coordinator.run(reason: .manual)
+    XCTAssertEqual(result, .failed)
+    XCTAssertEqual(health.savedConcentrations.count, 1)
+    XCTAssertEqual(metadata.metadata.syncWatermark, originalWatermark)
+    XCTAssertEqual(metadata.metadata.lastErrorMessage, HealthImportError.conflictingDuplicate.localizedDescription)
+    let remaining = try await ledger.filterUnseen([previous, next])
+    XCTAssertEqual(remaining, [next])
+  }
+
   func testRestoredLedgerWithoutItsDeviceKeyBlocksAnOverlappingImport() async throws {
     let existing = sample("prior")
     try await prepare(samples: [existing])
