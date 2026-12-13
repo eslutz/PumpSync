@@ -31,6 +31,11 @@ final class NativeRefactorUITests: XCTestCase {
         let app = fixture()
         settings(app)
         XCTAssertEqual(app.buttons.matching(identifier: "TandemAccountLink").count, 1)
+        let account = app.buttons["TandemAccountLink"]
+        let summary = [account.label, account.value as? String].compactMap { $0 }.joined(separator: " ")
+        XCTAssertTrue(summary.contains("Connected"))
+        XCTAssertTrue(summary.contains("US"))
+        XCTAssertFalse(summary.contains("demo"))
         capture("native-settings", app: app)
         open("TandemAccountLink", app: app)
         XCTAssertTrue(app.buttons["ManageTandemConnection"].waitForExistence(timeout: 5))

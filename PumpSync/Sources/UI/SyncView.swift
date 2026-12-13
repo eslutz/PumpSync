@@ -127,7 +127,7 @@ struct SyncView: View {
 
   private func dependencies(for status: SyncHomeStatus, health: HealthAccessSummary) -> [SyncDependency] {
     guard let concentration = services.insulinConcentrationStore.concentration else { return [] }
-    let region = services.credentialStore.region.map { " · " + $0.rawValue.uppercased() } ?? ""
+    let region = services.credentialStore.region.map { " · " + $0.shortTitle } ?? ""
     return [
       SyncDependency(id: "tandem", title: String(localized: "Tandem") + region, systemImage: "checkmark.circle.fill",
                          needsAttention: status.tandemNeedsAttention),

@@ -81,7 +81,10 @@ final class CredentialRevisionTests: XCTestCase {
     XCTAssertThrowsError(try store.load())
     XCTAssertNil(store.currentImportSnapshot)
     XCTAssertFalse(store.ownershipAvailable)
-    XCTAssertNil(store.redactedUsername)
+    XCTAssertNil(store.region)
+    XCTAssertNil(store.accountId)
+    XCTAssertFalse(store.hasValidatedCredentials)
+    XCTAssertFalse(store.hasStoredCredentials)
     persistence.failReads = false
     store.refreshStatus()
     let recovered = try XCTUnwrap(store.currentImportSnapshot)

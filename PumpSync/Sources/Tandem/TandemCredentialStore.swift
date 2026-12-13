@@ -31,7 +31,6 @@ final class TandemCredentialStore {
   private(set) var hasStoredCredentials = false
   private(set) var hasValidatedCredentials = false
   private(set) var validatedAt: Date?
-  private(set) var redactedUsername: String?
   /// The Tandem Source region found at sign-in.
   private(set) var region: TandemRegion?
 
@@ -52,7 +51,6 @@ final class TandemCredentialStore {
     hasStoredCredentials = false
     hasValidatedCredentials = false
     validatedAt = nil
-    redactedUsername = nil
     region = nil
   }
 
@@ -64,7 +62,6 @@ final class TandemCredentialStore {
     readIssue = nil
     accountId = record.accountId
     hasStoredCredentials = true
-    redactedUsername = record.credentials.redactedUsername
     region = TandemRegion(rawValue: record.region)
     hasValidatedCredentials = isValid
     validatedAt = isValid ? record.validatedAt : nil

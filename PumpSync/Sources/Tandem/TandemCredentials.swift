@@ -4,14 +4,6 @@ struct TandemCredentials: Codable, Equatable {
   var username: String
   var password: String
   var region: String
-
-  var redactedUsername: String {
-    guard let atIndex = username.firstIndex(of: "@") else {
-      return username.isEmpty ? "" : "\(username.prefix(2))..."
-    }
-
-    return "\(username[..<atIndex])@..."
-  }
 }
 
 enum TandemRegion: String, CaseIterable, Identifiable {
@@ -19,6 +11,8 @@ enum TandemRegion: String, CaseIterable, Identifiable {
   case eu = "eu"
 
   var id: String { rawValue }
+
+  var shortTitle: String { rawValue.uppercased() }
 
   var title: String {
     switch self {

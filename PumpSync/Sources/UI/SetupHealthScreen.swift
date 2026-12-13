@@ -67,11 +67,12 @@ struct SetupHealthScreen: View {
         SetupNotice(tone: .failure, title: String(localized: "Access request failed"), message: message)
       }
     }
-    if let username = services.credentialStore.redactedUsername {
+    if services.credentialStore.hasValidatedCredentials, let region = services.credentialStore.region {
       Section {
         Label {
-          Text("Tandem connected as \(username)")
+          Text("Connected to Tandem · \(region.shortTitle)")
             .font(.subheadline)
+            .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(Color.secondaryText)
         } icon: {
           Image(systemName: "checkmark").foregroundStyle(Color.statusPositive)

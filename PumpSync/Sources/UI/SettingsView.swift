@@ -231,10 +231,10 @@ private struct SettingsList: View {
     private var tandemValue: String {
       let store = services.credentialStore
       if !store.ownershipAvailable { return String(localized: "Unavailable") }
-      if store.hasStoredCredentials && !store.hasValidatedCredentials { return String(localized: "Sign-in needed") }
-      guard let username = services.credentialStore.redactedUsername else { return String(localized: "Not connected") }
-      guard let region = services.credentialStore.region else { return username }
-      return "\(username) · \(region.rawValue.uppercased())"
+      guard store.hasStoredCredentials else { return String(localized: "Not connected") }
+      guard store.hasValidatedCredentials else { return String(localized: "Sign-in needed") }
+      guard let region = store.region else { return String(localized: "Connected") }
+      return String(localized: "Connected · \(region.shortTitle)")
     }
 
     private var healthValue: String {
