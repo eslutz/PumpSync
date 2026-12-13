@@ -9,7 +9,7 @@ enum BackgroundRefreshAvailability: String {
 
 enum BackgroundSyncDiagnostics {
   static var buildNumber: String {
-    Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "Unknown"
+    AppBundleInfo.current.build
   }
 
   static func schedulingContext(

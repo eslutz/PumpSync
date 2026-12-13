@@ -2,21 +2,6 @@ import CoreTransferable
 import UniformTypeIdentifiers
 import Foundation
 
-struct AppBundleInfo {
-  let version: String
-  let build: String
-
-  init(version: String, build: String) {
-    self.version = version
-    self.build = build
-  }
-
-  init(bundle: Bundle = .main) {
-    version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown"
-    build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "Unknown"
-  }
-}
-
 struct SupportBundleContext {
   let bundleInfo: AppBundleInfo
   let systemVersion: String
@@ -96,7 +81,7 @@ enum SupportBundleBuilder {
       "# PumpSync support bundle",
       "",
       "Generated: \(format(generatedAt))",
-      "App version: \(context.bundleInfo.version) (\(context.bundleInfo.build))",
+      "App version: \(context.bundleInfo.versionAndBuild)",
       "iOS version: \(context.systemVersion)",
       "Device model: \(context.deviceModel)",
       "Source: Tandem Source (direct)",
@@ -116,7 +101,7 @@ enum SupportBundleBuilder {
   @MainActor
   static func snapshot(services: AppServices) -> SupportBundleContext {
     SupportBundleContext(
-      bundleInfo: AppBundleInfo(),
+      bundleInfo: .current,
       systemVersion: AppSystemServices.systemVersion,
       deviceModel: AppSystemServices.deviceModel,
       syncMetadata: services.diagnosticMetadata,

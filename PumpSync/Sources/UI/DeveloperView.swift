@@ -35,7 +35,7 @@ struct DeveloperView: View {
 
       Section("Build") {
         LabeledContent("Version") {
-          Text(appVersion).foregroundStyle(.primary)
+          Text(AppBundleInfo.current.versionAndBuild).foregroundStyle(.primary)
         }
       }
       .headerProminence(.increased)
@@ -56,12 +56,6 @@ struct DeveloperView: View {
     } catch {
       return error.message
     }
-  }
-
-  private var appVersion: String {
-    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown"
-    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "Unknown"
-    return "\(version) (\(build))"
   }
 
   private func logLink(_ destination: DiagnosticsLogDestination) -> some View {

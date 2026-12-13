@@ -220,7 +220,7 @@ private struct SettingsList: View {
         Text("Help")
           .foregroundStyle(Color.secondaryText)
       } footer: {
-        Text(verbatim: "PumpSync \(Self.version)")
+        Text(verbatim: "PumpSync \(AppBundleInfo.current.versionAndBuild)")
           .foregroundStyle(Color.secondaryText)
           .frame(maxWidth: .infinity)
           .padding(.top, 8)
@@ -239,12 +239,6 @@ private struct SettingsList: View {
 
     private var healthValue: String {
       HealthAccessSummary(services.healthKitService.writePermissions).settingsValue
-    }
-
-    static var version: String {
-      let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-      let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
-      return "\(version) (\(build))"
     }
   }
 }
