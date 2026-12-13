@@ -105,7 +105,10 @@ struct SyncHomeStatus: Equatable {
   }
 
   var announcement: String {
-    ([title] + lines + [notice].compactMap { $0 }).joined(separator: ". ")
+    ([title] + lines + [notice].compactMap { $0 })
+      .filter { !$0.isEmpty }
+      .map { $0.last?.isPunctuation == true ? $0 : $0 + "." }
+      .joined(separator: " ")
   }
 
   static func lastSynced(_ date: Date) -> String {
@@ -147,10 +150,13 @@ struct SyncHomeStatus: Equatable {
                   action: health == .allowed ? nil : .reviewHealth)
     case .idle, .succeeded:
       guard let lastSuccess else { return nil }
+      let result: SyncCompletion? = if case .succeeded(let value) = state { value } else { nil }
       if now.timeIntervalSince(lastSuccess) >= staleInterval {
-        return stale(lastSuccess: lastSuccess, now: now, calendar: calendar)
+        return stale(lastSuccess: lastSuccess, now: now, calendar: calendar, notice: result?.gapNotice)
       }
-      if let range = nothingSavedYet {
+      // After reconnecting, the ledger can recognize every record from an
+      // earlier import. Only an empty response without a gap is a quiet start.
+      if let range = nothingSavedYet, (result?.received ?? 0) == 0, result?.gapBefore == nil {
         let done = range == .startFromNow
           ? String(localized: "Setup is done. You chose to start from now, so there was nothing to copy yet.")
           : String(localized: "Setup is done. Tandem had no records to copy yet.")
@@ -158,13 +164,8 @@ struct SyncHomeStatus: Equatable {
                     lines: [done, String(localized: "PumpSync can check for new records when you open it and when iOS allows a background sync.")],
                     tone: .success, showsDependencies: false)
       }
-      var lines = [lastSynced(lastSuccess)]
-      var notice: String?
-      if case .succeeded(let result) = state {
-        lines.append(result.message)
-        notice = result.gapNotice
-      }
-      return Self(title: String(localized: "Up to date"), lines: lines, notice: notice, tone: .success)
+      let lines = [lastSynced(lastSuccess), result?.message].compactMap { $0 }
+      return Self(title: String(localized: "Up to date"), lines: lines, notice: result?.gapNotice, tone: .success)
     }
   }
 
@@ -215,7 +216,7 @@ struct SyncHomeStatus: Equatable {
     }
   }
 
-  private static func stale(lastSuccess: Date, now: Date, calendar: Calendar) -> Self {
+  private static func stale(lastSuccess: Date, now: Date, calendar: Calendar, notice: String?) -> Self {
     let formatter = RelativeDateTimeFormatter()
     formatter.unitsStyle = .full
     formatter.formattingContext = .middleOfSentence
@@ -225,6 +226,6 @@ struct SyncHomeStatus: Equatable {
       : lastSuccess.formatted(date: .abbreviated, time: .shortened)
     return Self(title: String(localized: "Last synced \(elapsed)"),
                 lines: [String(localized: "No sync has succeeded since \(since). iOS schedules background checks. Tap Sync now to check for new records.")],
-                tone: .warning)
+                notice: notice, tone: .warning)
   }
 }

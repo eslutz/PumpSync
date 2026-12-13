@@ -78,6 +78,33 @@ final class SyncViewTests: XCTestCase {
     XCTAssertNil(status(.idle, lastSuccess: nil), "Setup replaces the card before the first sync")
   }
 
+  func testReturningAccountDistinguishesDuplicatesFromAnEmptyFirstImport() throws {
+    let result = SyncCompletion(received: 12, saved: 0, completedAt: now)
+    for range in InitialImportRange.allCases {
+      let card = try XCTUnwrap(SyncHomeStatus.make(state: .succeeded(result), lastSuccess: now, health: .allowed,
+                                                   now: now, calendar: utc, nothingSavedYet: range))
+      XCTAssertEqual(card.lines.last, "Only duplicate records were received")
+      XCTAssertFalse(card.announcement.contains("nothing to copy"))
+      XCTAssertNil(card.notice)
+    }
+  }
+
+  func testHistoryGapRemainsVisibleWithNoSavedRecordsAndAfterSyncBecomesStale() throws {
+    let cutoff = now.addingTimeInterval(-14 * 86_400)
+    for count in [0, 12] {
+      let result = SyncCompletion(received: count, saved: 0, gapBefore: cutoff, completedAt: now)
+      let notice = try XCTUnwrap(result.gapNotice)
+      for delay in [0.0, AppConstants.staleNoticeInterval] {
+        let card = try XCTUnwrap(SyncHomeStatus.make(state: .succeeded(result), lastSuccess: now, health: .allowed,
+                                                     now: now.addingTimeInterval(delay), calendar: utc, nothingSavedYet: .pastWeek))
+        XCTAssertEqual(card.notice, notice)
+        XCTAssertEqual(card.announcement.components(separatedBy: notice).count, 2)
+        XCTAssertFalse(card.announcement.contains("no records to copy"))
+        if delay > 0 { XCTAssertEqual(card.tone, .warning) }
+      }
+    }
+  }
+
   func testFailuresAreNamedWithoutATryAgainAction() throws {
     let lastSuccess = now.addingTimeInterval(-3600)
     func card(_ failure: SyncFailure) throws -> SyncHomeStatus {
@@ -104,6 +131,7 @@ final class SyncViewTests: XCTestCase {
     XCTAssertNil(other.action)
     for item in [network, signIn, health, other] {
       XCTAssertFalse(item.announcement.contains("Try again"), item.announcement)
+      XCTAssertFalse(item.announcement.contains(".."), item.announcement)
     }
   }
 
@@ -230,6 +258,7 @@ final class SyncViewTests: XCTestCase {
     ])
     XCTAssertEqual(fromNow.tone, .success)
     XCTAssertFalse(fromNow.showsDependencies)
+    XCTAssertEqual(fromNow.announcement, "Ready for new records. " + fromNow.lines.joined(separator: " "))
     let week = try XCTUnwrap(SyncHomeStatus.make(state: .idle, lastSuccess: now, health: .allowed, now: now,
                                                  calendar: utc, nothingSavedYet: .pastWeek))
     XCTAssertEqual(week.lines.first, "Setup is done. Tandem had no records to copy yet.")

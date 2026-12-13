@@ -85,6 +85,13 @@ final class SyncCoordinator {
     ownsDisplayedHistory ? syncMetadataStore.metadata.lastSuccessfulSyncAt : nil
   }
 
+  /// The visible card and its VoiceOver announcement share the same
+  /// account-scoped setup state, including the first empty import.
+  var initialRangeWithoutSavedRecords: InitialImportRange? {
+    guard lastSuccessfulSyncAt != nil, !syncMetadataStore.metadata.hasSavedRecords else { return nil }
+    return syncMetadataStore.metadata.initialImportRange
+  }
+
   var recentSyncs: [RecentSync] {
     guard ownsDisplayedHistory else { return [] }
     return RecentSync.retained(metadata: syncMetadataStore.metadata, attempts: attemptStore.history)

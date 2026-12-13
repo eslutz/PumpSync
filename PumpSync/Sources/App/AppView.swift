@@ -141,7 +141,8 @@ struct AppView: View {
       case .succeeded, .failed:
         announcement = SyncHomeStatus.make(
           state: state, lastSuccess: services.syncCoordinator.lastSuccessfulSyncAt,
-          health: HealthAccessSummary(services.healthKitService.writePermissions), now: .now)?.announcement
+          health: HealthAccessSummary(services.healthKitService.writePermissions), now: .now,
+          nothingSavedYet: services.syncCoordinator.initialRangeWithoutSavedRecords)?.announcement
       case .running(let progress):
         if case .running = oldState { announcement = nil }
         else { announcement = progress.trigger == .background ? nil : String(localized: "Sync started.") }

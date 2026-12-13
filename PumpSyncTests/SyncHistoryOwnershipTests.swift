@@ -32,7 +32,7 @@ final class SyncHistoryOwnershipTests: XCTestCase {
     XCTAssertEqual(rows.map(\.duplicates), [nil, 0, nil, nil])
     XCTAssertNil(rows.first?.retrievedWindow)
     XCTAssertEqual(rows.map(\.triggerTitle), [
-      "Started from Sync now", "Started from Sync now", "Started in the background", "Started in the background"
+      "Started manually", "Started manually", "Started in the background", "Started in the background"
     ])
     XCTAssertEqual(RecentSync.retained(metadata: metadata, attempts: attempts + [latest, earlier]), rows)
     XCTAssertEqual(rows.last?.date, interrupted.startedAt)

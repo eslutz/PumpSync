@@ -161,6 +161,13 @@ final class AppServices {
         metadata.lastSampleCount = 0
         metadata.lastImportedCount = 0
         metadata.hasSavedRecords = false
+        if arguments.contains("--pumpsync-screenshot-extended-history") {
+          let failed = UUID()
+          let date = recent.addingTimeInterval(-10 * 86_400)
+          let attempts = services.syncCoordinator.attemptStore
+          attempts.begin(operationID: failed, trigger: .manual, at: date, historyScopeID: metadata.historyScopeID)
+          attempts.finish(operationID: failed, outcome: .failed, reason: .requestFailed, at: date)
+        }
       }
     }
     if arguments.contains("--pumpsync-screenshot-recent-syncs"), metadata.lastSuccessfulSyncAt != nil {

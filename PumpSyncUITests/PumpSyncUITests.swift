@@ -680,7 +680,7 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertLessThan(initialPosition, app.frame.midY)
     XCTAssertGreaterThan(action.frame.midX, app.frame.midX)
     for (index, count, trigger) in [
-      (0, 39, "Started from Sync now"), (1, 0, "Started when the app opened"),
+      (0, 39, "Started manually"), (1, 0, "Started when the app opened"),
       (2, 18, "Started in the background"), (3, 7, "Started in the background")
     ] {
       let row = app.buttons["RecentSyncRow\(index)"]
@@ -1464,6 +1464,22 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertFalse(app.descendants(matching: .any)["SyncDependencyChips"].firstMatch.exists)
     XCTAssertFalse(app.buttons["HistoryRangeMenu"].exists)
     attachScreenshot(named: "ready-for-new-records", from: app)
+  }
+
+  func testQuietWeekKeepsOlderUnsuccessfulImportsReachableFromHistory() {
+    let app = launchScreenshotFixture(launchArguments: [
+      "--pumpsync-screenshot-ready", "--pumpsync-screenshot-extended-history"
+    ])
+    let range = app.descendants(matching: .any)["HistoryRangeMenu"].firstMatch
+    revealFormControl(range, in: app)
+    XCTAssertTrue(range.isHittable)
+    XCTAssertFalse(app.buttons["RecentSyncRow1"].exists)
+    range.tap()
+    app.buttons["Past 14 days"].tap()
+    let older = app.buttons["RecentSyncRow1"]
+    revealFormControl(older, in: app)
+    XCTAssertTrue(older.label.contains("Sync failed"), older.label)
+    attachScreenshot(named: "history-older-unsuccessful-import", from: app)
   }
 
   func testSyncShowsHealthSetupBeforeAnUnavailableImport() {

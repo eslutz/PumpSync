@@ -15,7 +15,10 @@ struct SyncHistorySections: View {
         historyTitle
       }
     } else {
-      historySections(runs, now: now)
+      // Keep the range menu available when the selected period contains
+      // only empty checks but another period has failures or skipped records.
+      let visible = runs.filter { syncHistoryRange.includes($0.date, relativeTo: now, calendar: calendar) }
+      historySections(visible, now: now)
     }
   }
 

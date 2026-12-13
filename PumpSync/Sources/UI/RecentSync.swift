@@ -73,7 +73,7 @@ struct RecentSync: Identifiable, Equatable {
     switch trigger {
     case .background: String(localized: "Started in the background")
     case .appOpen: String(localized: "Started when the app opened")
-    case .manual: String(localized: "Started from Sync now")
+    case .manual: String(localized: "Started manually")
     case nil: nil
     }
   }

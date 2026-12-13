@@ -290,6 +290,27 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(confirmed, .completed)
   }
 
+  func testEmptyFirstImportSummaryFollowsTheAccountThroughRelaunch() async throws {
+    try await prepare()
+    XCTAssertNil(coordinator.initialRangeWithoutSavedRecords)
+    let result = await coordinator.run(reason: .manual)
+    XCTAssertEqual(result, .completed)
+    XCTAssertEqual(coordinator.initialRangeWithoutSavedRecords, .startFromNow)
+    let spoken = try XCTUnwrap(SyncHomeStatus.make(state: coordinator.operationState,
+      lastSuccess: coordinator.lastSuccessfulSyncAt, health: .allowed, now: .now,
+      nothingSavedYet: coordinator.initialRangeWithoutSavedRecords))
+
+    metadata = SyncMetadataStore(defaults: defaults)
+    coordinator = makeCoordinator(health: health, ledger: ledger)
+    let restored = try XCTUnwrap(SyncHomeStatus.make(state: coordinator.dashboardState,
+      lastSuccess: coordinator.lastSuccessfulSyncAt, health: .allowed, now: .now,
+      nothingSavedYet: coordinator.initialRangeWithoutSavedRecords))
+    XCTAssertEqual(spoken.title, "Ready for new records")
+    XCTAssertEqual(spoken.announcement, restored.announcement)
+    try await account.delete()
+    XCTAssertNil(coordinator.initialRangeWithoutSavedRecords)
+  }
+
   func testFirstImportWaitsForExplicitStartEvenAfterHistorySelectionAndRelaunch() async throws {
     try await prepare(samples: [sample("first")])
     metadata.setInitialImportRange(.pastWeek)
@@ -309,6 +330,7 @@ final class SyncCoordinatorTests: XCTestCase {
     coordinator.startManualSync()
     try await until { !self.coordinator.hasActiveSyncExecution }
     XCTAssertEqual(health.savedSamples, [sample("first")])
+    XCTAssertNil(coordinator.initialRangeWithoutSavedRecords)
     XCTAssertEqual(coordinator.attemptStore.history.first?.trigger, .manual)
     let afterFirstImport = await coordinator.reconcileForegroundRecovery()
     XCTAssertEqual(afterFirstImport, .skippedFresh)

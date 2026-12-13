@@ -21,7 +21,6 @@ struct SyncView: View {
     let state = coordinator.dashboardState
     let lastSuccess = coordinator.lastSuccessfulSyncAt
     let recent = coordinator.recentSyncs
-    let calendar = localCalendar
     TimelineView(.explicit(transitionDates(lastSuccess: lastSuccess, state: state, runs: recent))) { context in
       let now = max(context.date, .now)
       if let issue = services.credentialStore.readIssue {
@@ -30,9 +29,7 @@ struct SyncView: View {
       } else if let step = setupStep(lastSuccess: lastSuccess, state: state) {
         setupScreen(step, state: state, now: now)
       } else {
-        homeScreen(state: state, lastSuccess: lastSuccess,
-                   runs: recent.filter { syncHistoryRange.includes($0.date, relativeTo: now, calendar: calendar) },
-                   now: now)
+        homeScreen(state: state, lastSuccess: lastSuccess, runs: recent, now: now)
       }
     }
     .navigationDestination(for: SyncDestination.self) { destination in
@@ -55,20 +52,20 @@ struct SyncView: View {
 
   private func homeScreen(state: SyncOperationState, lastSuccess: Date?, runs: [RecentSync], now: Date) -> some View {
     let health = HealthAccessSummary(services.healthKitService.writePermissions)
-    let nothingSavedYet = lastSuccess != nil && !services.syncMetadataStore.metadata.hasSavedRecords
-    let status = SyncHomeStatus.make(state: state, lastSuccess: lastSuccess, health: health, now: now, calendar: localCalendar,
-                                     nothingSavedYet: nothingSavedYet ? services.syncMetadataStore.metadata.initialImportRange : nil)
+    let emptyRange = coordinator.initialRangeWithoutSavedRecords
+    let status = SyncHomeStatus.make(state: state, lastSuccess: lastSuccess, health: health, now: now,
+                                     calendar: localCalendar, nothingSavedYet: emptyRange)
     return Group {
       if layout.arrangement == .twoPane {
         TwoPaneContainer {
           Form { statusSection(status, health: health) }
         } trailing: {
-          Form { historyContent(runs, lastSuccess: lastSuccess, nothingSavedYet: nothingSavedYet, now: now) }
+          Form { historyContent(runs, lastSuccess: lastSuccess, nothingSavedYet: emptyRange != nil, now: now) }
         }
       } else {
         Form {
           statusSection(status, health: health)
-          historyContent(runs, lastSuccess: lastSuccess, nothingSavedYet: nothingSavedYet, now: now)
+          historyContent(runs, lastSuccess: lastSuccess, nothingSavedYet: emptyRange != nil, now: now)
         }
       }
     }
