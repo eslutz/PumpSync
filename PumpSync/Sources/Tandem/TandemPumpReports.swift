@@ -85,11 +85,31 @@ enum TandemPumpReports {
 
     private struct Report: Decodable { let events: [ReportRow] }
 
-    // The reports endpoint mixes event types. One malformed event should not
-    // discard well-formed events from the same pump log.
-    private struct ReportRow: Decodable {
-        let event: Event?
-        init(from decoder: Decoder) { event = try? Event(from: decoder) }
+    // A malformed row usually has no effect on other records. A known basal
+    // change is different. Even if its rate or sequence is missing, the prior
+    // rate cannot safely be extrapolated through its timestamp.
+    private enum ReportRow: Decodable {
+        case event(Event)
+        case unknownBasalChange(String)
+        case unusable
+
+        init(from decoder: Decoder) {
+            if let event = try? Event(from: decoder) {
+                if let change = event.basalChange {
+                    guard let rate = change.rate, rate >= 0 else {
+                        self = .unknownBasalChange(event.pumpDateTime)
+                        return
+                    }
+                }
+                self = .event(event)
+            } else if let values = try? decoder.container(keyedBy: Event.Keys.self),
+                      let code = try? values.decode(Int32.self, forKey: .eventCode), code == 3 || code == 279,
+                      let time = try? values.decode(String.self, forKey: .pumpDateTime) {
+                self = .unknownBasalChange(time)
+            } else {
+                self = .unusable
+            }
+        }
     }
 
     private struct Event: Decodable {
@@ -103,10 +123,19 @@ enum TandemPumpReports {
             let values = try decoder.container(keyedBy: Keys.self)
             eventCode = Int(try values.decode(Int32.self, forKey: .eventCode))
             sequenceNumber = try values.decode(Int64.self, forKey: .sequenceNumber)
-            sequenceGroup = (try? values.decode(Int32.self, forKey: .sequenceGroup)).map(Int.init)
+            sequenceGroup = try values.decodeIfPresent(Int32.self, forKey: .sequenceGroup).map(Int.init)
             pumpDateTime = try values.decode(String.self, forKey: .pumpDateTime)
             eventProperties = try values.decode(Properties.self, forKey: .eventProperties)
         }
+
+        var basalChange: (rate: Decimal?, kind: String)? {
+            switch eventCode {
+            case 3: (eventProperties.commandedBasalRate, "BasalRateChange")
+            case 279: (eventProperties.commandedRate.map { $0 / 1000 }, "BasalDelivery")
+            default: nil
+            }
+        }
+
         var sourceID: String { "\(eventCode)-\(sequenceGroup ?? 0)-\(sequenceNumber)" }
     }
 
@@ -153,9 +182,13 @@ enum TandemPumpReports {
         let events = try JSONDecoder().decode(Report.self, from: data).events
         var indices = [SequenceKey: Int]()
         var points: [Point] = []
+        var unknownBasalChanges: [Int64] = []
         for row in events {
             try Task.checkCancellation()
-            guard let event = row.event, let stamp = PumpTimestamp(event.pumpDateTime, zone: zone) else { continue }
+            if case .unknownBasalChange(let time) = row, let stamp = PumpTimestamp(time, zone: zone) {
+                unknownBasalChanges.append(stamp.ticks)
+            }
+            guard case .event(let event) = row, let stamp = PumpTimestamp(event.pumpDateTime, zone: zone) else { continue }
             let key = SequenceKey(group: event.sequenceGroup ?? 0, number: event.sequenceNumber)
             if let index = indices[key] {
                 // Provider repeats are normal. Conflicting doses or timestamps
@@ -178,7 +211,7 @@ enum TandemPumpReports {
             return $0.event.sourceID < $1.event.sourceID
         }
         let tickWindow = utcTicks(window.lowerBound)...utcTicks(window.upperBound)
-        var samples = try basalSamples(points: points, pump: pump, window: tickWindow)
+        var samples = try basalSamples(points: points, unknownChanges: unknownBasalChanges, pump: pump, window: tickWindow)
         var requests = [Int64: Point]()
         var linked = Set<String>()
         for point in points where tickWindow.contains(point.timestamp.ticks) {
@@ -218,18 +251,15 @@ enum TandemPumpReports {
         return 631_139_040_000_000_000 + Int64(whole) * 10_000_000 + Int64(((seconds - whole) * 10_000_000).rounded())
     }
 
-    private static func basalSamples(points: [Point], pump: String, window: ClosedRange<Int64>) throws -> [StampedSample] {
+    private static func basalSamples(points: [Point], unknownChanges: [Int64], pump: String,
+                                     window: ClosedRange<Int64>) throws -> [StampedSample] {
         var basal: [(point: Point, rate: Decimal, kind: String)] = []
         for point in points {
             try Task.checkCancellation()
-            switch point.event.eventCode {
-            case 3:
-                if let rate = point.event.eventProperties.commandedBasalRate { basal.append((point, rate, "BasalRateChange")) }
-            case 279:
-                if let rate = point.event.eventProperties.commandedRate { basal.append((point, rate / 1000, "BasalDelivery")) }
-            default: continue
-            }
+            guard let change = point.event.basalChange, let rate = change.rate else { continue }
+            basal.append((point, rate, change.kind))
         }
+        var unknown = unknownChanges.sorted()[...]
         var result: [StampedSample] = []
         for (start, next) in zip(basal, basal.dropFirst()) {
             try Task.checkCancellation()
@@ -238,6 +268,11 @@ enum TandemPumpReports {
             // A report covers entire local days. Only completed intervals are
             // eligible, including a full interval crossing the lower boundary.
             guard end.ticks > begin.ticks, end.ticks > window.lowerBound, end.ticks <= window.upperBound else { continue }
+            // Do not bridge an unreadable change, including one that predates
+            // the lower bound of a straddling interval. Fail before any writes
+            // so the next attempt can retry the same window.
+            unknown = unknown.drop(while: { $0 < begin.ticks })
+            if let change = unknown.first, change <= end.ticks { throw DirectTandemError.invalidResponse }
             // Round the duration in hours to 15 significant digits as a Decimal
             // before multiplying, so amounts match the golden fixture.
             let hours = Double(end.ticks - begin.ticks) / 36_000_000_000

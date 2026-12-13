@@ -135,23 +135,60 @@ final class DirectTandemDataSourceTests: XCTestCase {
         XCTAssertThrowsError(try TandemPumpReports.samples(data, pump: "fixture", zone: .gmt, window: start...end))
     }
 
+    func testUnknownBasalBoundaryCannotExtendAPreviousRate() throws {
+        // A new rate was logged at 06:00. If it is unreadable, there is no
+        // basis for treating the 05:00 rate as continuous through 08:00.
+        for unreadable in [
+            #""eventCode":3,"sequenceNumber":2,"eventProperties":{"commandedBasalRate":null}"#,
+            #""eventCode":279,"sequenceNumber":2,"eventProperties":{"commandedRate":"bad"}"#,
+            #""eventCode":3,"sequenceNumber":2,"eventProperties":{"commandedBasalRate":-1}"#,
+            #""eventCode":279,"sequenceNumber":2"#,
+            #""eventCode":3,"sequenceGroup":"bad","sequenceNumber":2,"eventProperties":{"commandedBasalRate":0}"#,
+            #""eventCode":3,"eventProperties":{"commandedBasalRate":0}"#
+        ] {
+            let report = Data(#"""
+            {"events":[
+                {"eventCode":3,"sequenceNumber":3,"pumpDateTime":"2026-11-01T08:00:00","eventProperties":{"commandedBasalRate":0}},
+                {"pumpDateTime":"2026-11-01T06:00:00",\#(unreadable)},
+                {"eventCode":3,"sequenceNumber":1,"pumpDateTime":"2026-11-01T05:00:00","eventProperties":{"commandedBasalRate":1}}
+            ]}
+            """#.utf8)
+            let earlier = start...end.addingTimeInterval(-7200)
+            XCTAssertTrue(try TandemPumpReports.samples(report, pump: "fixture", zone: .gmt, window: earlier).isEmpty)
+            for lowerBound in [start, end.addingTimeInterval(-7200)] {
+                XCTAssertThrowsError(try TandemPumpReports.samples(report, pump: "fixture", zone: .gmt, window: lowerBound...end)) {
+                    XCTAssertEqual($0 as? DirectTandemError, .invalidResponse)
+                }
+            }
+        }
+    }
+
     func testMalformedOrIrrelevantRowsDoNotDropOtherSamples() throws {
-        var input = String(decoding: try fixture("tandem-pump-events"), as: UTF8.self)
+        let input = String(decoding: try fixture("tandem-pump-events"), as: UTF8.self)
         let malformed: [[String: Any]] = [
             ["eventCode": 3, "sequenceNumber": 1, "sequenceGroup": 2, "eventProperties": [:], "pumpDateTime": "2026-11-01T00:00:0099999999999"],
             ["eventCode": 279, "sequenceNumber": 1, "sequenceGroup": 2, "pumpDateTime": "2026-11-01T00:00:00"],
             ["sequenceNumber": 1],
             ["eventCode": 3, "sequenceNumber": "unknown", "eventProperties": [:]],
-            ["eventCode": 279, "sequenceNumber": 20, "eventProperties": ["commandedRate": "unexpected"], "pumpDateTime": "2026-11-01T01:30:00"],
             ["eventCode": 999, "sequenceNumber": 30, "eventProperties": [:], "pumpDateTime": "2026-11-01T01:30:00"]
         ]
-        // Append the extra rows directly to preserve the fixture's original
-        // decimal tokens (NSNumber serialization can change their precision).
-        let extra = String(decoding: try JSONSerialization.data(withJSONObject: malformed), as: UTF8.self)
-        let opening = try XCTUnwrap(input.firstIndex(of: "["))
-        input.insert(contentsOf: extra.dropFirst().dropLast() + ",", at: input.index(after: opening))
-        let data = Data(input.utf8)
-        let actual = try TandemPumpReports.samples(data, pump: "fixture-pump", zone: XCTUnwrap(TimeZone(identifier: "America/New_York")), window: start...end)
+        // Insert the extra rows directly to preserve the fixture’s decimal precision.
+        func report(adding rows: [[String: Any]]) throws -> Data {
+            var body = input
+            let extra = String(decoding: try JSONSerialization.data(withJSONObject: rows), as: UTF8.self)
+            let opening = try XCTUnwrap(body.firstIndex(of: "["))
+            body.insert(contentsOf: extra.dropFirst().dropLast() + ",", at: body.index(after: opening))
+            return Data(body.utf8)
+        }
+
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        // Unlike the irrelevant rows above, this change falls inside a
+        // delivered interval. The earlier rate cannot be extended past it.
+        let ambiguous: [String: Any] = ["eventCode": 279, "sequenceNumber": 20, "eventProperties": ["commandedRate": "unexpected"],
+                                        "pumpDateTime": "2026-11-01T01:30:00"]
+        let conflict = try report(adding: malformed + [ambiguous])
+        XCTAssertThrowsError(try TandemPumpReports.samples(conflict, pump: "fixture-pump", zone: zone, window: start...end))
+        let actual = try TandemPumpReports.samples(report(adding: malformed), pump: "fixture-pump", zone: zone, window: start...end)
         XCTAssertEqual(actual, try JSONCodec.decoder.decode([SampleDTO].self, from: fixture("tandem-expected-samples")))
         XCTAssertThrowsError(try TandemPumpReports.samples(Data(#"{"events":{}}"#.utf8), pump: "fixture-pump", zone: .gmt, window: start...end))
     }
