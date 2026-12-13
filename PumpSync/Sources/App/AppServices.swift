@@ -251,7 +251,9 @@ private struct InstallScopedCredentialStorage: TandemCredentialPersistence {
   let keychain: SecureKeychainStore
 
   private func prepare() throws {
-    _ = try InstallStateReconciler.reconcile { try keychain.deleteAll() }
+    _ = try InstallStateReconciler.reconcile(protectedDataAvailable: AppSystemServices.isProtectedDataAvailable) {
+      try keychain.deleteAll()
+    }
   }
 
   func readData(account: String) throws -> Data? {
