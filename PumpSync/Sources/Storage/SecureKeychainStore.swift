@@ -62,7 +62,6 @@ struct SecureKeychainStore {
   @discardableResult
   func migrateAccessibilityToAfterFirstUnlock(account: String) throws -> Bool {
     var query = baseQuery(account: account)
-    query[kSecReturnData as String] = kCFBooleanTrue
     query[kSecReturnAttributes as String] = kCFBooleanTrue
     query[kSecMatchLimit as String] = kSecMatchLimitOne
 

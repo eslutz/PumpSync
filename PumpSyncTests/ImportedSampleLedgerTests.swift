@@ -129,6 +129,57 @@ final class ImportedSampleLedgerTests: XCTestCase {
     XCTAssertEqual(defaults.dictionary(forKey: "imported-sample-ledger")?.count, 1)
   }
 
+  func testDamagedTimestampCannotHideOtherDeduplicationEntries() async throws {
+    let name = "LedgerTest.\(UUID())"
+    let keychain = SecureKeychainStore(service: name)
+    let defaults = UserDefaults(suiteName: name)!
+    defer {
+      try? keychain.deleteAll()
+      defaults.removePersistentDomain(forName: name)
+    }
+    let ledger = ImportedSampleLedger(keychain: keychain, defaults: defaults)
+    let records = [sample(externalId: "one"), sample(externalId: "two")]
+    try await ledger.recordImported(records)
+    var saved = try XCTUnwrap(defaults.dictionary(forKey: "imported-sample-ledger"))
+    saved[try XCTUnwrap(saved.keys.first)] = "damaged"
+    defaults.set(saved, forKey: "imported-sample-ledger")
+    let unseen = try await ledger.filterUnseen(records)
+    XCTAssertTrue(unseen.isEmpty)
+    try await ledger.recordImported([sample(externalId: "three")])
+    let repaired = defaults.dictionary(forKey: "imported-sample-ledger") as? [String: TimeInterval]
+    XCTAssertEqual(repaired?.count, 3)
+  }
+
+  func testUndecodableLedgerAndTruncatedKeyPreserveExistingDataAndStopImports() async throws {
+    let name = "LedgerTest.\(UUID())"
+    let keychain = SecureKeychainStore(service: name)
+    let defaults = UserDefaults(suiteName: name)!
+    defer {
+      try? keychain.deleteAll()
+      defaults.removePersistentDomain(forName: name)
+    }
+    let item = sample(externalId: "one")
+    let key = "imported-sample-ledger-hmac-key"
+    let storage = "imported-sample-ledger"
+    try keychain.writeData(Data(repeating: 1, count: 32), account: key)
+    defaults.set("damaged", forKey: storage)
+    do {
+      _ = try await ImportedSampleLedger(keychain: keychain, defaults: defaults).filterUnseen([item])
+      XCTFail("An unreadable ledger must not look empty")
+    } catch is HealthImportError {}
+    XCTAssertEqual(defaults.string(forKey: storage), "damaged")
+
+    defaults.set(["existing": 123.0], forKey: storage)
+    let truncated = Data(repeating: 1, count: 4)
+    try keychain.writeData(truncated, account: key)
+    do {
+      _ = try await ImportedSampleLedger(keychain: keychain, defaults: defaults).filterUnseen([item])
+      XCTFail("An invalid key must not generate new digests")
+    } catch is HealthImportError {}
+    XCTAssertEqual(try keychain.readData(account: key), truncated)
+    XCTAssertEqual(defaults.dictionary(forKey: storage) as? [String: Double], ["existing": 123.0])
+  }
+
   private func makeLedger() -> ImportedSampleLedger {
     ImportedSampleLedger(
       keychain: SecureKeychainStore(service: "dev.ericslutz.PumpSyncTests.\(UUID().uuidString)"),

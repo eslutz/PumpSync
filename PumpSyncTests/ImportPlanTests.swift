@@ -46,6 +46,22 @@ final class ImportPlanTests: XCTestCase {
         XCTAssertEqual(deduplicated.downloadedRecordCount, 2)
         XCTAssertEqual(deduplicated.selectingSamples([]).downloadedRecordCount, 2)
     }
+
+    func testPlanUsesTheSameIdentityAsTheImportLedger() {
+        for collision in [sample(type: "nutrition.carbohydrates", unit: "g"), sample(device: "other")] {
+            XCTAssertThrowsError(try ImportPlanner.makePlan(response: response([sample(), collision]),
+                                                            context: context, concentration: .u100)) { error in
+                guard case HealthImportError.conflictingDuplicate = error else { return XCTFail("Unexpected error") }
+            }
+        }
+    }
+
+    func testTandemRecordsMustHaveUsableProvenance() {
+        for invalid in [sample(id: " \n"), sample(device: "  "), sample(events: []), sample(events: ["one", "\t"])] {
+            XCTAssertThrowsError(try ImportPlanner.makePlan(response: response([invalid]), context: context, concentration: .u100))
+        }
+    }
+
     func testSelectionPreservesPlanOrderAndRejectsMismatchedContents() throws {
         let first = sample(id: "a")
         let second = sample(id: "b")
@@ -84,7 +100,8 @@ final class ImportPlanTests: XCTestCase {
     private func response(_ samples: [SampleDTO], source: DataSourceMode = .tandemSource) -> TandemSyncResponse {
         TandemSyncResponse(samples: samples, effectiveMinDate: Date(timeIntervalSince1970: 0), effectiveMaxDate: Date(timeIntervalSince1970: 200), dataSourceMode: source)
     }
-    private func sample(id: String = "one", type: String = "insulin.bolus", unit: String = "IU", value: Decimal = 1, end: Date = Date(timeIntervalSince1970: 100)) -> SampleDTO {
-        SampleDTO(externalId: id, type: type, value: value, unit: unit, startAt: Date(timeIntervalSince1970: 100), endAt: end, metadata: [:], source: SourceDTO(deviceId: "pump", eventIds: [id]))
+    private func sample(id: String = "one", type: String = "insulin.bolus", unit: String = "IU", value: Decimal = 1,
+                        end: Date = Date(timeIntervalSince1970: 100), device: String = "pump", events: [String]? = nil) -> SampleDTO {
+        SampleDTO(externalId: id, type: type, value: value, unit: unit, startAt: Date(timeIntervalSince1970: 100), endAt: end, metadata: [:], source: SourceDTO(deviceId: device, eventIds: events ?? [id]))
     }
 }

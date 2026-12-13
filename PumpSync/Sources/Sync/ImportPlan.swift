@@ -69,6 +69,13 @@ enum ImportPlanner {
         }
     }
 
+    private static func hasProvenance(_ sample: SampleDTO, mode: DataSourceMode) -> Bool {
+        func present(_ value: String) -> Bool { value.contains { !$0.isWhitespace } }
+        guard present(sample.externalId), present(sample.source.deviceId) else { return false }
+        if mode == .syntheticDemo { return true }
+        return !sample.source.eventIds.isEmpty && sample.source.eventIds.allSatisfy(present)
+    }
+
     static func makePlan(response: TandemSyncResponse, context: ImportSessionSnapshot, concentration: InsulinConcentration) throws -> ImportPlan {
         guard response.dataSourceMode != .unknown, context.dataSourceMode != .unknown else { throw HealthImportError.unverifiedSource }
         guard response.dataSourceMode == context.dataSourceMode else { throw HealthImportError.sourceMismatch }
@@ -80,7 +87,7 @@ enum ImportPlanner {
             try Task.checkCancellation()
             let insulin = sample.type == "insulin.bolus" || sample.type == "insulin.basal"
             guard insulin || sample.type == "nutrition.carbohydrates" else { throw HealthImportError.invalidSample }
-            guard sample.unit == (insulin ? "IU" : "g"), !sample.externalId.isEmpty,
+            guard sample.unit == (insulin ? "IU" : "g"), hasProvenance(sample, mode: response.dataSourceMode),
                   !sample.value.isNaN, sample.value >= 0,
                   sample.startAt.timeIntervalSince1970.isFinite, sample.endAt.timeIntervalSince1970.isFinite,
                   sample.startAt <= sample.endAt,
@@ -93,13 +100,14 @@ enum ImportPlanner {
             else { throw HealthImportError.invalidSample }
             let converted = insulin ? concentration.appleHealthValue(forPumpReportedValue: sample.value) : sample.value
             guard !converted.isNaN, NSDecimalNumber(decimal: converted).doubleValue.isFinite else { throw HealthImportError.invalidSample }
-            let planned = PlannedImportSample(original: sample, convertedValue: converted)
-            if let previous = identities[planned.id] {
+            // The persisted HMAC ledger uses externalId alone. A different
+            // device or sample type cannot disambiguate a collision there.
+            if let previous = identities[sample.externalId] {
                 guard previous == sample else { throw HealthImportError.conflictingDuplicate }
                 continue
             }
-            identities[planned.id] = sample
-            samples.append(planned)
+            identities[sample.externalId] = sample
+            samples.append(PlannedImportSample(original: sample, convertedValue: converted))
         }
         samples.sort {
             if $0.original.startAt != $1.original.startAt { return $0.original.startAt < $1.original.startAt }

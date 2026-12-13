@@ -146,6 +146,17 @@ final class SyncCoordinatorTests: XCTestCase {
                    DateInterval(start: boundary.addingTimeInterval(-86400), end: boundary))
   }
 
+  func testUnreadableLedgerPreventsHealthSubmissionAndWatermarkAdvance() async throws {
+    try prepare(samples: [sample("bolus")])
+    defaults.set("damaged", forKey: "imported-sample-ledger")
+    let result = await coordinator.run(reason: .manual)
+    XCTAssertEqual(result, .failed)
+    XCTAssertEqual(metadata.metadata.lastErrorMessage, HealthImportError.unreadableLedger.localizedDescription)
+    XCTAssertNil(metadata.metadata.syncWatermark)
+    XCTAssertTrue(health.savedConcentrations.isEmpty)
+    XCTAssertEqual(defaults.string(forKey: "imported-sample-ledger"), "damaged")
+  }
+
   func testRecentSuccessSkipsAutomaticSyncAcrossLaunchButAllowsSyncNow() async throws {
     try prepare()
     let initial = await coordinator.run(reason: .manual)

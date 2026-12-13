@@ -25,7 +25,7 @@ final class ImportedSampleLedger {
     guard !samples.isEmpty else { return [] }
     let digests = await Self.digests(for: samples, key: try hmacKey())
     try Task.checkCancellation()
-    let ledger = loadLedger()
+    let ledger = try loadLedger()
     return zip(samples, digests).compactMap { sample, digest in
       ledger[digest] == nil ? sample : nil
     }
@@ -36,7 +36,7 @@ final class ImportedSampleLedger {
     // A confirmed HealthKit write must be ledgered even if the task has since
     // been cancelled. Read and commit together after the asynchronous work.
     let digests = await Self.digests(for: samples, key: try hmacKey())
-    var ledger = loadLedger()
+    var ledger = try loadLedger(now: importedAt)
     let timestamp = importedAt.timeIntervalSince1970
     for digest in digests { ledger[digest] = timestamp }
     defaults.set(prune(ledger, now: importedAt, protecting: Set(digests)), forKey: Self.defaultsKey)
@@ -50,8 +50,15 @@ final class ImportedSampleLedger {
     try keychain.migrateAccessibilityToAfterFirstUnlock(account: Self.hmacKeyAccount)
   }
 
-  private func loadLedger() -> [String: TimeInterval] {
-    defaults.dictionary(forKey: Self.defaultsKey) as? [String: TimeInterval] ?? [:]
+  private func loadLedger(now: Date = Date()) throws -> [String: TimeInterval] {
+    guard let value = defaults.object(forKey: Self.defaultsKey) else { return [:] }
+    guard let stored = value as? [String: Any] else { throw HealthImportError.unreadableLedger }
+    // The digest establishes membership. A missing retention date must
+    // never make a known record, or its neighbors, look new to HealthKit.
+    return stored.mapValues { value in
+      guard let timestamp = value as? TimeInterval, timestamp.isFinite else { return now.timeIntervalSince1970 }
+      return timestamp
+    }
   }
 
   private func prune(_ ledger: [String: TimeInterval], now: Date, protecting protected: Set<String>) -> [String: TimeInterval] {
@@ -107,6 +114,7 @@ final class ImportedSampleLedger {
 
     let key: SymmetricKey
     if let data = try keychain.readData(account: Self.hmacKeyAccount) {
+      guard data.count == 32 else { throw HealthImportError.unreadableLedger }
       key = SymmetricKey(data: data)
     } else {
       key = SymmetricKey(size: .bits256)
