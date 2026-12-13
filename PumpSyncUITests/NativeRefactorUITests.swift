@@ -206,27 +206,17 @@ final class NativeRefactorUITests: XCTestCase {
 
     func testAccessibilityAuditsTandemAndPerformance() {
         let app = fixture()
-        let version = ProcessInfo.processInfo.operatingSystemVersion
-        let hasAffectedTopTabs = version.majorVersion == 27 && version.minorVersion == 2
-            && UIDevice.current.userInterfaceIdiom == .pad && app.buttons["ToggleSideBar"].firstMatch.exists
-        auditSettingsDetails(app, expectsSystemTabFindings: hasAffectedTopTabs)
-        if hasAffectedTopTabs {
-            // On 27.2 a minimal two-tab SwiftUI app reports two unattributed UILabel
-            // findings with top tabs and zero with those tabs hidden. Audit the real
-            // details again with the same content and no system tab strip.
-            app.terminate()
-            app.launchArguments.append("--pumpsync-audit-without-system-tabs")
-            app.launch()
-            auditSettingsDetails(app, expectsSystemTabFindings: false)
+        checkTabAudits(in: app, tab: .settings) { pass in
+            auditSettingsDetails(app, pass: pass)
         }
     }
 
-    private func auditSettingsDetails(_ app: XCUIApplication, expectsSystemTabFindings: Bool) {
+    private func auditSettingsDetails(_ app: XCUIApplication, pass: TabAuditPass) {
         settings(app)
         open("TandemAccountLink", app: app)
         XCTAssertTrue(app.buttons["ManageTandemConnection"].waitForExistence(timeout: 5))
         capture("native-tandem-accessibility", app: app)
-        audit(app, screen: "Tandem", expectsSystemTabFindings: expectsSystemTabFindings)
+        auditTabContent(app, screen: "Tandem", pass: pass)
 
         // Keep the audit diagnostics independent between destinations.
         app.terminate()
@@ -240,49 +230,7 @@ final class NativeRefactorUITests: XCTestCase {
         XCTAssertEqual(cpu.label, "CPU time, 1 sec")
         assertDiagnosticExportActions(app)
         capture("native-performance-accessibility", app: app)
-        audit(app, screen: "Performance", expectsSystemTabFindings: expectsSystemTabFindings)
-    }
-
-    private func audit(_ app: XCUIApplication, screen: String, expectsSystemTabFindings: Bool) {
-        continueAfterFailure = true
-        defer { continueAfterFailure = false }
-        let checkingContentOnly = app.launchArguments.contains("--pumpsync-audit-without-system-tabs")
-        if checkingContentOnly {
-            XCTAssertFalse(app.buttons["arrow.triangle.2.circlepath"].firstMatch.exists,
-                "The second audit must remove the system tab strip.")
-        }
-        var systemTabFindings = 0
-        do {
-            let auditTypes: [XCUIAccessibilityAuditType] = [.contrast,
-                [.hitRegion, .textClipped, .dynamicType, .sufficientElementDescription]]
-            for types in auditTypes {
-                try app.performAccessibilityAudit(for: types) { issue in
-                    let element = issue.element
-                    let evidence = "NATIVE_DETAIL_AUDIT screen=\(screen) type=\(issue.auditType) "
-                        + "description=\(issue.detailedDescription) element=\(String(describing: element))"
-                    print(evidence)
-                    self.attachText(evidence, named: "native-detail-audit-\(screen)")
-                    if let element, element.exists {
-                        self.attachText("label=\(element.label) identifier=\(element.identifier) frame=\(element.frame)",
-                            named: "native-detail-audit-element-\(screen)")
-                    }
-                    self.attachText(app.debugDescription, named: "native-detail-audit-hierarchy-\(screen)")
-                    if expectsSystemTabFindings, element == nil, issue.auditType == .dynamicType,
-                        issue.detailedDescription == "User will not be able to change the font size of this UILabel" {
-                        systemTabFindings += 1
-                        return systemTabFindings <= 2
-                    }
-                    if issue.auditType == .contrast, let element,
-                        self.verifyRenderedSettingsSidebarContrast(element, in: app) { return true }
-                    return false
-                }
-            }
-            if expectsSystemTabFindings {
-                XCTAssertEqual(systemTabFindings, 2, "Reassess the measured iPadOS 27.2 top-tab behavior if it changes.")
-            }
-        } catch {
-            XCTFail("\(screen) accessibility audit failed: \(error)")
-        }
+        auditTabContent(app, screen: "Performance", pass: pass)
     }
 
     private func fixture(arguments: [String] = []) -> XCUIApplication {
@@ -444,10 +392,4 @@ final class NativeRefactorUITests: XCTestCase {
         add(attachment)
     }
 
-    private func attachText(_ text: String, named name: String) {
-        let attachment = XCTAttachment(string: text)
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
 }

@@ -586,21 +586,19 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(password.isHittable)
   }
 
-  func testUnreadableSignInRequiresConfirmationToResetSetup() throws {
-    continueAfterFailure = true
-    defer { continueAfterFailure = false }
+  func testUnreadableSignInRequiresConfirmationToResetSetup() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-unreadable-account"])
+    checkTabAudits(in: app, tab: .sync) { pass in
+      checkInvalidSignIn(in: app, pass: pass)
+    }
+  }
+
+  private func checkInvalidSignIn(in app: XCUIApplication, pass: TabAuditPass) {
     let check = app.buttons["RetryKeychainRead"]
     let remove = app.buttons["RemoveInvalidSignIn"]
     XCTAssertTrue(check.waitForExistence(timeout: 8))
     attachScreenshot(named: "unreadable-sign-in-heading", from: app)
-    try app.performAccessibilityAudit(for: .contrast) { issue in
-      if let element = issue.element, element.exists {
-        print("RECOVERY_CONTRAST \(issue.detailedDescription) \(element.label) \(element.frame)")
-      }
-      return false
-    }
-    try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .trait, .elementDetection, .textClipped, .dynamicType])
+    auditTabContent(app, screen: "unreadable-sign-in", pass: pass, additional: [.trait, .elementDetection])
     scrollTo(check, in: app)
     XCTAssertTrue(check.isHittable)
     XCTAssertTrue(unobscuredContent(in: app).contains(check.frame))
@@ -1179,10 +1177,14 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertFalse(clear.isEnabled)
   }
 
-  func testDiagnosticsNavigationCopyAndClear() throws {
-    continueAfterFailure = true
-    defer { continueAfterFailure = false }
+  func testDiagnosticsNavigationCopyAndClear() {
     let app = launchScreenshotFixture()
+    checkTabAudits(in: app, tab: .settings) { pass in
+      checkLogActions(in: app, pass: pass)
+    }
+  }
+
+  private func checkLogActions(in app: XCUIApplication, pass: TabAuditPass) {
     navigate(to: "Settings", in: app)
     tapNavigationLink("Support and diagnostics", in: app)
     for identifier in ["appEvents", "devicePerformance"] {
@@ -1232,13 +1234,7 @@ final class PumpSyncUITests: XCTestCase {
       let heading = identifier == "appEvents" ? "No app events" : "No reports yet"
       XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", heading)).firstMatch.exists)
       attachScreenshot(named: identifier + "-empty-state", from: app)
-      try app.performAccessibilityAudit(for: .contrast) { issue in
-        if let element = issue.element, element.exists {
-          print("EMPTY_LOG_CONTRAST \(identifier) \(issue.detailedDescription) \(element.label) \(element.frame)")
-        }
-        return false
-      }
-      try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .trait, .elementDetection, .textClipped, .dynamicType])
+      auditTabContent(app, screen: identifier + "-empty", pass: pass, additional: [.trait, .elementDetection])
       app.buttons["DiagnosticsLogActions"].tap()
       XCTAssertFalse(app.buttons["CopyDiagnosticsLog"].isEnabled)
       dismissLogActions(in: app)
@@ -3039,69 +3035,5 @@ final class PumpSyncUITests: XCTestCase {
     attachment.lifetime = .keepAlways
     add(attachment)
     print("UISTATE \(name)\n\(app.debugDescription)")
-  }
-}
-
-@MainActor
-extension XCTestCase {
-  /// iPadOS 27.2 reports contrast failures for split Settings text with readable rendered glyphs.
-  /// Check the visible text inside the sidebar against the surface actually behind it.
-  func verifyRenderedSettingsSidebarContrast(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
-    let version = ProcessInfo.processInfo.operatingSystemVersion
-    guard UIDevice.current.userInterfaceIdiom == .pad, version.majorVersion == 27, version.minorVersion == 2,
-      element.exists, element.elementType == .staticText else { return false }
-    let sidebar = app.navigationBars["Settings"].firstMatch
-    guard sidebar.exists, sidebar.frame.width < app.frame.width * 0.6 else { return false }
-    let frame = element.frame
-    guard app.frame.contains(frame), frame.minX >= sidebar.frame.minX,
-      frame.maxX <= sidebar.frame.maxX, frame.minY >= sidebar.frame.maxY - 0.5,
-      let ratio = renderedTextContrast(element), ratio >= 4.5 else { return false }
-    let evidence = "Rendered Settings sidebar contrast: \(element.label) · \(ratio):1"
-    print(evidence)
-    let attachment = XCTAttachment(string: evidence)
-    attachment.name = "settings-sidebar-rendered-contrast"
-    attachment.lifetime = .keepAlways
-    add(attachment)
-    return true
-  }
-
-  func renderedTextContrast(_ element: XCUIElement, centeredButtonTitle: Bool = false) -> Double? {
-    guard var image = element.screenshot().image.cgImage else { return nil }
-    if centeredButtonTitle {
-      // Exclude capsule edges and the underlying Form. The center contains
-      // only the single text title and the surface it actually appears on.
-      let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-      guard let titleArea = image.cropping(to: rect.insetBy(dx: rect.width * 0.25, dy: rect.height * 0.2)) else { return nil }
-      image = titleArea
-    }
-    let width = image.width, height = image.height
-    guard width > 0, height > 0 else { return nil }
-    var bytes = [UInt8](repeating: 0, count: width * height * 4)
-    let drew = bytes.withUnsafeMutableBytes { buffer -> Bool in
-      guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
-        bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
-      context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-      return true
-    }
-    guard drew else { return nil }
-    var histogram: [Int: Int] = [:]
-    for offset in stride(from: 0, to: bytes.count, by: 4) where bytes[offset + 3] > 250 {
-      let key = (Int(bytes[offset] >> 3) << 10) | (Int(bytes[offset + 1] >> 3) << 5) | Int(bytes[offset + 2] >> 3)
-      histogram[key, default: 0] += 1
-    }
-    func luminance(_ key: Int) -> Double {
-      let components = [(key >> 10) & 31, (key >> 5) & 31, key & 31].map { value -> Double in
-        let normalized = Double(value * 8 + 4) / 255
-        return normalized <= 0.04045 ? normalized / 12.92 : pow((normalized + 0.055) / 1.055, 2.4)
-      }
-      return components[0] * 0.2126 + components[1] * 0.7152 + components[2] * 0.0722
-    }
-    guard let background = histogram.max(by: { $0.value < $1.value }) else { return nil }
-    let backgroundLuminance = luminance(background.key)
-    let foreground = histogram.filter { abs(luminance($0.key) - backgroundLuminance) > 0.15 && $0.value >= max(3, width * height / 1000) }.max { $0.value < $1.value }
-    guard let foreground else { return nil }
-    let foregroundLuminance = luminance(foreground.key)
-    return (max(backgroundLuminance, foregroundLuminance) + 0.05) / (min(backgroundLuminance, foregroundLuminance) + 0.05)
   }
 }

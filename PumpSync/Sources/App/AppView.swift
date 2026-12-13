@@ -28,9 +28,9 @@ struct AppView: View {
   }
 
   #if DEBUG
-  private var settingsAuditTabVisibility: Visibility {
+  private func auditTabVisibility(_ tab: AppTab) -> Visibility {
     return usesAffectedIPadTabs && AppLaunchEnvironment.isScreenshotMode
-      && ProcessInfo.processInfo.arguments.contains("--pumpsync-audit-without-system-tabs") ? .hidden : .automatic
+      && ProcessInfo.processInfo.arguments.contains("--pumpsync-audit-hide-tabs-\(tab.rawValue)") ? .hidden : .automatic
   }
   #endif
 
@@ -75,6 +75,9 @@ struct AppView: View {
               // title collapsed after rotation. Keep the path outside the stack,
               // and never replace it during setup or while a page is open.
               .id(syncNavigationIsInline)
+              #if DEBUG
+              .toolbarVisibility(auditTabVisibility(tab), for: .tabBar)
+              #endif
               .onChange(of: visibleHomeTitleIsInline) { _, inline in
                 if let inline { syncNavigationIsInline = inline }
               }
@@ -82,7 +85,7 @@ struct AppView: View {
               SettingsView(selection: $settingsSelection, routes: $settingsRoutes)
                 .environment(\.tandemAccountDraft, tandemAccountDraft)
               #if DEBUG
-              .toolbarVisibility(settingsAuditTabVisibility, for: .tabBar)
+              .toolbarVisibility(auditTabVisibility(tab), for: .tabBar)
               #endif
             }
           }
