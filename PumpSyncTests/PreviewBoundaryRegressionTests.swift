@@ -110,7 +110,7 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
       if sameAccount {
         XCTAssertEqual(requests.count, 1)
         XCTAssertEqual(requests.last?.minDate, cursor)
-        guard case .ready(let plan) = preview.controller.state else { return XCTFail("Expected read-only inspection") }
+        guard case .ready(let plan, _, _) = preview.controller.state else { return XCTFail("Expected read-only inspection") }
         XCTAssertEqual(plan.concentration, .u100, "Keep the confirmed choice for a prior successful import")
       } else {
         XCTAssertTrue(requests.isEmpty)
@@ -281,7 +281,7 @@ final class PreviewBoundaryRegressionTests: XCTestCase {
 
     concentration.confirm(.u200)
     await preview.load()
-    guard case .ready(let plan) = preview.controller.state else { return XCTFail("Expected an inspection") }
+    guard case .ready(let plan, _, _) = preview.controller.state else { return XCTFail("Expected an inspection") }
     XCTAssertEqual(plan.concentration, .u200)
     let requests = await source.requests
     XCTAssertEqual(requests.count, 1)

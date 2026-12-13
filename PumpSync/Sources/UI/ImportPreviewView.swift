@@ -3,6 +3,8 @@ import SwiftUI
 struct ImportPreviewView: View {
     let controller: ImportPreviewController
     let retry: () async -> Void
+    @Environment(\.locale) private var locale
+    @Environment(\.calendar) private var calendar
     @Environment(\.scenePhase) private var scenePhase
     @State private var expandedRecords: Set<String> = []
     @State private var refreshID: UUID?
@@ -55,91 +57,106 @@ struct ImportPreviewView: View {
 
     private var records: some View {
         List {
-            Section {
-                switch controller.state {
-                case .idle:
+            switch controller.state {
+            case .idle:
+                status {
                     Text("Load records from your connected Tandem account to inspect them here.")
                     Button("Load records") { refreshID = UUID() }
-                case .loading:
+                }
+            case .loading:
+                status {
                     ProgressView("Loading records from Tandem…")
                     Button("Cancel") { controller.cancel() }
-                case .failed(let message):
+                }
+            case .failed(let message):
+                status {
                     Text(message)
                     Button("Try again") { refreshID = UUID() }
-                case .ready(let plan):
-                    summary(plan)
                 }
-            } footer: {
-                Text("Viewing or refreshing these records doesn’t change Apple Health.")
-                    .foregroundStyle(Color.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("PreviewSafetyNotice")
-            }
-
-            if case .ready(let plan) = controller.state {
-                Section {
-                    LabeledContent("Start") {
-                        Text(plan.effectiveMinDate, format: .dateTime.year().month(.abbreviated).day().hour().minute())
-                            .foregroundStyle(.primary)
-                    }
-                    LabeledContent("End") {
-                        Text(plan.effectiveMaxDate, format: .dateTime.year().month(.abbreviated).day().hour().minute())
-                            .foregroundStyle(.primary)
-                    }
-                    LabeledContent("Time zone") {
-                        Text(TimeZone.current.identifier).foregroundStyle(.primary)
-                    }
-                } header: {
-                    SectionHeader("Time range")
-                }
-                .textCase(nil)
-            }
-
-            if case .ready(let plan) = controller.state, !plan.samples.isEmpty {
-                Section {
-                    ForEach(controller.recordsNewestFirst.enumerated(), id: \.element.id) { index, sample in
-                        ImportPreviewRecordRow(
-                            sample: sample,
-                            concentration: plan.concentration,
-                            isExpanded: Binding(
-                                get: { expandedRecords.contains(sample.id) },
-                                set: { expanded in
-                                    if expanded { expandedRecords.insert(sample.id) }
-                                    else { expandedRecords.remove(sample.id) }
-                                }
-                            )
-                        )
-                        .accessibilityIdentifier("InspectionRecord-\(index)")
-                    }
-                } header: {
-                    SectionHeader(plan.samples.count > 1 ? "Records · newest first" : "Records")
+            case let .ready(plan, loadedAt, zone):
+                // Plans are oldest first. A closed basal interval can begin
+                // before the requested range and span a clock change.
+                let first = plan.samples.first?.original.startAt ?? plan.effectiveMinDate
+                let time = SourceTimePresentation(timeZone: zone, calendar: calendar, locale: locale,
+                                                  start: min(first, plan.effectiveMinDate), end: plan.effectiveMaxDate)
+                status { summary(plan, loadedAt: loadedAt, time: time) }
+                timeRange(plan, zone: zone, time: time)
+                if !plan.samples.isEmpty {
+                    recordRows(plan, time: time)
                 }
             }
         }
         .listStyle(.insetGrouped)
     }
 
+    private func status<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        Section { content() } footer: {
+            Text("Viewing or refreshing these records doesn’t change Apple Health.")
+                .foregroundStyle(Color.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("PreviewSafetyNotice")
+        }
+    }
+
+    private func timeRange(_ plan: ImportPlan, zone: TimeZone, time: SourceTimePresentation) -> some View {
+        Section {
+            LabeledContent("Start") {
+                Text(plan.effectiveMinDate.formatted(time.timestamp)).foregroundStyle(.primary)
+            }
+            LabeledContent("End") {
+                Text(plan.effectiveMaxDate.formatted(time.timestamp)).foregroundStyle(.primary)
+            }
+            LabeledContent("Time zone") {
+                Text(zone.identifier).foregroundStyle(.primary)
+            }
+        } header: {
+            SectionHeader("Time range")
+        }
+        .textCase(nil)
+    }
+
+    private func recordRows(_ plan: ImportPlan, time: SourceTimePresentation) -> some View {
+        Section {
+            ForEach(controller.recordsNewestFirst.enumerated(), id: \.element.id) { index, sample in
+                ImportPreviewRecordRow(
+                    sample: sample, concentration: plan.concentration, time: time,
+                    isExpanded: Binding(
+                        get: { expandedRecords.contains(sample.id) },
+                        set: { expanded in
+                            if expanded { expandedRecords.insert(sample.id) }
+                            else { expandedRecords.remove(sample.id) }
+                        }
+                    )
+                )
+                .accessibilityIdentifier("InspectionRecord-\(index)")
+            }
+        } header: {
+            SectionHeader(plan.samples.count > 1 ? "Records · newest first" : "Records")
+        }
+    }
+
     @ViewBuilder
-    private func summary(_ plan: ImportPlan) -> some View {
-        if plan.samples.isEmpty {
-            Text("No records in this time range").font(.headline)
-        } else {
-            VStack(alignment: .leading, spacing: 6) {
+    private func summary(_ plan: ImportPlan, loadedAt: Date, time: SourceTimePresentation) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if plan.samples.isEmpty {
+                Text("No records in this time range").font(.headline)
+            } else {
                 Text("^[\(plan.samples.count) record](inflect: true)")
                     .font(.headline)
-                if let loadedAt = controller.loadedAt {
-                    Text("Loaded \(loadedAt.formatted(date: .abbreviated, time: .shortened))")
-                }
+            }
+            Text("Loaded \(loadedAt.formatted(time.timestamp))")
+                .accessibilityIdentifier("PreviewLoadedAt")
+            if !plan.samples.isEmpty {
                 Text("Insulin equivalents: \(plan.concentration.title)")
             }
-            .font(.subheadline)
         }
+        .font(.subheadline)
 
         if controller.isRefreshing {
             ProgressView("Refreshing records…")
             Button("Cancel refresh") { controller.suspend() }
         } else if let error = controller.refreshError {
-            Text("\(error) Showing the records loaded earlier.")
+            Text("\(error) Showing the last successful download.")
         }
     }
 }
@@ -147,6 +164,7 @@ struct ImportPreviewView: View {
 private struct ImportPreviewRecordRow: View {
     let sample: PlannedImportSample
     let concentration: InsulinConcentration
+    let time: SourceTimePresentation
     @Binding var isExpanded: Bool
 
     var body: some View {
@@ -157,8 +175,15 @@ private struct ImportPreviewRecordRow: View {
                     Text("Calculated using \(concentration.title) (\(concentration.healthMultiplierFactor)× pump-reported amount).")
                 }
                 Text("Source: \(sample.original.source.deviceId)")
-                Text("Start: \(sample.original.startAt.formatted())")
-                Text("End: \(sample.original.endAt.formatted())")
+                let start = sample.original.startAt
+                let end = sample.original.endAt
+                if start == end {
+                    Text("Time: \(start.formatted(time.detail))")
+                } else {
+                    let style = time.detailStyle(from: start, to: end)
+                    Text("Start: \(start.formatted(style))")
+                    Text("End: \(end.formatted(style))")
+                }
             }
             .font(.subheadline)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -189,11 +214,52 @@ private struct ImportPreviewRecordRow: View {
     }
 
     private var timeRange: String {
-        let start = sample.original.startAt.formatted(date: .abbreviated, time: .shortened)
-        guard sample.original.type == "insulin.basal" else { return start }
-        let sameDay = Calendar.current.isDate(sample.original.startAt, inSameDayAs: sample.original.endAt)
-        let end = sample.original.endAt.formatted(date: sameDay ? .omitted : .abbreviated, time: .shortened)
-        return "\(start) – \(end)"
+        let record = sample.original
+        guard record.type == "insulin.basal" else { return record.startAt.formatted(time.timestamp) }
+        return time.range(from: record.startAt, to: record.endAt)
+    }
+}
+
+/// Build the formats once per preview in the zone used to read the pump's
+/// wall clock. On a clock-change day, even one time such as 1:30 can repeat.
+struct SourceTimePresentation {
+    let timestamp: Date.FormatStyle
+    let detail: Date.FormatStyle
+    private let clock: Date.FormatStyle
+    private let calendar: Calendar
+
+    init(timeZone: TimeZone, calendar: Calendar, locale: Locale, start: Date, end: Date) {
+        var local = calendar
+        local.timeZone = timeZone
+        self.calendar = local
+        let first = local.startOfDay(for: start)
+        let last = local.dateInterval(of: .day, for: end)?.end ?? end
+        let showsOffset = timeZone.secondsFromGMT(for: first) != timeZone.secondsFromGMT(for: last)
+        func style(date: Date.FormatStyle.DateStyle, time: Date.FormatStyle.TimeStyle) -> Date.FormatStyle {
+            let base = Date.FormatStyle(date: date, time: time, locale: locale, calendar: local, timeZone: timeZone)
+            return showsOffset ? base.timeZone(.localizedGMT(.short)) : base
+        }
+        timestamp = style(date: .abbreviated, time: .shortened)
+        detail = style(date: .abbreviated, time: .standard)
+        clock = style(date: .omitted, time: .shortened)
+    }
+
+    func detailStyle(from start: Date, to end: Date, includingDate: Bool = true) -> Date.FormatStyle {
+        let style = includingDate ? detail : clock.second(.twoDigits)
+        if end > start, calendar.isDate(start, equalTo: end, toGranularity: .second) {
+            return style.secondFraction(.fractional(3))
+        }
+        return style
+    }
+
+    func range(from start: Date, to end: Date) -> String {
+        if end > start, calendar.isDate(start, equalTo: end, toGranularity: .minute) {
+            let startStyle = detailStyle(from: start, to: end)
+            let endStyle = detailStyle(from: start, to: end, includingDate: false)
+            return "\(start.formatted(startStyle)) – \(end.formatted(endStyle))"
+        }
+        let endStyle = calendar.isDate(start, inSameDayAs: end) ? clock : timestamp
+        return "\(start.formatted(timestamp)) – \(end.formatted(endStyle))"
     }
 }
 

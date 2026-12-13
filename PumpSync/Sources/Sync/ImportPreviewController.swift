@@ -5,7 +5,10 @@ import Observation
 @Observable
 final class ImportPreviewController {
     enum State {
-        case idle, loading, ready(ImportPlan), failed(String)
+        case idle, loading, failed(String)
+        // A retained preview has one timestamp and one interpretation of
+        // the pump clock, even if the device changes zones before a retry.
+        case ready(ImportPlan, loadedAt: Date, timeZone: TimeZone)
     }
     private(set) var state: State = .idle {
         didSet {
@@ -18,7 +21,7 @@ final class ImportPreviewController {
             case .loading:
                 summary = "state=loading"
                 preview = ImportPreviewDiagnostic(status: .loading)
-            case .ready(let plan):
+            case .ready(let plan, _, _):
                 summary = "state=ready source=\(plan.context.dataSourceMode.rawValue) count=\(plan.downloadedRecordCount)"
                 preview = ImportPreviewDiagnostic(status: .ready, source: plan.context.dataSourceMode, recordCount: plan.downloadedRecordCount)
             case .failed:
@@ -34,12 +37,15 @@ final class ImportPreviewController {
     private var loadingContext: ImportSessionSnapshot?
     private var task: Task<Void, Never>?
     private let currentContext: () -> ImportSessionSnapshot?
-    private(set) var loadedAt: Date?
+    var loadedAt: Date? {
+        guard case .ready(_, let date, _) = state else { return nil }
+        return date
+    }
     private(set) var isRefreshing = false
     private(set) var refreshError: String?
 
     var recordsNewestFirst: ReversedCollection<[PlannedImportSample]> {
-        guard case .ready(let plan) = state else { return [].reversed() }
+        guard case .ready(let plan, _, _) = state else { return [].reversed() }
         return plan.samples.reversed()
     }
 
@@ -56,10 +62,9 @@ final class ImportPreviewController {
     func load(context: ImportSessionSnapshot, prepare: @escaping @MainActor () async throws -> Input) async {
         guard !Task.isCancelled else { return }
         suspend()
-        if case .ready(let plan) = state, plan.context == context, context == currentContext() {
+        if case .ready(let plan, _, _) = state, plan.context == context, context == currentContext() {
             isRefreshing = true
         } else {
-            loadedAt = nil
             state = .loading
         }
         loadingContext = context
@@ -70,12 +75,12 @@ final class ImportPreviewController {
                 guard canContinue(id, context: context) else { return }
                 let (request, concentration) = try await prepare()
                 guard canContinue(id, context: context) else { return }
+                guard let zone = request.reportTimeZone else { throw DirectTandemError.invalidWindow }
                 let response = try await dataSource.load(request)
                 guard canContinue(id, context: context) else { return }
                 let plan = try await ImportPlanner.prepare(response: response, context: context, concentration: concentration)
                 guard canContinue(id, context: context) else { return }
-                loadedAt = Date()
-                state = .ready(plan)
+                state = .ready(plan, loadedAt: Date(), timeZone: zone)
             } catch {
                 guard canContinue(id, context: context) else { return }
                 handleLoadFailure(error)
@@ -136,7 +141,6 @@ final class ImportPreviewController {
 
     private func clearSnapshot() {
         suspend()
-        loadedAt = nil
         refreshError = nil
     }
 
@@ -152,7 +156,7 @@ final class ImportPreviewController {
 
     func validateSnapshot() {
         let expected: ImportSessionSnapshot?
-        if case .ready(let plan) = state { expected = plan.context } else { expected = loadingContext }
+        if case .ready(let plan, _, _) = state { expected = plan.context } else { expected = loadingContext }
         if let expected, expected != currentContext() {
             fail("Your Tandem account changed. Load the records again.")
         }

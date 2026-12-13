@@ -13,6 +13,7 @@ struct TandemSyncRequest: Encodable {
   /// IANA identifier of the device's time zone. Tandem reports pump-local
   /// wall-clock timestamps, which must be anchored before importing.
   let timeZoneIdentifier: String?
+  var reportTimeZone: TimeZone? { TimeZone(identifier: timeZoneIdentifier ?? "UTC") }
 }
 
 struct TandemSyncResponse: Decodable, Sendable {

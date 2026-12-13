@@ -42,37 +42,35 @@ final class PumpSyncUITests: XCTestCase {
       tapNavigationLink("Support and diagnostics", in: app)
       tapNavigationLink("Inspect source data", in: app)
       let refresh = app.buttons["Refresh records"].firstMatch
-      XCTAssertTrue(app.staticTexts["PreviewSafetyNotice"].waitForExistence(timeout: 8))
-      XCTAssertTrue(refresh.wait(for: \.isHittable, toEqual: true, timeout: 5))
+      XCTAssertTrue(refresh.wait(for: \.isHittable, toEqual: true, timeout: 8))
+      let loaded = app.staticTexts["PreviewLoadedAt"]
+      revealFormControl(loaded, in: app)
+      XCTAssertTrue(loaded.label.hasPrefix("Loaded "))
       attachScreenshot(named: "review-source-" + state, from: app)
       refresh.tap()
-      XCTAssertTrue(refresh.waitForExistence(timeout: 8))
-      let record: XCUIElement = state == "empty"
-        ? app.staticTexts["No records in this time range"]
-        : app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Carbohydrates")).firstMatch
-      for _ in 0..<5 {
-        if record.isHittable { break }
-        app.swipeUp()
+      XCTAssertTrue(refresh.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+      if state == "empty" {
+        revealFormControl(app.staticTexts["No records in this time range"], in: app, searchingUp: true)
+        XCTAssertFalse(app.staticTexts["0 records"].exists)
+        attachScreenshot(named: "review-source-empty-records", from: app)
       }
-      XCTAssertTrue(record.isHittable)
-      if state == "populated" {
-        XCTAssertFalse(record.identifier.contains("fixture-"))
-        XCTAssertFalse(record.identifier.contains("Synthetic pump"))
+      // Follow the list in reading order. At large text sizes the rows
+      // below the summary may not exist before the first scroll.
+      revealFormControl(app.staticTexts["PreviewSafetyNotice"], in: app)
+      for label in ["Start", "End"] {
+        let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+        revealFormControl(row, in: app)
       }
-      attachScreenshot(named: "review-source-" + state + "-records", from: app)
       // iOS 26 can expose a second, non-interactive "Time zone" label
       // underneath the LabeledContent row. Verify the announced value too.
       let zone = TimeZone.current.identifier
-      let timeZone = app.staticTexts.matching(NSPredicate(
-        format: "label == %@ OR (label == %@ AND value == %@)", "Time zone, \(zone)", "Time zone", zone
-      )).firstMatch
-      revealFormControl(timeZone, in: app, searchingUp: true)
-      XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Start")).firstMatch.exists)
-      XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "End")).firstMatch.exists)
+      revealLabeledRow("Time zone", value: zone, in: app)
       XCTAssertFalse(app.buttons["Time range"].exists)
       XCTAssertTrue(refresh.isHittable)
-      if state == "empty" { XCTAssertFalse(app.staticTexts["0 records"].exists) }
       attachScreenshot(named: "review-source-" + state + "-range", from: app)
+      if state == "populated" {
+        checkSourceRecordDetails(in: app)
+      }
       tapBack(in: app)
       XCTAssertTrue(app.navigationBars["Support and diagnostics"].exists)
       if state == "populated" {
@@ -84,13 +82,43 @@ final class PumpSyncUITests: XCTestCase {
         revealFormControl(readyEvent, in: app)
         XCTAssertTrue(readyEvent.isHittable)
         readyEvent.tap()
-        XCTAssertTrue(app.staticTexts["Summary"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Records available"].exists)
+        revealFormControl(app.staticTexts["Summary"], in: app)
+        revealLabeledRow("Records available", value: "3", in: app)
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "purpose=real")).firstMatch.exists)
         attachScreenshot(named: "review-import-preview-readable-event", from: app)
       }
       app.terminate()
     }
+  }
+
+  private func revealLabeledRow(_ name: String, value: String, in app: XCUIApplication) {
+    let row = app.staticTexts.matching(NSPredicate(
+      format: "label == %@ OR (label == %@ AND value == %@)", "\(name), \(value)", name, value
+    )).firstMatch
+    revealFormControl(row, in: app)
+  }
+
+  private func checkSourceRecordDetails(in app: XCUIApplication) {
+    func revealDetail(_ prefix: String) {
+      let detail = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+      revealFormControl(detail, in: app)
+      XCTAssertGreaterThan(detail.label.count, prefix.count)
+    }
+    let point = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Carbohydrates")).firstMatch
+    revealFormControl(point, in: app)
+    XCTAssertFalse(point.identifier.contains("fixture-"))
+    XCTAssertFalse(point.identifier.contains("Synthetic pump"))
+    attachScreenshot(named: "review-source-populated-records", from: app)
+    point.tap()
+    revealDetail("Time: ")
+    attachScreenshot(named: "review-source-point", from: app)
+    let basal = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Basal insulin")).firstMatch
+    revealFormControl(basal, in: app)
+    basal.tap()
+    revealDetail("Apple Health equivalent: ")
+    revealDetail("Start: ")
+    revealDetail("End: ")
+    attachScreenshot(named: "review-source-interval", from: app)
   }
 
   func testSourceDataLoadingCanCancelAndNavigateBack() {
