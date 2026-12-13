@@ -224,13 +224,14 @@ struct ImportChoiceRow: View {
   let detail: String?
   let isSelected: Bool
   let select: () -> Void
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
     Button(action: select) {
       HStack(spacing: 10) {
         VStack(alignment: .leading, spacing: 2) {
           Text(title)
-            .fontWeight(isSelected ? .semibold : .regular)
+            .fontWeight(isSelected && !dynamicTypeSize.isAccessibilitySize ? .semibold : .regular)
             .foregroundStyle(Color.primary)
           if let detail {
             Text(detail)
@@ -240,10 +241,13 @@ struct ImportChoiceRow: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         Spacer(minLength: 8)
-        if isSelected {
+        // Reserve the same text width at accessibility sizes so selection
+        // cannot wrap the label onto a new line and shift VoiceOver focus.
+        if isSelected || dynamicTypeSize.isAccessibilitySize {
           Image(systemName: "checkmark")
             .fontWeight(.semibold)
             .foregroundStyle(.tint)
+            .opacity(isSelected ? 1 : 0)
             .accessibilityHidden(true)
         }
       }

@@ -127,16 +127,28 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertTrue(speech.contains { $0.contains("selected Sync Tab") })
   }
 
+  private var usesCompactSetupMenu: Bool {
+    let category = UIApplication.shared.preferredContentSizeCategory
+    return category.isAccessibilityCategory || category == .extraExtraLarge || category == .extraExtraExtraLarge
+  }
+
   @available(iOS 27.0, *)
   func testVoiceOverPickerAndSettingsNavigation() throws {
     let voiceOver = XCUIDevice.shared.voiceOverService
     defer { try? voiceOver.disable() }
     try voiceOver.disable()
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
+    // The form can recycle its header after VoiceOver scrolls to the tab bar.
+    if usesCompactSetupMenu {
+      XCTAssertTrue(app.buttons["SetupProgress"].waitForExistence(timeout: 5))
+    }
     try enableVoiceOver()
     let initialSpeech = try recordVoiceOverScreen("initial-import", maximum: 24)
-    XCTAssertEqual(initialSpeech.filter { $0.contains("Step 4 of 4") && $0.contains("Choose history") }.count, 1)
-    if !app.buttons["SetupProgress"].exists {
+    let current = initialSpeech.filter { $0.contains("Step 4 of 4") && $0.contains("Choose history") }
+    XCTAssertEqual(current.count, 1)
+    if usesCompactSetupMenu {
+      XCTAssertTrue(try XCTUnwrap(current.first).contains("Button"))
+    } else {
       for title in ["Connect Tandem", "Apple Health", "Confirm insulin"] {
         let step = try XCTUnwrap(initialSpeech.first { $0.contains(title) })
         XCTAssertTrue(step.contains("Completed"), step)
@@ -149,8 +161,15 @@ final class PumpSyncUITests: XCTestCase {
     let rangeIndex = try XCTUnwrap(initialSpeech.firstIndex(of: historySpeech))
     XCTAssertLessThan(rangeIndex, actionIndex)
     try focusVoiceOver("Past 7 days", backwards: true)
-    app.buttons["HistoryRange-pastWeek"].doubleTap()
-    XCTAssertTrue(app.buttons["HistoryRange-pastWeek"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+    let week = app.buttons["HistoryRange-pastWeek"]
+    let originalHeight = week.frame.height
+    week.doubleTap()
+    XCTAssertTrue(week.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    if UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory {
+      XCTAssertEqual(week.frame.height, originalHeight, accuracy: 1, "Selection must keep the row stable")
+      print("HISTORY_SELECTION heightBefore=\(originalHeight) heightAfter=\(week.frame.height)")
+      attachScreenshot(named: "voiceover-selected-week", from: app)
+    }
     try focusVoiceOver("Settings Tab")
     app.tabDestination("Settings").doubleTap()
     XCTAssertTrue(app.buttons["TandemAccountLink"].waitForExistence(timeout: 5))
@@ -325,7 +344,7 @@ final class PumpSyncUITests: XCTestCase {
     var first = try focusedSpeech()
     if !fromCurrentFocus {
       for _ in 0..<65 {
-        let previous = try moveVoiceOver(backwards: true)
+        let previous = try moveVoiceOver(from: first, backwards: true)
         if previous == first { break }
         first = previous
       }
@@ -333,7 +352,7 @@ final class PumpSyncUITests: XCTestCase {
     var utterances = [first]
     print("VOICEOVER \(name): \(utterances[0])")
     for _ in 0..<maximum {
-      let speech = try moveVoiceOver()
+      let speech = try moveVoiceOver(from: utterances.last)
       print("VOICEOVER \(name): \(speech)")
       if speech == utterances.last { break }
       utterances.append(speech)
@@ -348,7 +367,18 @@ final class PumpSyncUITests: XCTestCase {
   }
 
   @available(iOS 27.0, *)
-  private func moveVoiceOver(backwards: Bool = false) throws -> String {
+  private func moveVoiceOver(from current: String? = nil, backwards: Bool = false) throws -> String {
+    let next = try sendVoiceOverGesture(backwards: backwards)
+    // At large sizes a scrolling list can announce its adjustable scroll bar
+    // twice while settling. Confirm the boundary before reversing direction.
+    if next == current, next.localizedCaseInsensitiveContains("scroll bar") {
+      return try sendVoiceOverGesture(backwards: backwards)
+    }
+    return next
+  }
+
+  @available(iOS 27.0, *)
+  private func sendVoiceOverGesture(backwards: Bool) throws -> String {
     let service = XCUIDevice.shared.voiceOverService
     func move() throws -> String {
       try backwards ? service.moveBackward().utterance : service.moveForward().utterance
@@ -373,7 +403,7 @@ final class PumpSyncUITests: XCTestCase {
         if additionalText != nil { print("VOICEOVER matching \(text): \(speech)") }
         if additionalText.map({ speech.localizedCaseInsensitiveContains($0) }) ?? true { return }
       }
-      let next = try moveVoiceOver(backwards: reverse)
+      let next = try moveVoiceOver(from: speech, backwards: reverse)
       if next == speech {
         if reachedBoundary { break }
         reachedBoundary = true
@@ -1465,10 +1495,8 @@ final class PumpSyncUITests: XCTestCase {
     revealFormControl(lastRange, in: app, above: app.buttons["SyncNowButton"])
     lastRange.tap()
 
-    let category = UIApplication.shared.preferredContentSizeCategory
-    let usesMenu = category.isAccessibilityCategory || category == .extraExtraLarge || category == .extraExtraExtraLarge
     func revisit(_ number: Int, _ description: String) {
-      if usesMenu {
+      if usesCompactSetupMenu {
         let menu = app.buttons["SetupProgress"]
         revealFormControl(menu, in: app, searchingUp: true)
         menu.tap()
