@@ -1,18 +1,21 @@
 # Connection recovery and sync feedback
 
-PumpSync connects directly to the Tandem region found at sign-in, using the sign-in saved on the device. The Sync tab shows up to three recent completed imports for the current account. Select a run to see its timestamp and counts in **Sync Details**. The latest issue appears above the timeline, and the primary action stays at the bottom of the Sync tab.
+PumpSync connects directly to the Tandem region that accepted the saved sign-in. After setup, **Sync now** stays near the top of Sync. The **History** menu on Sync and **Show history for** in Settings share a filter for the past 7, 14, or 30 days. Open a run to see its trigger, time, retrieval window and available counts in **Sync details**.
 
 ## Recovering an import
 
-- **Reconnect to Tandem** opens the Tandem account screen.
-- **Review Health Access** opens the per-type Apple Health write permissions. If some types are allowed, **Sync Details → Sync Allowed Types** can continue importing them. Enable the missing permission and sync again to pick up records still available from Tandem.
-- **Try Again** starts a manual sync. When Tandem provides a retry deadline, PumpSync displays it and defers new requests until then.
-- A newer failure or interruption remains visible alongside the last successful time. A gap before the available history window appears in the import result. The number of records received can exceed the number of samples saved, including when samples were imported previously.
+- For a rejected sign-in, choose **Reconnect to Tandem**. If the saved sign-in cannot be read, check again after unlocking the device. PumpSync requires confirmation before it removes an unreadable sign-in.
+- **Review Apple Health access** shows the write permissions for insulin and carbohydrates. If Health is unavailable, use **Check again**. If a permission is off, change it in Health. With at least one enabled permission, **Sync now** imports the allowed types. A later sync can pick up skipped records still available from Tandem.
+- To retry a failed first import, tap **Start first import**. After setup, use **Sync now**. When Tandem asks the app to wait, the sync action stays unavailable until the indicated time.
+- A newer failure or interruption can appear alongside the last successful time. A gap before the available history window appears in the import result. Previously imported records and missing permissions can reduce the number of samples saved.
+- If PumpSync cannot verify the local duplicate history, it stops before submitting new samples. Preserve the installation and contact support.
 
-Manual, app-open and background sync share an in-flight operation. The first import captures the selected range and concentration when it starts. Foreground or background work continues while it has a valid execution lease. PumpSync checks cancellation before submitting Health writes and before recording success. It records confirmed writes for deduplication even if an attempt is subsequently abandoned.
+Manual, app-open and background sync share an in-flight operation. The first import requires an explicit start and captures the selected range and concentration. Automatic checks start after the first successful import. Foreground or background work continues while it has a valid execution lease. PumpSync checks cancellation before submitting Health writes and before recording success. It records confirmed writes for deduplication even if an attempt is subsequently abandoned.
 
 ## Inspecting source records
 
-Open **Settings → Support & Diagnostics → Inspect source data** to view a read-only preview from the connected account. Inspection shows available records, the effective time range, and converted values. A preview can include records already imported to Apple Health. Inspecting or refreshing the list leaves Health samples and the sync watermark untouched.
+Open **Settings → Support and diagnostics → Inspect source data** to view a read-only preview from the connected account. Inspection shows available records, the effective time range, and converted values. A preview can include records already imported to Apple Health. Inspecting or refreshing the list leaves Health samples and the sync watermark untouched.
+
+The app event log, its copy and share actions, and the support bundle show sync activity for the current account. Changing accounts hides previous sync events. **Log actions → Clear app events** removes retained events for every account on the device. Device performance reports have a separate clear action.
 
 For local validation, use synthetic data when checking account changes, permission failures, preview cancellation, and recovery. Physical-device checks for direct-account imports and actual Apple Health writes are described in the [beta acceptance checklist](app-store/beta-acceptance.md).
