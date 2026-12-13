@@ -887,6 +887,20 @@ final class PumpSyncUITests: XCTestCase {
     return CGRect(x: frame.minX, y: top, width: frame.width, height: max(0, bottom - top))
   }
 
+  func testFirstImportFailureNamesTheVisibleRetryAction() {
+    let app = launchScreenshotFixture(launchArguments: [
+      "--pumpsync-screenshot-initial-sync", "--pumpsync-screenshot-sync-failure"
+    ])
+    let action = app.buttons["SyncNowButton"]
+    XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertEqual(action.label, "Start first import")
+    XCTAssertTrue(action.isEnabled)
+    let detail = app.staticTexts["SyncProgressDetail"]
+    XCTAssertTrue(detail.waitForExistence(timeout: 5))
+    XCTAssertTrue(detail.label.contains(action.label), detail.label)
+    attachScreenshot(named: "first-import-retry", from: app)
+  }
+
   func testInitialImportRangeControlsTheActionAndLocksWhileRunning() {
     let ready = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
     let fromNow = ready.buttons["HistoryRange-startFromNow"]
@@ -1210,6 +1224,21 @@ final class PumpSyncUITests: XCTestCase {
     revealFormControl(savedChoice, in: app)
     XCTAssertTrue(savedChoice.wait(for: \.isSelected, toEqual: true, timeout: 5),
                   "The setup choice is the saved concentration")
+  }
+
+  func testUnavailableHealthAfterSetupCanBeRecheckedFromTheDashboard() {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-health-unavailable"])
+    let title = app.staticTexts["SyncProgressTitle"]
+    XCTAssertTrue(title.wait(for: \.label, toEqual: "Apple Health is unavailable", timeout: 5))
+    XCTAssertFalse(app.buttons["SyncNowButton"].isEnabled)
+    let review = app.buttons["SyncStatusAction"]
+    revealFormControl(review, in: app)
+    review.tap()
+    let retry = app.buttons["CheckHealthAccessAgain"]
+    revealFormControl(retry, in: app)
+    retry.tap()
+    XCTAssertTrue(app.staticTexts["HealthUnavailable"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["OpenHealthApp"].exists)
   }
 
   func testUnavailableHealthOffersRecheckWithoutSendingPeopleToHealth() {

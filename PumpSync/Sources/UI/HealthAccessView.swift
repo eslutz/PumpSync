@@ -10,6 +10,12 @@ struct HealthAccessView: View {
       errorMessage: services.healthKitService.errorMessage,
       requestAccess: {
         Task { await services.healthKitService.manageWriteAccess() }
+      },
+      refreshAccess: {
+        services.healthKitService.refreshAuthorizationStatus()
+        if !services.healthKitService.isAvailable {
+          AccessibilityNotification.Announcement(String(localized: "Apple Health is still unavailable.")).post()
+        }
       }
     )
     .task { services.healthKitService.refreshAuthorizationStatus() }
@@ -24,6 +30,7 @@ private struct HealthAccessContent: View {
   let isRequestingAccess: Bool
   let errorMessage: String?
   let requestAccess: () -> Void
+  let refreshAccess: () -> Void
 
   var body: some View {
     Form {
@@ -87,6 +94,8 @@ private struct HealthAccessContent: View {
         Section {
           Text("Apple Health is unavailable on this device.")
             .accessibilityIdentifier("HealthUnavailable")
+          Button("Check again", action: refreshAccess)
+            .accessibilityIdentifier("CheckHealthAccessAgain")
         }
       }
     }
@@ -148,7 +157,7 @@ struct OpenHealthButton: View {
       permissions: HealthWritePermission.defaultWritePermissions(statuses: [
         .insulinDelivery: .sharingAuthorized, .dietaryCarbohydrates: .sharingDenied
       ]),
-      isRequestingAccess: false, errorMessage: nil, requestAccess: {}
+      isRequestingAccess: false, errorMessage: nil, requestAccess: {}, refreshAccess: {}
     )
   }
 }

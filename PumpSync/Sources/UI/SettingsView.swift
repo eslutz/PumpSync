@@ -238,10 +238,7 @@ private struct SettingsList: View {
     }
 
     private var healthValue: String {
-      let permissions = services.healthKitService.writePermissions
-      if !permissions.isEmpty && permissions.allSatisfy({ $0.status == .unavailable }) { return String(localized: "Unavailable") }
-      if permissions.allSatisfy({ $0.status == .notDetermined }) { return String(localized: "Not set up") }
-      return HealthAccessSummary(permissions).settingsValue
+      HealthAccessSummary(services.healthKitService.writePermissions).settingsValue
     }
 
     static var version: String {

@@ -136,8 +136,8 @@ struct SyncView: View {
     return [
       SyncDependency(id: "tandem", title: String(localized: "Tandem") + region, systemImage: "checkmark.circle.fill",
                          needsAttention: status.tandemNeedsAttention),
-      SyncDependency(id: "health", title: health.chipTitle, systemImage: "checkmark.circle.fill",
-                         needsAttention: !health.isFullyAllowed),
+      SyncDependency(id: "health", title: health.statusTitle, systemImage: "checkmark.circle.fill",
+                         needsAttention: health != .allowed),
       SyncDependency(id: "concentration", title: services.insulinConcentrationStore.concentration.title,
                          systemImage: "drop.fill", needsAttention: false)
     ]
