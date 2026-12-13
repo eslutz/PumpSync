@@ -25,7 +25,7 @@ struct DataHandlingView: View {
       Section {
         GuideRow(
           title: "Processed on this device",
-          detail: "PumpSync encrypts your saved concentration and sync history with a key that stays on this device. Apple Health keeps the records you import.",
+          detail: "A device-only key encrypts your sync history and concentration. Imports go to Apple Health.",
           systemImage: "externaldrive.badge.checkmark"
         )
 
