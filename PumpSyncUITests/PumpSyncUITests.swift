@@ -1763,6 +1763,33 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertFalse(app.buttons["Connect"].isEnabled)
   }
 
+  func testLeavingTheAppDismissesConcentrationConfirmationsWithoutChangingTheChoice() {
+    for setup in [false, true] {
+      let arguments = setup ? ["--pumpsync-screenshot-concentration-setup", "--pumpsync-screenshot-initial-sync"] : []
+      let app = launchScreenshotFixture(launchArguments: arguments)
+      if !setup {
+        navigate(to: "Settings", in: app)
+        tapNavigationLink("Insulin concentration", in: app)
+      }
+      let standard = app.buttons["Concentration-U-100"]
+      let proposed = app.buttons["Concentration-U-200"]
+      let primary = setup ? app.buttons["ConfirmConcentrationButton"] : nil
+      revealFormControl(proposed, in: app, above: primary)
+      proposed.tap()
+      let use = app.buttons["Use U-200"].firstMatch
+      XCTAssertTrue(use.waitForExistence(timeout: 5))
+      XCUIDevice.shared.press(.home)
+      XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+      app.activate()
+      XCTAssertTrue(use.waitForNonExistence(timeout: 5))
+      revealFormControl(standard, in: app, above: primary, searchingUp: true)
+      XCTAssertTrue(standard.isSelected)
+      if let primary { XCTAssertTrue(primary.isEnabled) }
+      attachScreenshot(named: setup ? "resumed-setup-selection" : "resumed-settings-selection", from: app)
+      app.terminate()
+    }
+  }
+
   func testConcentrationChoicesHaveNativeSelectionAndAccessibleTargets() {
     let app = launchScreenshotFixture()
     navigate(to: "Settings", in: app)

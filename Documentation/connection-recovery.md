@@ -14,6 +14,10 @@ PumpSync connects directly to the Tandem region that accepted the saved sign-in.
 - A newer failure or interruption can appear alongside the last successful time. A gap before the available history window appears in the import result. Previously imported records and missing permissions can reduce the number of samples saved.
 - If PumpSync cannot verify the local duplicate history, it stops before submitting new samples. Preserve the installation and contact support. A conflict between a new record and the stored pump assignment or record type also stops the batch. Earlier entries without a source tag still prevent duplicates.
 
+## Leaving the app
+
+The app covers its content while the scene is inactive or in the background. If you leave a concentration confirmation, the prompt closes and the previous choice stays in effect. Open the setting again to make the change. Entering the background also clears an unsaved password. Brief interruptions such as Password AutoFill hide a revealed password without discarding the entry.
+
 ## Protected storage
 
 At launch the app registers its background handler synchronously. The first foreground or background request prepares storage off the main actor. Concurrent requests share that work. PumpSync checks the install marker before opening its device-only Keychain items. A missing marker while locked defers the check. If protected records already exist, a missing marker cannot trigger Keychain deletion.

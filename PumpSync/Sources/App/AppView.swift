@@ -169,7 +169,9 @@ struct BackgroundPrivacyCover: ViewModifier {
   @Environment(\.scenePhase) private var phase
 
   func body(content: Content) -> some View {
-    let hidden = phase == .background
+    // Swiping straight into the app switcher can leave the scene inactive
+    // and visible indefinitely without first entering the background.
+    let hidden = phase != .active
     content
       .accessibilityHidden(hidden)
       .overlay {

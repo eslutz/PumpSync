@@ -15,6 +15,7 @@ struct InsulinConcentrationView<Route: Hashable>: View {
 private struct InsulinConcentrationForm<Route: Hashable>: View {
   let conversion: Route
   @Binding var concentration: InsulinConcentration?
+  @Environment(\.scenePhase) private var scenePhase
   @State private var pendingConcentration: InsulinConcentration?
   @AccessibilityFocusState(for: .voiceOver) private var focusedChoice: InsulinConcentration?
 
@@ -59,9 +60,14 @@ private struct InsulinConcentrationForm<Route: Hashable>: View {
         }
       }
     }
+    .onChange(of: scenePhase) { _, phase in
+      // System presentations sit above the app switcher cover.
+      guard phase != .active, pendingConcentration != nil else { return }
+      withTransaction(\.disablesAnimations, true) { pendingConcentration = nil }
+    }
     .onChange(of: pendingConcentration) { previous, pending in
       // The regular-width confirmation popover can leave VoiceOver on its dismissed button.
-      if pending == nil { focusedChoice = previous }
+      if pending == nil, scenePhase == .active { focusedChoice = previous }
     }
     .navigationTitle("Insulin concentration")
     .navigationBarTitleDisplayMode(.inline)

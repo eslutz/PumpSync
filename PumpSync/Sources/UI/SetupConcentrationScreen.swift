@@ -3,6 +3,7 @@ import SwiftUI
 struct SetupConcentrationScreen: View {
   @Environment(AppServices.self) private var services
   @State private var selection: InsulinConcentration?
+  @Environment(\.scenePhase) private var scenePhase
   @State private var pendingConcentration: InsulinConcentration?
   let progress: SetupStepIndicator
   let showConversion: () -> Void
@@ -54,6 +55,11 @@ struct SetupConcentrationScreen: View {
       }
       .disabled(current == nil)
       .accessibilityIdentifier("ConfirmConcentrationButton")
+    }
+    .onChange(of: scenePhase) { _, phase in
+      // System presentations sit above the app switcher cover.
+      guard phase != .active, pendingConcentration != nil else { return }
+      withTransaction(\.disablesAnimations, true) { pendingConcentration = nil }
     }
     .alert(
       pendingConcentration.map(InsulinConcentrationPresentation.setupConfirmationTitle(for:)) ?? "",
