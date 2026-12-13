@@ -156,8 +156,8 @@ final class HealthAccessTests: XCTestCase {
 
   func testHealthAccessInstructionsAreReadableSteps() {
     for (device, profile) in [
-      (DeviceCopy.Device.iPhone, "Open the Health app. Tap Summary, then your picture or initials."),
-      (.iPad, "Open the Health app. Tap Summary in the sidebar, then Profile.")
+      (DeviceCopy.Device.iPhone, "In Health, tap Summary, then your picture or initials."),
+      (.iPad, "In Health, tap Summary in the sidebar, then Profile.")
     ] {
       let steps = [profile, "Tap Apps under Privacy, then PumpSync."]
       XCTAssertEqual(DeviceCopy.healthAppInstructions(device, for: .settings), steps + ["Turn each permission on or off."])

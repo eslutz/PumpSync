@@ -9,13 +9,17 @@ extension PumpSyncUITests {
         let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-preview", "populated"])
         navigate(to: "Settings", in: app)
         tapNavigationLink("Apple Health", in: app)
-        XCTAssertTrue(app.staticTexts["Change access in the Health app"].waitForExistence(timeout: 5))
+        let help = app.staticTexts["Change access in the Health app"]
+        revealFormControl(help, in: app)
+        let profile = app.descendants(matching: .any)["HealthAccessStep1"].firstMatch
+        revealFormControl(profile, in: app)
+        let destination = UIDevice.current.userInterfaceIdiom == .pad ? "Profile" : "picture or initials"
+        XCTAssertTrue(profile.label.contains("Summary") && profile.label.contains(destination), profile.label)
         attachScreenshot(named: "review-health-instructions", from: app)
         try enableVoiceOver()
         let healthSpeech = try recordVoiceOverScreen("health-updated-instructions", maximum: 24)
-        let destination = UIDevice.current.userInterfaceIdiom == .pad ? "Profile" : "picture or initials"
         XCTAssertTrue(healthSpeech.contains {
-            $0.contains("Open the Health app") && $0.contains("Summary") && $0.contains(destination)
+            $0.contains("In Health") && $0.contains("Summary") && $0.contains(destination)
         })
         try voiceOver.disable()
         tapBack(in: app)
@@ -28,6 +32,26 @@ extension PumpSyncUITests {
         try focusVoiceOver("Refresh records", backwards: true)
         app.buttons["Refresh records"].doubleTap()
         XCTAssertTrue(app.buttons["Refresh records"].waitForExistence(timeout: 8))
+    }
+
+    @available(iOS 27.0, *)
+    func testVoiceOverExplainsHealthAccessBeforeOfferingToOpenHealth() throws {
+        let voiceOver = XCUIDevice.shared.voiceOverService
+        defer { try? voiceOver.disable() }
+        try voiceOver.disable()
+        let app = launchScreenshotFixture(launchArguments: [
+            "--pumpsync-screenshot-health-off", "--pumpsync-screenshot-initial-sync"
+        ])
+        XCTAssertTrue(app.buttons["OpenHealthApp"].waitForExistence(timeout: 5))
+        try enableVoiceOver()
+        let speech = try recordVoiceOverScreen("setup-health-off", maximum: 24)
+        let heading = try XCTUnwrap(speech.firstIndex { $0.contains("Apple Health access is off") && $0.contains("Heading") })
+        let instructions = try XCTUnwrap(speech.firstIndex { $0.contains("Insulin Delivery, Carbohydrates, or both") })
+        let retry = try XCTUnwrap(speech.firstIndex { $0.contains("Check again") && $0.contains("Button") })
+        let open = try XCTUnwrap(speech.firstIndex { $0.contains("Open Health app") && $0.contains("Button") })
+        XCTAssertLessThan(heading, instructions)
+        XCTAssertLessThan(instructions, retry)
+        XCTAssertLessThan(retry, open)
     }
 
     @available(iOS 27.0, *)

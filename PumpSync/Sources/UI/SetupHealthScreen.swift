@@ -6,12 +6,30 @@ struct SetupHealthScreen: View {
     let progress: SetupStepIndicator
 
     private var health: HealthKitService { services.healthKitService }
-    private var isPreRequest: Bool { health.canRequestAccess && !health.hasAnyWritePermission }
+    private enum Access: Hashable {
+        case unavailable, allowed, request, retry(String), denied
+
+        var needsRequest: Bool {
+            switch self {
+            case .request, .retry: true
+            case .unavailable, .allowed, .denied: false
+            }
+        }
+    }
+
+    private var access: Access {
+        if !health.isAvailable { return .unavailable }
+        if health.hasAnyWritePermission { return .allowed }
+        guard health.canRequestAccess else { return .denied }
+        if let message = health.errorMessage { return .retry(message) }
+        return .request
+    }
 
     var body: some View {
+        let state = access
         SetupStepLayout {
             VStack(alignment: .leading, spacing: 20) {
-                if isPreRequest {
+                if state.needsRequest {
                     // The pre-permission view has a single action leading to the system sheet.
                     SetupStepIndicator(
                         current: progress.current, available: progress.available,
@@ -19,36 +37,34 @@ struct SetupHealthScreen: View {
                 } else {
                     progress
                 }
-                SetupHeader(
-                    systemImage: "heart", title: String(localized: "Apple Health access"),
-                    subtitle: isPreRequest
-                        ? String(localized: "On the next screen, choose which records PumpSync can save to Apple Health.")
-                        : String(localized: "PumpSync needs permission to save your pump records in Apple Health."))
+                header(for: state)
             }
         } content: {
-            if !health.isAvailable {
-                Section {
-                    SetupNotice(
-                        tone: .warning, title: String(localized: "Apple Health is unavailable"),
-                        message: String(localized: "PumpSync needs Apple Health on this device to save your records."))
-                }
-            } else if health.hasAnyWritePermission {
+            switch state {
+            case .unavailable:
+                Text("PumpSync needs Apple Health on this device to save your records.")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .setupBareRow()
+            case .allowed:
                 Section {
                     ForEach(health.writePermissions) { permission in
                         LabeledContent(permission.title, value: permission.statusDescription)
                     }
                     OpenHealthButton()
                 } header: {
-                    SectionHeader("Apple Health access")
+                    SectionHeader("Write access")
                 }
-            } else if health.canRequestAccess {
+            case .request, .retry:
                 authorizationExplanation
-            } else {
+            case .denied:
                 deniedInstructions
             }
         } actions: {
-            actions
+            actions(for: state)
         }
+        // Start a new result at its heading, even if the person had scrolled
+        // to the last line before opening the system sheet.
+        .id(state)
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { health.refreshAuthorizationStatus() }
         }
@@ -57,13 +73,26 @@ struct SetupHealthScreen: View {
         }
     }
 
+    private func header(for state: Access) -> SetupHeader {
+        switch state {
+        case .unavailable:
+            SetupHeader(systemImage: "heart", title: String(localized: "Apple Health is unavailable"), subtitle: nil)
+        case .allowed:
+            SetupHeader(systemImage: "heart", title: String(localized: "Apple Health access"),
+                        subtitle: String(localized: "You can change these choices in the Health app."))
+        case .request:
+            SetupHeader(systemImage: "heart", title: String(localized: "Apple Health access"),
+                        subtitle: String(localized: "On the next screen, choose which records PumpSync can save to Apple Health."))
+        case .retry(let message):
+            SetupHeader(systemImage: "heart", title: String(localized: "Access request failed"), subtitle: message)
+        case .denied:
+            SetupHeader(systemImage: "heart", title: String(localized: "Apple Health access is off"),
+                        subtitle: String(localized: "PumpSync can’t save records until you allow at least one type."))
+        }
+    }
+
     @ViewBuilder
     private var authorizationExplanation: some View {
-        if let message = health.errorMessage {
-            Section {
-                SetupNotice(tone: .failure, title: String(localized: "Access request failed"), message: message)
-            }
-        }
         if services.credentialStore.hasValidatedCredentials, let region = services.credentialStore.region {
             Section {
                 let status = Text("Connected to Tandem · \(region.shortTitle)")
@@ -97,18 +126,13 @@ struct SetupHealthScreen: View {
     @ViewBuilder
     private var deniedInstructions: some View {
         Section {
-            SetupNotice(
-                tone: .warning, title: String(localized: "Apple Health access is off"),
-                message: String(localized: "PumpSync can’t save anything until Insulin Delivery or Carbohydrates is turned on."))
-        }
-        Section {
             HealthInstructionRows(purpose: .setup)
                 .listRowSeparator(.hidden)
         } header: {
             SectionHeader("Turn it on in the Health app")
         }
         Section {
-            Button("Check again") { health.refreshAuthorizationStatus() }
+            Button("Check again", action: recheckAccess)
                 .fontWeight(.semibold)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .setupBareRow()
@@ -117,21 +141,36 @@ struct SetupHealthScreen: View {
         .listSectionSpacing(.compact)
     }
 
+    private func recheckAccess() {
+        let previous = access
+        health.refreshAuthorizationStatus()
+        guard previous == access else { return }
+        switch previous {
+        case .unavailable:
+            AccessibilityNotification.Announcement(String(localized: "Apple Health is still unavailable.")).post()
+        case .denied:
+            AccessibilityNotification.Announcement(String(localized: "Apple Health access is still off.")).post()
+        case .allowed, .request, .retry:
+            break
+        }
+    }
+
     @ViewBuilder
-    private var actions: some View {
-        if !health.isAvailable {
-            SetupPrimaryButton(title: String(localized: "Check again")) { health.refreshAuthorizationStatus() }
+    private func actions(for state: Access) -> some View {
+        switch state {
+        case .unavailable:
+            SetupPrimaryButton(title: String(localized: "Check again"), action: recheckAccess)
                 .accessibilityIdentifier("CheckHealthAccessAgain")
-        } else if health.hasAnyWritePermission {
+        case .allowed:
             SetupPrimaryButton(title: String(localized: "Continue")) { progress.onSelect(.concentration) }
                 .accessibilityIdentifier("ContinueFromHealthButton")
-        } else if health.canRequestAccess {
+        case .request, .retry:
             SetupPrimaryButton(title: String(localized: "Continue"), isWorking: health.isRequestingAccess) {
                 Task { await health.manageWriteAccess() }
             }
             .disabled(health.isRequestingAccess)
             .accessibilityIdentifier("AllowHealthAccessButton")
-        } else {
+        case .denied:
             OpenHealthButton(prominent: true)
         }
     }

@@ -256,16 +256,20 @@ extension PumpSyncUITests {
         let retry = app.buttons["CheckHealthAccessAgain"]
         XCTAssertTrue(retry.wait(for: \.isHittable, toEqual: true, timeout: 5))
         retry.tap()
-        let notice = app.descendants(matching: .any)["SetupNotice"].firstMatch
-        XCTAssertTrue(notice.waitForExistence(timeout: 5))
-        XCTAssertTrue(notice.label.contains("Apple Health is unavailable"))
+        assertHealthHeading("Apple Health is unavailable", above: retry, in: app)
+        attachScreenshot(named: "setup-health-unavailable", from: app)
         XCTAssertFalse(app.buttons["OpenHealthApp"].exists)
         XCTAssertFalse(app.buttons["AllowHealthAccessButton"].exists)
         navigate(to: "Settings", in: app)
         tapNavigationLink("Apple Health", in: app)
-        XCTAssertTrue(app.staticTexts["HealthUnavailable"].waitForExistence(timeout: 5))
+        let status = app.staticTexts["HealthUnavailable"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(status.isHittable)
+        XCTAssertFalse(app.staticTexts["PumpSync can write"].exists)
         XCTAssertFalse(app.buttons["OpenHealthApp"].exists)
         XCTAssertFalse(app.staticTexts["Change access in the Health app"].exists)
+        revealFormControl(retry, in: app)
+        attachScreenshot(named: "settings-health-unavailable", from: app)
     }
 
     func testFailedHealthRequestExplainsRetryAndCanContinue() {
@@ -275,24 +279,27 @@ extension PumpSyncUITests {
         ])
         let request = app.buttons["AllowHealthAccessButton"]
         XCTAssertTrue(request.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        // Start the request after scrolling. Its result must bring the new heading into view.
+        let connection = app.descendants(matching: .any)["SetupConnectedAccount"].firstMatch
+        revealFormControl(connection, in: app, above: request)
         request.tap()
-        let notice = app.descendants(matching: .any)["SetupNotice"].firstMatch
-        XCTAssertTrue(notice.waitForExistence(timeout: 5))
-        XCTAssertTrue(notice.label.contains("Try again"))
+        assertHealthHeading("Access request failed", above: request, in: app)
+        attachScreenshot(named: "setup-health-retry", from: app)
+        let message = app.staticTexts["PumpSync couldn’t request Apple Health access. Try again."]
+        revealFormControl(message, in: app, above: request)
         XCTAssertTrue(request.isEnabled)
         request.tap()
         XCTAssertTrue(app.buttons["ConfirmConcentrationButton"].waitForExistence(timeout: 5))
-        XCTAssertFalse(notice.exists)
+        XCTAssertFalse(message.exists)
     }
 
     func testSetupExplainsHealthAccessThatIsOff() {
         let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-health-off", "--pumpsync-screenshot-initial-sync"])
-        let notice = app.descendants(matching: .any)["SetupNotice"].firstMatch
-        XCTAssertTrue(notice.waitForExistence(timeout: 5))
-        XCTAssertTrue(notice.label.contains("Apple Health access is off"))
-        XCTAssertEqual(app.descendants(matching: .any)["SetupProgress"].firstMatch.label, "Step 2 of 4, Apple Health")
         let openHealth = app.buttons["OpenHealthApp"]
-        XCTAssertTrue(openHealth.exists)
+        XCTAssertTrue(openHealth.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        assertHealthHeading("Apple Health access is off", above: openHealth, in: app)
+        XCTAssertEqual(app.descendants(matching: .any)["SetupProgress"].firstMatch.label, "Step 2 of 4, Apple Health")
+        attachScreenshot(named: "setup-health-off-heading", from: app)
         let step = app.descendants(matching: .any)["HealthAccessStep1"].firstMatch
         revealFormControl(step, in: app, above: openHealth)
         let destination = UIDevice.current.userInterfaceIdiom == .pad ? "Profile" : "picture or initials"
@@ -307,6 +314,14 @@ extension PumpSyncUITests {
         XCTAssertTrue(checkAgain.isHittable)
         XCTAssertFalse(app.buttons["AllowHealthAccessButton"].exists, "iOS asks only once")
         attachScreenshot(named: "setup-health-off", from: app)
+    }
+
+    private func assertHealthHeading(_ expected: String, above action: XCUIElement, in app: XCUIApplication) {
+        let heading = app.staticTexts["SetupTitle"]
+        XCTAssertTrue(heading.wait(for: \.label, toEqual: expected, timeout: 5))
+        XCTAssertTrue(heading.isHittable)
+        XCTAssertGreaterThanOrEqual(heading.frame.minY, app.windowFrame.minY)
+        XCTAssertLessThanOrEqual(heading.frame.maxY, action.frame.setupContentMaxY)
     }
 
     private func revisit(_ number: Int, _ description: String, above action: String, in app: XCUIApplication) {

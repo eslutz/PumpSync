@@ -392,7 +392,7 @@ extension PumpSyncUITests {
         XCTAssertEqual(health.label, "Continue")
         XCTAssertFalse(app.buttons["SetupStep-1"].exists, "The pre-permission explanation only opens the Health sheet")
         let connection = app.descendants(matching: .any)["SetupConnectedAccount"].firstMatch
-        XCTAssertTrue(connection.waitForExistence(timeout: 5))
+        revealFormControl(connection, in: app, above: health)
         XCTAssertEqual(
             connection.label, "Connected to Tandem · US",
             "Expose one connection status without the email or an extra symbol description")

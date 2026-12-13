@@ -32,28 +32,40 @@ private struct HealthAccessContent: View {
   let requestAccess: () -> Void
   let refreshAccess: () -> Void
 
+  private var unavailable: Bool { permissions.allSatisfy { $0.status == .unavailable } }
+
   var body: some View {
     Form {
       Section {
-        ForEach(permissions) { permission in
-          LabeledContent {
-            Text(permission.statusDescription)
-              .foregroundStyle(permission.status == .sharingAuthorized ? Color.statusPositive : Color.primary)
-              .fixedSize(horizontal: false, vertical: true)
-          } label: {
-            Label {
-              Text(permission.title)
+        if unavailable {
+          Text("Apple Health is unavailable on this device.")
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("HealthUnavailable")
+          Button("Check again", action: refreshAccess)
+            .accessibilityIdentifier("CheckHealthAccessAgain")
+        } else {
+          ForEach(permissions) { permission in
+            LabeledContent {
+              Text(permission.statusDescription)
+                .foregroundStyle(permission.status == .sharingAuthorized ? Color.statusPositive : Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
-            } icon: {
-              Image(systemName: permission.kind == .insulinDelivery ? "syringe" : "fork.knife")
-                .foregroundStyle(.tint)
+            } label: {
+              Label {
+                Text(permission.title)
+                  .fixedSize(horizontal: false, vertical: true)
+              } icon: {
+                Image(systemName: permission.kind == .insulinDelivery ? "syringe" : "fork.knife")
+                  .foregroundStyle(.tint)
+              }
+              .modifier(AdaptiveRowLabel())
             }
-            .modifier(AdaptiveRowLabel())
           }
         }
       } header: {
-        Text("PumpSync can write")
-          .foregroundStyle(Color.secondaryText)
+        if !unavailable {
+          Text("PumpSync can write")
+            .foregroundStyle(Color.secondaryText)
+        }
       } footer: {
         Text(HealthAccessCopy.footer(for: permissions))
           .foregroundStyle(Color.secondaryText)
@@ -89,13 +101,6 @@ private struct HealthAccessContent: View {
           OpenHealthButton()
         } header: {
           SectionHeader("Change access in the Health app")
-        }
-      } else if permissions.allSatisfy({ $0.status == .unavailable }) {
-        Section {
-          Text("Apple Health is unavailable on this device.")
-            .accessibilityIdentifier("HealthUnavailable")
-          Button("Check again", action: refreshAccess)
-            .accessibilityIdentifier("CheckHealthAccessAgain")
         }
       }
     }
