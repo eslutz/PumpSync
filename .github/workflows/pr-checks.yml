@@ -30,6 +30,7 @@ jobs:
           ruby Scripts/tests/validate-ci-workflow-tests.rb
           python3 Scripts/tests/validate-test-runner-tests.py
           python3 Scripts/tests/validate-capture-scripts.py
+          node --test Scripts/tests/validate-preview-story.js
           python3 Scripts/tests/validate-test-allocation.py
           python3 Scripts/tests/validate-swiftui-boundary.py
 

@@ -14,6 +14,8 @@ Each device type gets up to three previews, each a different part of the app rec
 
 Get set up covers Welcome, the Tandem Source sign-in, allowing Apple Health access, the insulin concentration, choosing 14 days of history and the first sync. The story launches with `--pumpsync-screenshot-health-setup`, so the Health step always shows; allowing it grants synthetic access and never opens the system sheet. The iPhone footage is a little smaller than the frame's width, so the caption band clears the Dynamic Island when the video plays full screen. Everyday use covers Sync details, Sync now, and Settings > Apple Health. Works at any size hides and shows the sidebar, shrinks the window twice so the layout goes from two panes to one column, floats it in Slide Over, fills the screen again, and turns the iPad to portrait. It leaves out snapping to half the screen: in a single-window simulator take, Move & Resize > Left sent the window into Slide Over instead.
 
+Before release, regenerate the previews from current captures and review the sign-in caption. The app sends requests to Tandem and saves credentials in Keychain. Check that the regional disclosure is visible and that manual sync is available at the recorded tap. Setup footage must include the Apple Health step and the Allow action. A take that skips them cannot be used with this storyboard.
+
 At release time, attach the seven verified MP4s and their SHA-256 checksums to the tagged PumpSync GitHub Release. Use those MP4s for App Store Connect. Keep the listing screenshots in this repository.
 
 ## Make the previews
@@ -38,6 +40,8 @@ At release time, attach the seven verified MP4s and their SHA-256 checksums to t
    ```
 
    [`source/storyboard.json`](source/storyboard.json) lists the videos and their shots, captions and end card. A video over 29.5 seconds is sped up evenly, by at most 1.2×. Name a video, or part of a name such as `iphone`, to compose only those. [`source/overlay.html`](source/overlay.html) draws the graphics. `--sheet` also writes a one-frame-per-second contact sheet for review.
+
+The compositor checks that the highlighted history row fits within the recording and that its saved count matches Sync details. Run `node --test Scripts/tests/validate-preview-story.js` to check these rules without recording or encoding video.
 
 Every output is checked with `Scripts/ios/verify-app-preview-media.sh`: H.264 High at 30 fps and about 11 Mbps, 15 to 30 seconds, an accepted size, and an inaudible stereo AAC track at 256 kbps.
 

@@ -64,13 +64,13 @@ final class AppPreviewRecordingTests: XCTestCase {
     // Health access, then insulin concentration
     let health = app.buttons["AllowHealthAccessButton"]
     let confirm = app.buttons["ConfirmConcentrationButton"]
-    XCTAssertTrue(waitForEither(health, confirm, timeout: 10))
+    // The setup storyboard requires both the permission step and its tap.
+    // Stop this take before it can replace a complete recording.
     dismissPasswordPrompt()
-    if health.exists && health.isHittable {
-      mark("health")
-      hold(1.0)
-      tap(health, "allowHealth")
-    }
+    XCTAssertTrue(waitUntilHittable(health, timeout: 10), "Missing the Apple Health setup step")
+    mark("health")
+    hold(1.0)
+    tap(health, "allowHealth")
     XCTAssertTrue(waitUntilHittable(confirm, timeout: 15))
     mark("concentration")
     hold(1.2)
@@ -114,7 +114,8 @@ final class AppPreviewRecordingTests: XCTestCase {
     XCTAssertTrue(app.navigationBars["Sync details"].waitForExistence(timeout: 10))
     mark("details")
     let saved = app.staticTexts["SyncSamplesSaved"]
-    if saved.exists { frame(saved, "savedCount") }
+    XCTAssertTrue(saved.waitForExistence(timeout: 5), "Missing the saved count in Sync details")
+    frame(saved, "savedCount")
     hold(2.0)
     // Drag on the app itself: resolving the details list first took about 27 seconds of static footage.
     mark("detailsScroll")
@@ -294,15 +295,6 @@ final class AppPreviewRecordingTests: XCTestCase {
   }
 
   private func hold(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
-
-  private func waitForEither(_ a: XCUIElement, _ b: XCUIElement, timeout: Double) -> Bool {
-    let deadline = Date().addingTimeInterval(timeout)
-    while Date() < deadline {
-      if a.exists || b.exists { return true }
-      Thread.sleep(forTimeInterval: 0.1)
-    }
-    return false
-  }
 
   /// Types once the field has focus. A fresh simulator shows a one-time "slide to type" tip
   /// over the keyboard that takes focus from the field, so dismiss it and tap again.

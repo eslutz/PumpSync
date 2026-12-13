@@ -12,7 +12,6 @@
 // inaudible stereo AAC 256 kbps), checked by Scripts/ios/verify-app-preview-media.sh.
 //
 // Needs Node with Playwright (Chromium), ffmpeg and ffprobe.
-const { chromium } = require("playwright");
 const { execFileSync, spawnSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
@@ -100,17 +99,20 @@ function plan(story, video, sources) {
     if (factor > story.maxSpeed) throw new Error(`${video.name} runs ${natural.toFixed(2)} s; shorten its shots.`);
     for (const s of shots) s.speed *= factor;
   }
-  let t = 0;
+  // Snap absolute cut points to the frame grid. Rounding each duration
+  // separately compounds the error and can overrun the storyboard target.
+  const snap = time => Math.round(time * FPS) / FPS;
+  let time = 0;
   for (const s of shots) {
-    // A crossfade overlaps a shot with the end of the one before it.
-    s.outStart = s.fadeIn ? t - X : t;
-    // Encode at whole frames so the cut points match the overlay exactly.
-    s.outEnd = Math.round((s.outStart + (s.b - s.a) / s.speed) * FPS) / FPS;
-    t = s.outEnd;
+    if (s.fadeIn) time -= X;
+    s.outStart = snap(time);
+    time += (s.b - s.a) / s.speed;
+    s.outEnd = snap(time);
   }
-  const total = t + end;
+  const contentEnd = snap(time);
+  const total = contentEnd + end;
   if (total < 15 || total > 30) throw new Error(`${video.name} runs ${total.toFixed(2)} s; previews must run 15 to 30 s.`);
-  return { shots, contentEnd: t, total, crossfade: X };
+  return { shots, contentEnd, total, crossfade: X };
 }
 
 // Maps a raw recording time into each output shot from that recording that contains it.
@@ -145,6 +147,21 @@ function layoutFor(display, recording, video) {
   }
   const ptScale = footage[2] / winW;
   return { rotate, rawW, rawH, footage, ptScale };
+}
+
+// The English demo row also contains a received count and time of day.
+// Only the explicit saved count can appear in the callout.
+function savedCount(recording, name) {
+  const frames = recording.events.filter(e => e.type === "frame" && e.name === name);
+  if (frames.length !== 1) throw new Error(`Expected one ${name} count frame.`);
+  const [frame] = frames;
+  const format = name === "firstRow" ? /^([\d,]+) records? saved(?:,|$)/ : /^Saved to Apple Health, ([\d,]+)$/;
+  const text = format.exec(frame.label || "")?.[1];
+  const count = Number(text?.replaceAll(",", ""));
+  if (!Number.isSafeInteger(count) || (text !== String(count) && text !== count.toLocaleString("en-US"))) {
+    throw new Error(`Could not verify the saved count in ${name}.`);
+  }
+  return count;
 }
 
 function overlayConfig(story, display, sources, timeline) {
@@ -186,15 +203,18 @@ function overlayConfig(story, display, sources, timeline) {
       const rawEnd = at(c.to);
       const f = [...src.recording.events].reverse().find(e => e.type === "frame" && e.name === c.frame && e.t <= rawEnd)
         || src.recording.events.find(e => e.type === "frame" && e.name === c.frame);
-      if (!f) continue;
+      const [width, height] = src.recording.window;
+      if (!f || ![f.x, f.y, f.w, f.h, width, height].every(Number.isFinite) ||
+          f.w <= 0 || f.h <= 0 || f.x < 0 || f.y < 0 || f.x + f.w > width || f.y + f.h > height) {
+        throw new Error(`Missing or clipped ${c.frame} in ${shot.source}.`);
+      }
       let label = null;
       if (c.countFrom) {
-        const from = src.recording.events.find(e => e.type === "frame" && e.name === c.countFrom);
-        const m = from && /(\d[\d,]*)/.exec(from.label || "");
-        if (m) {
-          const n = Number(m[1].replace(/,/g, ""));
-          label = `${n.toLocaleString("en-US")} ${n === 1 ? c.noun[0] : c.noun[1]}`;
+        const n = savedCount(src.recording, c.countFrom);
+        if (c.verifyCountFrom && n !== savedCount(src.recording, c.verifyCountFrom)) {
+          throw new Error(`Saved counts differ between ${c.countFrom} and ${c.verifyCountFrom} in ${shot.source}.`);
         }
+        label = `${n.toLocaleString("en-US")} ${n === 1 ? c.noun[0] : c.noun[1]}`;
       }
       const p = pt(shot.source, f.x, f.y);
       const s = src.layout.ptScale;
@@ -210,7 +230,7 @@ function overlayConfig(story, display, sources, timeline) {
   const tapScale = Math.min(...timeline.shots.map(s => sources[s.source].layout.ptScale));
   return {
     width: L.width, height: L.height, unit: L.unit,
-    iconPath: "file://" + path.join(repo, "PumpSync/Resources/AppIcon.icon/Assets"),
+    iconPath: pathToFileURL(path.join(repo, "PumpSync/Resources/AppIcon.icon/Assets")).href,
     layout: { mode: L.mode, radius: L.radius || 0, caption: { ...L.caption }, windows },
     tapRadius: 24 * tapScale,
     captions, callouts, taps,
@@ -257,6 +277,7 @@ async function main() {
   const videos = story.videos.filter(v => !opts.videos.length || opts.videos.some(n => v.name.includes(n)));
   if (!videos.length) throw new Error(`No video matches ${opts.videos.join(", ")}.`);
   fs.mkdirSync(opts.out, { recursive: true });
+  const { chromium } = require("playwright");
   const browser = await chromium.launch();
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "pumpsync-preview-"));
   // Each recording is placed on a display's canvas once and reused by every video that cuts from it.
@@ -349,4 +370,8 @@ async function main() {
   }
 }
 
-main().catch(e => { console.error(e.message || e); process.exit(1); });
+if (require.main === module) {
+  main().catch(e => { console.error(e.message || e); process.exitCode = 1; });
+}
+
+module.exports = { layoutFor, overlayConfig, plan, resolver, shotsFor };
