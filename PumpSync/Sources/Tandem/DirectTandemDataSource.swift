@@ -198,15 +198,27 @@ private struct TandemConnection {
         struct Tokens: Decodable { let access_token: String; let id_token: String }
         let tokens = try JSONDecoder().decode(Tokens.self, from: data)
         let parts = tokens.id_token.split(separator: ".", omittingEmptySubsequences: false)
-        guard !tokens.access_token.isEmpty, parts.count == 3 else { throw DirectTandemError.invalidResponse }
+        guard tokens.access_token.wholeMatch(of: /[A-Za-z0-9._~+\/-]+=*/) != nil,
+              parts.count == 3, parts.allSatisfy({ !$0.isEmpty }) else { throw DirectTandemError.invalidResponse }
         var encoded = parts[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         encoded += String(repeating: "=", count: (4 - encoded.count % 4) % 4)
         guard let claimsData = Data(base64Encoded: encoded),
-              let claims = try JSONSerialization.jsonObject(with: claimsData) as? [String: Any],
-              let claim = claims.first(where: { ["pumperid", "pumper_id"].contains($0.key.lowercased()) }),
-              let pumperId = claim.value as? String ?? (claim.value as? NSNumber)?.stringValue,
-              !pumperId.isEmpty else { throw DirectTandemError.invalidResponse }
-        return (tokens.access_token, pumperId)
+              let claims = try JSONSerialization.jsonObject(with: claimsData) as? [String: Any] else {
+            throw DirectTandemError.invalidResponse
+        }
+        return (tokens.access_token, try reportIdentity(from: claims))
+    }
+
+    /// The regional token endpoint supplies the report identifier. Only the access
+    /// token authorizes a request. Never pick one alias by dictionary iteration order.
+    private func reportIdentity(from claims: [String: Any]) throws -> String {
+        let matches = claims.filter { ["pumperid", "pumper_id"].contains($0.key.lowercased()) }
+        guard matches.count == 1, let claim = matches.first?.value else { throw DirectTandemError.invalidResponse }
+        if let id = claim as? String { return id }
+        // JSON booleans bridge to NSNumber as 0 and 1, neither of which identifies a person here.
+        guard let number = claim as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let id = UInt64(number.stringValue) else { throw DirectTandemError.invalidResponse }
+        return String(id)
     }
 
     private func storeCookies(from response: HTTPURLResponse, in storage: HTTPCookieStorage) {
@@ -222,14 +234,20 @@ private struct TandemConnection {
             request.allHTTPHeaderFields = HTTPCookie.requestHeaderFields(with: cookies.cookies(for: current) ?? [])
             let (_, response) = try await send(request)
             storeCookies(from: response, in: cookies)
-            if !(300..<400).contains(response.statusCode) { try check(response, signingIn: false) }
-            guard (300..<400).contains(response.statusCode), let location = response.value(forHTTPHeaderField: "Location"),
+            guard [301, 302, 303, 307, 308].contains(response.statusCode) else {
+                try check(response, signingIn: false)
+                throw DirectTandemError.invalidResponse
+            }
+            guard let location = response.value(forHTTPHeaderField: "Location"),
                   let target = URL(string: location, relativeTo: current)?.absoluteURL,
                   target.scheme == "https", target.port == nil || target.port == 443,
                   target.user == nil, target.password == nil else { throw DirectTandemError.invalidResponse }
             if target.host == endpoints.callback.host && target.path == endpoints.callback.path {
-                let codes = URLComponents(url: target, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name == "code" }
-                guard codes?.count == 1, let code = codes?.first?.value, !code.isEmpty else {
+                let items = URLComponents(url: target, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                let codes = items.filter { $0.name == "code" }
+                guard target.fragment == nil, !items.contains(where: { $0.name == "error" }),
+                      codes.count == 1, let code = codes.first?.value, !code.isEmpty,
+                      code.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil else {
                     throw DirectTandemError.accessDenied
                 }
                 return code
@@ -243,7 +261,9 @@ private struct TandemConnection {
     }
 
     func report(_ name: String, id: String, token: String, query: [URLQueryItem] = []) async throws -> Data {
-        guard !id.isEmpty, id != ".", id != "..", !id.contains("/") else { throw DirectTandemError.invalidResponse }
+        guard id != ".", id != "..", id.wholeMatch(of: /[A-Za-z0-9._~-]+/) != nil else {
+            throw DirectTandemError.invalidResponse
+        }
         let url = endpoints.source.appending(path: "api/reports/bff").appending(component: name).appending(component: id)
         var request = URLRequest(url: url.appending(queryItems: query))
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")

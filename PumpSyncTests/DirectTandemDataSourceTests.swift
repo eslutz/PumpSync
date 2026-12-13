@@ -309,6 +309,68 @@ final class DirectTandemDataSourceTests: XCTestCase {
         }
     }
 
+    func testCallbackMustContainOneCodeAndNoError() async {
+        for query in ["code=fixture&error=access_denied", "code=first&code=second", "code=%20",
+                      "error=access_denied", "code=fixture#fragment"] {
+            let error = await identityExchange(callback: query, expectsToken: false)
+            XCTAssertEqual(error, .accessDenied, query)
+        }
+    }
+
+    func testMalformedIdentityCannotSelectAReport() async {
+        for payload in [#"{"pumperId":true}"#, #"{"pumperId":42.5}"#,
+                        #"{"pumperId":"first","pumper_id":"other"}"#, #"{"pumperId":"   "}"#,
+                        #"{"pumperId":"entry/other"}"#, #"{"pumperId":"%2F"}"#, #"{}"#] {
+            let error = await identityExchange(payload: payload)
+            XCTAssertEqual(error, .invalidResponse, payload)
+        }
+        let malformedBearer = await identityExchange(token: "invalid bearer")
+        XCTAssertEqual(malformedBearer, .invalidResponse)
+    }
+
+    func testIntegerAndStringIdentityAliasesStillReachOnlyTheSelectedReport() async {
+        for payload in [#"{"pumper_id":42}"#, #"{"PumperId":"42"}"#] {
+            let error = await identityExchange(payload: payload, expectedReport: "42")
+            XCTAssertEqual(error, .noPump)
+        }
+    }
+
+    /// Stop at an empty pump list and fail if an earlier rejection reaches a later endpoint.
+    private func identityExchange(callback: String = "code=fixture", expectsToken: Bool = true,
+                                  payload: String = #"{"pumperId":"42"}"#, token: String = "fixture",
+                                  expectedReport: String? = nil) async -> DirectTandemError? {
+        URLProtocolStub.requestHandler = { request in
+            let url = try XCTUnwrap(request.url)
+            var status = 200
+            var headers: [String: String] = [:]
+            var body = Data()
+            switch url.path {
+            case "/accounts/api/login":
+                break
+            case "/accounts/api/connect/authorize":
+                status = 302
+                headers["Location"] = "https://sso.tandemdiabetes.com/auth/callback?" + callback
+            case "/accounts/api/connect/token":
+                XCTAssertTrue(expectsToken, "Unexpected token exchange")
+                let identity = Data(payload.utf8).base64EncodedString()
+                body = try JSONSerialization.data(withJSONObject: ["access_token": token, "id_token": "fixture.\(identity).fixture"])
+            default:
+                XCTAssertEqual(url.host, "source.tandemdiabetes.com")
+                XCTAssertEqual(url.path, expectedReport.map { "/api/reports/bff/pumper/" + $0 })
+                body = Data(#"{"pumps":[]}"#.utf8)
+            }
+            return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)), body)
+        }
+        defer { URLProtocolStub.requestHandler = nil }
+        do {
+            _ = try await dataSource(now: end).load(request())
+            XCTFail("Expected to stop before downloading a report")
+            return nil
+        } catch {
+            return error as? DirectTandemError
+        }
+    }
+
     func testRateLimitPreservesHTTPDateOnLoginFailure() async throws {
         URLProtocolStub.requestHandler = { request in
             (try XCTUnwrap(HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 429, httpVersion: nil,
