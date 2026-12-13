@@ -85,11 +85,10 @@ private struct HealthAccessContent: View {
       if permissions.contains(where: { $0.status == .sharingDenied || $0.status == .sharingAuthorized }) {
         Section {
           HealthInstructionRows(steps: HealthAccessCopy.healthAppInstructionSteps)
+          OpenHealthButton()
         } header: {
           SectionHeader("Change access in the Health app")
         }
-
-        Section { OpenHealthButton() }
       } else if permissions.allSatisfy({ $0.status == .unavailable }) {
         Section {
           Text("Apple Health is unavailable on this device.")
