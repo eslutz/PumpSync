@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Validate CI scripts, simulator allocation and SwiftUI boundary
         run: |
@@ -52,6 +54,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Select latest stable Xcode
         run: |
@@ -91,9 +95,7 @@ jobs:
       # committed project. Catches a project.yml edit without the regenerated project,
       # or a hand edit to the .xcodeproj, before Xcode Cloud builds the committed project.
       - name: Verify generated Xcode project is current
-        run: |
-          xcodegen generate
-          git diff --exit-code -- PumpSync.xcodeproj
+        run: sh Scripts/validate-generated-project.sh
 
       # Unit tests only. UI tests and Dynamic Type checks run locally with
       # Scripts/ios/run-full-tests.sh or in Xcode Cloud.

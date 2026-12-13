@@ -60,6 +60,30 @@ printf 'Apple Swift version %s (fixture)\\n' "${FAKE_SWIFT_VERSION:-6.4.2}"
                                 env={**base, 'FAKE_SWIFT_VERSION': version}, text=True, capture_output=True)
         assert result.returncode == 1 and 'Swift 6.4 compiler' in result.stderr, (version, result)
         print(f'PASS: reject Swift {version}')
+    # Regeneration can add a new shared scheme without modifying any tracked file.
+    check = scripts.parent / 'validate-generated-project.sh'
+    shutil.copyfile(source.parents[1] / check.name, check)
+    project = root / 'PumpSync.xcodeproj'
+    schemes = project / 'xcshareddata/xcschemes'
+    schemes.mkdir(parents=True)
+    tracked = project / 'project.pbxproj'
+    tracked.write_text('committed project\n')
+    subprocess.run(['git', 'init', '--quiet'], cwd=root, check=True)
+    subprocess.run(['git', 'add', 'PumpSync.xcodeproj'], cwd=root, check=True)
+
+    def check_project(expected):
+        result = subprocess.run(['sh', str(check)], cwd=root, env=base, text=True, capture_output=True)
+        assert result.returncode == expected, (result.returncode, result.stdout, result.stderr)
+        return result.stdout + result.stderr
+
+    check_project(0)
+    tracked.write_text('stale project\n')
+    assert 'project.pbxproj' in check_project(1)
+    tracked.write_text('committed project\n')
+    (schemes / 'Missing Scheme.xcscheme').write_text('generated\n')
+    assert 'Missing Scheme.xcscheme' in check_project(1)
+    print('PASS: detect changed projects and missing generated schemes')
+
     # Run the actual selector with synthetic simctl JSON. The boot boundary
     # intentionally exits so this test can never boot or modify a simulator.
     preflight = scripts / 'run-full-tests.sh'
