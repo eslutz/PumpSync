@@ -70,7 +70,7 @@ extension PumpSyncUITests {
         let action = app.buttons["GetStartedButton"]
         XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 8))
         attachScreenshot(named: "welcome-first-view", from: app)
-        let window = app.windows.firstMatch.frame
+        let window = app.windowFrame
         for name in ["WelcomeInsulin", "WelcomeCarbohydrates", "WelcomePrivacy"] {
             let element = app.descendants(matching: .any)[name].firstMatch
             if UIApplication.shared.preferredContentSizeCategory == .large, window.height >= 667, window.width >= 375 {
@@ -113,7 +113,7 @@ extension PumpSyncUITests {
         XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5))
         XCTAssertTrue(standard.isHittable)
         XCTAssertEqual(standard.frame.midY, originalCenter, accuracy: 2)
-        XCTAssertTrue(unobscuredContent(in: app).contains(CGPoint(x: standard.frame.midX, y: standard.frame.midY)))
+        XCTAssertTrue(app.visibleContentFrame().contains(CGPoint(x: standard.frame.midX, y: standard.frame.midY)))
         attachScreenshot(named: "settings-standard-selected", from: app)
         navigate(to: "Sync", in: app)
         XCTAssertTrue(app.buttons["Start first import"].waitForExistence(timeout: 5))
@@ -323,7 +323,7 @@ extension PumpSyncUITests {
         } else {
             revealFormControl(step, in: app, searchingUp: true)
         }
-        let window = app.windows.firstMatch.frame
+        let window = app.windowFrame
         XCTAssertGreaterThanOrEqual(step.frame.minX, window.minX)
         XCTAssertLessThanOrEqual(step.frame.maxX, window.maxX)
         XCTAssertTrue(meetsMinimumHitTargetDimension(step.frame.height))
@@ -491,10 +491,10 @@ extension PumpSyncUITests {
         let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
         let action = app.buttons["SyncNowButton"]
         XCTAssertTrue(action.waitForExistence(timeout: 5))
-        let window = app.windows.firstMatch.frame
+        let window = app.windowFrame
         let expectAllAtOnce =
             UIApplication.shared.preferredContentSizeCategory == .large && !UIAccessibility.isBoldTextEnabled
-            && app.frame.width >= 375 && app.frame.height >= 667 && app.frame.width < app.frame.height
+            && window.width >= 375 && window.height >= 667 && window.width < window.height
         for item in ["startFromNow", "pastTwoDays", "pastWeek", "pastTwoWeeks"] {
             let row = app.buttons["HistoryRange-\(item)"]
             if expectAllAtOnce {

@@ -35,11 +35,11 @@ extension PumpSyncUITests {
         auditTabContent(app, screen: "unreadable-sign-in", pass: pass, additional: [.trait, .elementDetection])
         scrollTo(check, in: app)
         XCTAssertTrue(check.isHittable)
-        XCTAssertTrue(unobscuredContent(in: app).contains(check.frame))
+        XCTAssertTrue(app.visibleContentFrame().contains(check.frame))
         check.tap()
         revealFormControl(remove, in: app)
-        if remove.frame.maxY > unobscuredContent(in: app).maxY { app.swipeUp() }
-        XCTAssertTrue(unobscuredContent(in: app).contains(remove.frame))
+        if remove.frame.maxY > app.visibleContentFrame().maxY { app.swipeUp() }
+        XCTAssertTrue(app.visibleContentFrame().contains(remove.frame))
         XCTAssertTrue(meetsMinimumHitTargetDimension(check.frame.height))
         XCTAssertTrue(meetsMinimumHitTargetDimension(remove.frame.height))
         XCTAssertFalse(app.buttons["Sync now"].exists)
@@ -144,7 +144,7 @@ extension PumpSyncUITests {
         XCTAssertFalse(connect.isEnabled)
         let disclosure = app.staticTexts["TandemRegionDisclosure"]
         let category = UIApplication.shared.preferredContentSizeCategory
-        let window = app.windows.firstMatch.frame
+        let window = app.windowFrame
         if category == .large, !UIAccessibility.isBoldTextEnabled, window.width >= 375, window.height >= 667 {
             XCTAssertTrue(disclosure.exists)
             XCTAssertLessThanOrEqual(
@@ -179,7 +179,7 @@ extension PumpSyncUITests {
         // A side rail does not necessarily expose a horizontal navigation bar.
         // Keep the whole note inside the window and at least one line clear of any top bar.
         XCTAssertTrue(window.contains(disclosure.frame), "The disclosure stays inside the visible window")
-        XCTAssertGreaterThanOrEqual(disclosure.frame.maxY, unobscuredContent(in: app).minY + footnote)
+        XCTAssertGreaterThanOrEqual(disclosure.frame.maxY, app.visibleContentFrame().minY + footnote)
         XCTAssertLessThanOrEqual(disclosure.frame.maxY, connect.frame.setupContentMaxY)
         let buttonRatio = try XCTUnwrap(renderedTextContrast(connect, centeredButtonTitle: true))
         let noteRatio = try XCTUnwrap(renderedTextContrast(disclosure))
@@ -197,7 +197,7 @@ extension PumpSyncUITests {
         XCTAssertTrue(app.staticTexts["Welcome to PumpSync"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["SetupProgress"].exists)
         XCTAssertFalse(app.buttons["Sync now"].exists)
-        XCTAssertGreaterThan(account.frame.midY, app.frame.midY)
+        XCTAssertGreaterThan(account.frame.midY, app.windowFrame.midY)
         XCTAssertFalse(app.navigationBars.buttons["SyncNowButton"].exists)
         attachScreenshot(named: "setup", from: app)
         navigate(to: "Settings", in: app)

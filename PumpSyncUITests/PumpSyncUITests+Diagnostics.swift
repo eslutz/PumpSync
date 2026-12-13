@@ -92,13 +92,14 @@ extension PumpSyncUITests {
     }
 
     private func checkSourceRecordDetails(in app: XCUIApplication) {
+        let records = app.sourceRecordList
         func revealDetail(_ prefix: String) {
             let detail = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
-            revealFormControl(detail, in: app)
+            revealFormControl(detail, in: app, scrolling: records)
             XCTAssertGreaterThan(detail.label.count, prefix.count)
         }
         let point = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Carbohydrates")).firstMatch
-        revealFormControl(point, in: app)
+        revealFormControl(point, in: app, scrolling: records)
         XCTAssertFalse(point.identifier.contains("fixture-"))
         XCTAssertFalse(point.identifier.contains("Synthetic pump"))
         attachScreenshot(named: "review-source-populated-records", from: app)
@@ -106,7 +107,7 @@ extension PumpSyncUITests {
         revealDetail("Time: ")
         attachScreenshot(named: "review-source-point", from: app)
         let basal = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Basal insulin")).firstMatch
-        revealFormControl(basal, in: app)
+        revealFormControl(basal, in: app, scrolling: records)
         basal.tap()
         revealDetail("Apple Health equivalent: ")
         revealDetail("Start: ")
@@ -226,12 +227,12 @@ extension PumpSyncUITests {
                 XCTFail("Both log confirmation actions must be visible and reachable")
                 return
             }
-            XCTAssertTrue(app.frame.contains(cancel.frame))
-            XCTAssertTrue(app.frame.contains(confirm.frame))
+            XCTAssertTrue(app.windowFrame.contains(cancel.frame))
+            XCTAssertTrue(app.windowFrame.contains(confirm.frame))
             let scope = identifier == "appEvents" ? "This affects all accounts." : "This clears only local reports."
             let message = app.alerts.firstMatch.staticTexts[scope]
             XCTAssertTrue(message.exists)
-            XCTAssertTrue(app.frame.contains(message.frame))
+            XCTAssertTrue(app.windowFrame.contains(message.frame))
             XCTAssertLessThanOrEqual(message.frame.maxY, min(confirm.frame.minY, cancel.frame.minY))
             cancel.tap()
             XCTAssertFalse(app.descendants(matching: .any)["EmptyDiagnosticsLog"].firstMatch.exists)

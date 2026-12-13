@@ -97,7 +97,7 @@ final class NativeRefactorUITests: XCTestCase {
         let lineHeight = UIFont.preferredFont(forTextStyle: .subheadline).lineHeight
         assertReadableText(summary, app: app, bodyLineHeight: lineHeight, evidenceName: "native-event-counts")
         if UIApplication.shared.preferredContentSizeCategory == .accessibilityExtraExtraExtraLarge,
-           app.frame.width <= 430 {
+           app.windowFrame.width <= 430 {
             // These counts cannot fit in two lines on a compact phone at AX5.
             XCTAssertGreaterThan(app.staticTexts[summary].firstMatch.frame.height, 2 * lineHeight)
         }
@@ -334,25 +334,16 @@ final class NativeRefactorUITests: XCTestCase {
         // Verify its final line is reachable rather than requiring the entire
         // paragraph to fit onscreen or treating native wrapping as clipping.
         for _ in 0..<20 {
-            let navigationBar = app.navigationBars.firstMatch
-            let tabBar = app.tabBars.firstMatch
-            let navigationBottom = navigationBar.exists ? navigationBar.frame.maxY : app.frame.minY
-            // Native Form footers can end exactly at the tab bar's edge.
-            // Their text frame remains unobscured there; an extra margin
-            // would incorrectly reject the final line at the scroll limit.
-            let tabsTop = tabBar.exists && tabBar.frame.midY > app.frame.midY
-                ? tabBar.frame.minY : app.frame.maxY - 8
-            let action = app.buttons["SyncNowButton"]
-            let isTopAction = action.exists && action.frame.midY < app.frame.midY
-            let top = isTopAction ? max(navigationBottom, action.frame.maxY) : navigationBottom
-            let visibleBottom = action.exists && !isTopAction ? min(tabsTop, action.frame.minY) : tabsTop
-            let bottom = pinnedAction.map { min(visibleBottom, $0.frame.setupContentMaxY) } ?? visibleBottom
+            // The last line of a Form footer can end exactly at the tab bar.
+            let content = app.visibleContentFrame(bottomMargin: 8)
+            let top = content.minY
+            let bottom = pinnedAction.map { min(content.maxY, $0.frame.setupContentMaxY) } ?? content.maxY
             if element.exists {
                 let frame = element.frame
                 let finalLineHeight = min(minimumVisibleHeight, frame.height)
                 if frame.width > 0, frame.height > 0, frame.maxY <= bottom,
                     frame.maxY - finalLineHeight >= top,
-                    frame.minX >= app.frame.minX, frame.maxX <= app.frame.maxX {
+                    frame.minX >= content.minX, frame.maxX <= content.maxX {
                     print("NATIVE_TEXT_VISIBILITY frame=\(frame) top=\(top) bottom=\(bottom) finalLineHeight=\(finalLineHeight)")
                     return
                 }
@@ -391,11 +382,10 @@ final class NativeRefactorUITests: XCTestCase {
             let target = button.exists ? button : cell
             // Native Form rows can still be exposed beneath the floating tab
             // bar. Bring their center into content before XCTest taps it.
-            let tabBar = app.tabBars.firstMatch
             let navigationBar = app.navigationBars.firstMatch
-            let top = navigationBar.exists ? navigationBar.frame.maxY : app.frame.minY
-            let bottom = tabBar.exists && tabBar.frame.midY > app.frame.midY
-                ? tabBar.frame.minY - 8 : app.frame.maxY - 8
+            let window = app.windowFrame
+            let top = navigationBar.exists ? navigationBar.frame.maxY : window.minY
+            let bottom = (app.bottomTabEdge(in: window) ?? window.maxY) - 8
             let scroll = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch
                 : app.scrollViews.firstMatch.exists ? app.scrollViews.firstMatch : app
             var distanceToCenter = scroll.frame.height * 0.25

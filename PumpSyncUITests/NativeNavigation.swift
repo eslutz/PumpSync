@@ -10,6 +10,55 @@ extension CGRect {
 
 @MainActor
 extension XCUIApplication {
+  /// The open Duo can report a portrait application frame while its window
+  /// and every element inside it are in landscape coordinates.
+  var windowFrame: CGRect { windows.firstMatch.frame }
+
+  /// A tab rail near a bottom corner must not obscure the entire width of a row.
+  func bottomTabEdge(in window: CGRect) -> CGFloat? {
+    let tabs = tabBars.firstMatch
+    guard tabs.exists else { return nil }
+    let bar = tabs.frame
+    guard bar.width > bar.height, bar.midY > window.midY else { return nil }
+    return min(window.maxY, bar.minY)
+  }
+
+  /// Vertical space left by the system bars and the Sync action. Keep the
+  /// requested lower margin only where no bottom tab bar supplies an edge.
+  func visibleContentFrame(bottomMargin: CGFloat = 0) -> CGRect {
+    let window = windowFrame
+    let navigation = navigationBars.firstMatch
+    let action = buttons["SyncNowButton"]
+    var top = navigation.exists ? max(window.minY, navigation.frame.maxY) : window.minY
+    var bottom = bottomTabEdge(in: window) ?? (window.maxY - bottomMargin)
+    if action.exists {
+      let button = action.frame
+      if button.midY < window.midY {
+        top = max(top, button.maxY)
+      } else {
+        bottom = min(bottom, button.minY)
+      }
+    }
+    return CGRect(x: window.minX, y: top, width: window.width, height: max(0, bottom - top))
+  }
+
+  var syncHistoryList: XCUIElement {
+    form(header: "RecentSyncsHeading", rowPrefix: "RecentSyncRow")
+  }
+
+  var sourceRecordList: XCUIElement {
+    form(header: "PreviewSafetyNotice", rowPrefix: "InspectionRecord-")
+  }
+
+  /// Locate the correct pane by its contents. A list can recycle its header
+  /// as it scrolls, or create the first row only after the user scrolls.
+  private func form(header: String, rowPrefix: String) -> XCUIElement {
+    let lists = collectionViews
+    guard lists.count > 1 else { return lists.firstMatch }
+    let contents = NSPredicate(format: "identifier == %@ OR identifier BEGINSWITH %@", header, rowPrefix)
+    return lists.containing(contents).firstMatch
+  }
+
   func tabDestination(_ title: String) -> XCUIElement {
     let tabBarButton = tabBars.buttons[title].firstMatch
     if tabBarButton.exists { return tabBarButton }

@@ -162,7 +162,7 @@ extension PumpSyncUITests {
                 // centered text against the button background on both phone and tablet.
                 if screen == "Sync", element.exists, element.label == "Sync now" {
                     let action = app.buttons["SyncNowButton"]
-                    guard action.isHittable, app.frame.contains(action.frame) else { return false }
+                    guard action.isHittable, app.windowFrame.contains(action.frame) else { return false }
                     let textInsideButton =
                         element.elementType == .staticText
                         && action.frame.insetBy(dx: -0.5, dy: -0.5).contains(element.frame)
@@ -185,7 +185,7 @@ extension PumpSyncUITests {
                     self.attachScreenshot(named: "unresolved-native-contrast-\(unresolvedNativeContrastNodes)", from: app)
                     return true
                 }
-                if !app.frame.contains(element.frame) {
+                if !app.windowFrame.contains(element.frame) {
                     print("OFFSCREEN_CONTRAST: \(element.label) · \(element.frame); checked after scroll")
                     return true
                 }

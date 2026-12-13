@@ -80,9 +80,10 @@ extension XCTestCase {
         guard UIDevice.current.userInterfaceIdiom == .pad, version.majorVersion == 27, version.minorVersion == 2,
             element.exists, element.elementType == .staticText else { return false }
         let sidebar = app.navigationBars["Settings"].firstMatch
-        guard sidebar.exists, sidebar.frame.width < app.frame.width * 0.6 else { return false }
+        let window = app.windowFrame
+        guard sidebar.exists, sidebar.frame.width < window.width * 0.6 else { return false }
         let frame = element.frame
-        guard app.frame.contains(frame), frame.minX >= sidebar.frame.minX,
+        guard window.contains(frame), frame.minX >= sidebar.frame.minX,
             frame.maxX <= sidebar.frame.maxX, frame.minY >= sidebar.frame.maxY - 0.5,
             let ratio = renderedTextContrast(element), ratio >= 4.5 else { return false }
         let evidence = "Rendered Settings sidebar contrast: \(element.label) · \(ratio):1"

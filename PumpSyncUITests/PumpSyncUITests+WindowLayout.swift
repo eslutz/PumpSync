@@ -52,7 +52,7 @@ extension PumpSyncUITests {
         XCTAssertTrue(portraitAction.waitForExistence(timeout: 5))
         waitForWindowShape(landscape: false, in: portrait)
         attachScreenshot(named: "ipad-portrait-setup-column", from: portrait)
-        let window = portrait.windows.firstMatch.frame
+        let window = portrait.windowFrame
         XCTAssertLessThanOrEqual(portraitAction.frame.width, 560 * 1.5, "Portrait keeps one capped column")
         XCTAssertEqual(portraitAction.frame.midX, window.midX, accuracy: 2, "The column is centred")
     }
@@ -184,7 +184,7 @@ extension PumpSyncUITests {
         waitForWindowShape(landscape: false, in: app)
         XCTAssertTrue(diagnostics.waitForExistence(timeout: 5), "Support is still open after rotating")
         attachScreenshot(named: "ipad-settings-portrait-support", from: app)
-        if app.windows.firstMatch.frame.width >= 1000 {
+        if app.windowFrame.width >= 1000 {
             // Wide enough for the page cap beside the list: centred, at most 520 pt wide.
             XCTAssertLessThanOrEqual(row.frame.width, 521, "The page keeps its width cap after rotating")
         }
@@ -219,7 +219,7 @@ extension PumpSyncUITests {
         let app = launchScreenshotFixture(orientation: .portrait)
         XCTAssertTrue(app.buttons["RecentSyncRow0"].waitForExistence(timeout: 5))
         waitForWindowShape(landscape: false, in: app)
-        guard app.windows.firstMatch.frame.width < 760 else {
+        guard app.windowFrame.width < 760 else {
             throw XCTSkip("This iPad shows the Settings split view in portrait too, so rotating does not switch containers")
         }
         navigate(to: "Settings", in: app)
@@ -254,7 +254,7 @@ extension PumpSyncUITests {
         let start = app.buttons["GetStartedButton"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         waitForWindowShape(landscape: false, in: app)
-        guard app.windows.firstMatch.frame.width >= 860 else {
+        guard app.windowFrame.width >= 860 else {
             throw XCTSkip("A portrait window this narrow cannot reach two panes with the keyboard up")
         }
         revealFormControl(start, in: app)
@@ -291,7 +291,7 @@ extension PumpSyncUITests {
             recordUIState(named: "ipad-portrait-setup-no-docked-keyboard", in: app)
             throw XCTSkip("No full keyboard docked, so the window never became shorter than it is wide")
         }
-        let window = app.windows.firstMatch.frame
+        let window = app.windowFrame
         XCTAssertLessThan(window.width, window.height)
         XCTAssertGreaterThan(
             window.width, window.height - keyboard.frame.height,

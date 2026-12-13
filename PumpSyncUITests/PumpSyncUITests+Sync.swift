@@ -68,7 +68,7 @@ extension PumpSyncUITests {
         XCTAssertFalse(app.staticTexts["SyncRecordsReceived"].exists)
         XCTAssertEqual(app.staticTexts["SyncProgressTitle"].label, "Up to date")
         let details = app.buttons["RecentSyncRow0"]
-        revealFormControl(details, in: app)
+        revealFormControl(details, in: app, scrolling: app.syncHistoryList)
         details.tap()
         XCTAssertTrue(app.navigationBars["Sync details"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["SyncRecordsReceived"].label, "Received from Tandem, 48")
@@ -87,14 +87,14 @@ extension PumpSyncUITests {
         let action = app.syncNowAction
         XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 5))
         let initialPosition = action.frame.midY
-        XCTAssertLessThan(initialPosition, app.frame.midY)
-        XCTAssertGreaterThan(action.frame.midX, app.frame.midX)
+        XCTAssertLessThan(initialPosition, app.windowFrame.midY)
+        XCTAssertGreaterThan(action.frame.midX, app.windowFrame.midX)
         for (index, count, trigger) in [
             (0, 39, "Started manually"), (1, 0, "Started when the app opened"),
             (2, 18, "Started in the background"), (3, 7, "Started in the background")
         ] {
             let row = app.buttons["RecentSyncRow\(index)"]
-            revealFormControl(row, in: app)
+            revealFormControl(row, in: app, scrolling: app.syncHistoryList)
             let returned = [48, 0, 19, 8][index]
             if returned > 0 {
                 XCTAssertTrue(row.label.contains("\(returned) received"), row.label)
@@ -106,7 +106,7 @@ extension PumpSyncUITests {
             }
             XCTAssertFalse(row.label.contains(trigger))
             XCTAssertTrue(app.syncNowAction.isHittable)
-            XCTAssertLessThan(app.syncNowAction.frame.midY, app.frame.midY)
+            XCTAssertLessThan(app.syncNowAction.frame.midY, app.windowFrame.midY)
             row.tap()
             XCTAssertTrue(app.navigationBars["Sync details"].waitForExistence(timeout: 5))
             XCTAssertEqual(app.staticTexts["SyncSamplesSaved"].label, "Saved to Apple Health, \(count)")
@@ -123,17 +123,17 @@ extension PumpSyncUITests {
             XCTAssertFalse(action.exists)
             tapBack(in: app)
         }
-        let history = app.collectionViews.firstMatch
+        let history = app.syncHistoryList
         let scrollStart = history.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.48))
         let scrollEnd = history.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.33))
         scrollStart.press(forDuration: 0.05, thenDragTo: scrollEnd, withVelocity: .slow, thenHoldForDuration: 0.1)
         attachScreenshot(named: "sync-recent-scrolling-under-controls", from: app)
         let failed = app.buttons["RecentSyncRow4"]
-        revealFormControl(failed, in: app)
+        revealFormControl(failed, in: app, scrolling: app.syncHistoryList)
         XCTAssertFalse(failed.label.contains("background"))
         XCTAssertTrue(failed.label.contains("Sync failed"))
         XCTAssertTrue(action.isHittable)
-        XCTAssertLessThan(action.frame.midY, app.frame.midY)
+        XCTAssertLessThan(action.frame.midY, app.windowFrame.midY)
         failed.tap()
         XCTAssertTrue(app.navigationBars["Sync details"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Sync failed"].exists || app.staticTexts["Status, Sync failed"].exists)
@@ -162,7 +162,7 @@ extension PumpSyncUITests {
         app.buttons["Past 14 days"].tap()
         navigate(to: "Sync", in: app)
         let tenDaysAgo = app.buttons["RecentSyncRow5"]
-        revealFormControl(tenDaysAgo, in: app)
+        revealFormControl(tenDaysAgo, in: app, scrolling: app.syncHistoryList)
         XCTAssertTrue(tenDaysAgo.label.contains("10 records saved"))
         XCTAssertFalse(app.buttons["RecentSyncRow6"].exists)
 
@@ -173,7 +173,7 @@ extension PumpSyncUITests {
         app.buttons["Past 30 days"].tap()
         navigate(to: "Sync", in: app)
         let twentyOneDaysAgo = app.buttons["RecentSyncRow6"]
-        revealFormControl(twentyOneDaysAgo, in: app)
+        revealFormControl(twentyOneDaysAgo, in: app, scrolling: app.syncHistoryList)
         XCTAssertTrue(twentyOneDaysAgo.label.contains("21 records saved"))
         navigate(to: "Settings", in: app)
         revealFormControl(picker, in: app)
@@ -196,12 +196,13 @@ extension PumpSyncUITests {
             && abs(syncTab.frame.midX - settingsTab.frame.midX) < 2
             && abs(syncTab.frame.midY - settingsTab.frame.midY) > 20
         if !hasSideRail {
-            XCTAssertGreaterThan(app.frame.width, app.frame.height)
+            let window = app.windowFrame
+            XCTAssertGreaterThan(window.width, window.height)
         }
         let action = app.syncNowAction
         let last = app.buttons["RecentSyncRow4"]
-        revealFormControl(last, in: app)
-        let history = app.collectionViews.firstMatch
+        revealFormControl(last, in: app, scrolling: app.syncHistoryList)
+        let history = app.syncHistoryList
         // Scroll inside the form, clear of the system bars.
         let start = history.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let end = history.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
@@ -209,7 +210,7 @@ extension PumpSyncUITests {
         try await verifyDarkAppearance(named: "sync-recent-landscape-dark", in: app)
         XCTAssertTrue(last.isHittable)
         XCTAssertTrue(action.isHittable)
-        XCTAssertGreaterThan(action.frame.midX, app.frame.midX)
+        XCTAssertGreaterThan(action.frame.midX, app.windowFrame.midX)
     }
 
     func testCompletionNoticeAppearsOnlyOnceOnSync() {
@@ -293,7 +294,7 @@ extension PumpSyncUITests {
         // Move just the form. The final line must be readable above the pinned action.
         let form = app.collectionViews.firstMatch
         for _ in 0..<32 {
-            let viewport = unobscuredContent(in: app)
+            let viewport = app.visibleContentFrame()
             if notice.exists, notice.frame.maxY <= viewport.maxY + 0.5,
                 notice.frame.maxY >= viewport.minY + bodyHeight
             {
@@ -304,7 +305,7 @@ extension PumpSyncUITests {
             let finish = form.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: moveDown ? 0.35 : 0.75))
             start.press(forDuration: 0.05, thenDragTo: finish, withVelocity: .slow, thenHoldForDuration: 0.1)
         }
-        let viewport = unobscuredContent(in: app)
+        let viewport = app.visibleContentFrame()
         XCTAssertTrue(notice.exists)
         XCTAssertLessThanOrEqual(notice.frame.maxY, viewport.maxY + 0.5)
         XCTAssertGreaterThanOrEqual(notice.frame.maxY, viewport.minY + bodyHeight)
@@ -373,13 +374,13 @@ extension PumpSyncUITests {
             "--pumpsync-screenshot-ready", "--pumpsync-screenshot-extended-history"
         ])
         let range = app.descendants(matching: .any)["HistoryRangeMenu"].firstMatch
-        revealFormControl(range, in: app)
+        revealFormControl(range, in: app, scrolling: app.syncHistoryList)
         XCTAssertTrue(range.isHittable)
         XCTAssertFalse(app.buttons["RecentSyncRow1"].exists)
         range.tap()
         app.buttons["Past 14 days"].tap()
         let older = app.buttons["RecentSyncRow1"]
-        revealFormControl(older, in: app)
+        revealFormControl(older, in: app, scrolling: app.syncHistoryList)
         XCTAssertTrue(older.label.contains("Sync failed"), older.label)
         attachScreenshot(named: "history-older-unsuccessful-import", from: app)
     }
@@ -396,7 +397,7 @@ extension PumpSyncUITests {
             connection.label, "Connected to Tandem · US",
             "Expose one connection status without the email or an extra symbol description")
         XCTAssertFalse(app.buttons["Sync now"].exists)
-        XCTAssertGreaterThan(health.frame.midY, app.frame.midY)
+        XCTAssertGreaterThan(health.frame.midY, app.windowFrame.midY)
         XCTAssertFalse(app.navigationBars.buttons["SyncNowButton"].exists)
         attachScreenshot(named: "setup-health", from: app)
         health.tap()

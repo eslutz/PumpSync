@@ -33,19 +33,6 @@ final class PumpSyncUITests: XCTestCase {
             file: file, line: line)
     }
 
-    func unobscuredContent(in app: XCUIApplication) -> CGRect {
-        let frame = app.frame
-        let navigation = app.navigationBars.firstMatch
-        let tabs = app.tabBars.firstMatch
-        let navigationBottom = navigation.exists ? max(frame.minY, navigation.frame.maxY) : frame.minY
-        let action = app.buttons["SyncNowButton"]
-        let tabsTop = tabs.exists && tabs.frame.midY > frame.midY ? min(frame.maxY, tabs.frame.minY) : frame.maxY
-        let isTopAction = action.exists && action.frame.midY < frame.midY
-        let top = isTopAction ? max(navigationBottom, action.frame.maxY) : navigationBottom
-        let bottom = action.exists && !isTopAction ? min(tabsTop, action.frame.minY) : tabsTop
-        return CGRect(x: frame.minX, y: top, width: frame.width, height: max(0, bottom - top))
-    }
-
     func meetsMinimumHitTargetDimension(_ dimension: CGFloat) -> Bool {
         // Accessibility frames can lose a few floating-point bits when their
         // coordinates are converted. Keep the 44-point requirement while
@@ -106,7 +93,7 @@ final class PumpSyncUITests: XCTestCase {
     /// The width the app chooses its arrangement from: the window, less the iPad tab sidebar when it is showing. The tab
     /// rows are inset by the same amount on each side of the sidebar.
     func contentWidth(in app: XCUIApplication) -> CGFloat {
-        let window = app.windows.firstMatch.frame
+        let window = app.windowFrame
         let tab = app.cells.containing(.staticText, identifier: "Settings").firstMatch
         guard tab.exists, tab.frame.maxX < window.midX else { return window.width }
         return window.width - (tab.frame.maxX + tab.frame.minX)
@@ -175,7 +162,8 @@ final class PumpSyncUITests: XCTestCase {
         // Choose the side of the menu with the most space, even on a side toolbar.
         let menu = copy.frame.union(app.buttons["ShareDiagnosticsLog"].frame)
             .union(app.buttons["ClearDiagnosticsLog"].firstMatch.frame)
-        let bounds = app.frame
+        let window = app.windows.firstMatch
+        let bounds = window.frame
         let gaps: [(CGFloat, CGPoint)] = [
             (bounds.maxY - menu.maxY, CGPoint(x: bounds.midX, y: (bounds.maxY + menu.maxY) / 2)),
             (menu.minY - bounds.minY, CGPoint(x: bounds.midX, y: (bounds.minY + menu.minY) / 2)),
@@ -187,7 +175,7 @@ final class PumpSyncUITests: XCTestCase {
             return
         }
         let offset = CGVector(dx: point.x - bounds.minX, dy: point.y - bounds.minY)
-        app.coordinate(withNormalizedOffset: .zero).withOffset(offset).tap()
+        window.coordinate(withNormalizedOffset: .zero).withOffset(offset).tap()
         XCTAssertTrue(copy.waitForNonExistence(timeout: 5))
     }
 
@@ -307,27 +295,24 @@ final class PumpSyncUITests: XCTestCase {
     func revealFormControl(
         _ element: XCUIElement, in app: XCUIApplication,
         dismissingPasswordPrompt: Bool = false, above pinnedAction: XCUIElement? = nil,
-        searchingUp: Bool = false
+        searchingUp: Bool = false, scrolling list: XCUIElement? = nil
     ) {
         for _ in 0..<48 {
-            let scroll =
-                app.collectionViews.firstMatch.exists
+            let scroll = list ?? (app.collectionViews.firstMatch.exists
                 ? app.collectionViews.firstMatch
-                : app.scrollViews.firstMatch.exists ? app.scrollViews.firstMatch : app
+                : app.scrollViews.firstMatch.exists ? app.scrollViews.firstMatch : app)
             // AutoFill can present its sheet after the reopened form already has focus.
             if dismissingPasswordPrompt && dismissSyntheticPasswordPrompt(in: app) { continue }
             // Rows not loaded yet are searched for downward unless the caller knows they are above.
             var offset = searchingUp ? 0.25 : -0.25
             if element.exists {
-                let tabBar = app.tabBars.firstMatch
-                let isBehindBottomTabBar =
-                    tabBar.exists && tabBar.frame.midY > app.frame.midY
-                    && element.frame.midY >= tabBar.frame.minY - 8
+                let window = app.windowFrame
+                let isBehindBottomTabBar = app.bottomTabEdge(in: window).map { element.frame.midY >= $0 - 8 } ?? false
                 // The pinned bar includes an 8-point inset before its button. Being
                 // hittable in that inset can still leave the last line under the edge.
                 let overlapsPinnedAction = pinnedAction.map { element.frame.maxY > $0.frame.setupContentMaxY } ?? false
                 if element.isHittable && !isBehindBottomTabBar && !overlapsPinnedAction { return }
-                let distanceToCenter = element.frame.midY - app.frame.midY
+                let distanceToCenter = element.frame.midY - window.midY
                 let distance = min(0.4, max(0.08, abs(distanceToCenter) / max(1, scroll.frame.height)))
                 offset = distanceToCenter < 0 && !overlapsPinnedAction ? distance : -distance
             }
@@ -343,10 +328,8 @@ final class PumpSyncUITests: XCTestCase {
 
     func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
         for _ in 0..<24 {
-            let tabBar = app.tabBars.firstMatch
-            let isBehindBottomTabBar =
-                element.exists && tabBar.exists && tabBar.frame.midY > app.frame.midY
-                && element.frame.midY >= tabBar.frame.minY - 8
+            let edge = app.bottomTabEdge(in: app.windowFrame)
+            let isBehindBottomTabBar = edge.map { element.exists && element.frame.midY >= $0 - 8 } ?? false
             if element.isHittable && !isBehindBottomTabBar { return }
             let scroll = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.scrollViews.firstMatch
             guard scroll.exists else { return }
