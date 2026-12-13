@@ -36,8 +36,13 @@ final class PumpSyncUITests: XCTestCase {
         XCTAssertFalse(record.identifier.contains("Synthetic pump"))
       }
       attachScreenshot(named: "review-source-" + state + "-records", from: app)
-      let timeZone = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Time zone")).firstMatch
-      revealFormControl(timeZone, in: app)
+      // iOS 26 can expose a second, non-interactive "Time zone" label
+      // underneath the LabeledContent row. Verify the announced value too.
+      let zone = TimeZone.current.identifier
+      let timeZone = app.staticTexts.matching(NSPredicate(
+        format: "label == %@ OR (label == %@ AND value == %@)", "Time zone, \(zone)", "Time zone", zone
+      )).firstMatch
+      revealFormControl(timeZone, in: app, searchingUp: true)
       XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Start")).firstMatch.exists)
       XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "End")).firstMatch.exists)
       XCTAssertFalse(app.buttons["Time range"].exists)
