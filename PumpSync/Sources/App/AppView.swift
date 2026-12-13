@@ -47,14 +47,10 @@ struct AppView: View {
                                columnMax: columnMax, paneMax: paneMax)
   }
 
-  private var pinsSyncAction: Bool {
-    contentGeometry != nil && AppSystemServices.usesOuterPhoneDisplay
-  }
-
   private var visibleHomeTitleIsInline: Bool? {
     guard selectedTab == .sync, syncPath.isEmpty, services.credentialStore.ownershipAvailable,
           services.syncCoordinator.dashboardLastSuccess != nil || services.syncCoordinator.isSyncing else { return nil }
-    return pinsSyncAction || layout.arrangement == .twoPane
+    return layout.arrangement == .twoPane
   }
 
   var body: some View {
@@ -73,7 +69,7 @@ struct AppView: View {
           Group {
             if tab == .sync {
               NavigationStack(path: $syncPath) {
-                SyncView(pinsSyncAction: pinsSyncAction, navigate: { syncPath.append($0) })
+                SyncView { syncPath.append($0) }
               }
               // Changing title mode on the existing stack can leave the large
               // title collapsed after rotation. Keep the path outside the stack,

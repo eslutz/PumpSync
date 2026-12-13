@@ -9,8 +9,6 @@ struct SyncView: View {
   @AppStorage(SyncHistoryRange.preferenceKey) private var syncHistoryRange = SyncHistoryRange.defaultRange
   @Environment(\.adaptiveLayout) private var layout
   @State private var reviewedSetupStep: SetupStep?
-  let pinsSyncAction: Bool
-  private var usesInlineTitle: Bool { pinsSyncAction || layout.arrangement == .twoPane }
   let navigate: (SyncDestination) -> Void
 
   private var coordinator: SyncCoordinator { services.syncCoordinator }
@@ -60,10 +58,6 @@ struct SyncView: View {
     let nothingSavedYet = lastSuccess != nil && !services.syncMetadataStore.metadata.hasSavedRecords
     let status = SyncHomeStatus.make(state: state, lastSuccess: lastSuccess, health: health, now: now, calendar: localCalendar,
                                      nothingSavedYet: nothingSavedYet ? services.syncMetadataStore.metadata.initialImportRange : nil)
-    let historyForm = Form {
-      statusSection(status, health: health)
-      historyContent(runs, lastSuccess: lastSuccess, nothingSavedYet: nothingSavedYet, now: now)
-    }
     return Group {
       if layout.arrangement == .twoPane {
         TwoPaneContainer {
@@ -71,27 +65,19 @@ struct SyncView: View {
         } trailing: {
           Form { historyContent(runs, lastSuccess: lastSuccess, nothingSavedYet: nothingSavedYet, now: now) }
         }
-      } else if pinsSyncAction {
-        historyForm
-          .safeAreaBar(edge: .top, spacing: 0) {
-            HStack {
-              Spacer()
-              syncNowButton(now: now, state: state)
-            }
-            .padding(.horizontal, LayoutMetrics.gutter)
-            .padding(.vertical, 4)
-          }
       } else {
-        historyForm
+        Form {
+          statusSection(status, health: health)
+          historyContent(runs, lastSuccess: lastSuccess, nothingSavedYet: nothingSavedYet, now: now)
+        }
       }
     }
     .navigationTitle("Sync")
-    .toolbarTitleDisplayMode(usesInlineTitle ? .inline : .large)
+    .toolbarTitleDisplayMode(layout.arrangement == .twoPane ? .inline : .large)
     .toolbar {
-      if !pinsSyncAction {
-        ToolbarItem(placement: .topBarTrailing) { syncNowButton(now: now, state: state) }
-      }
+      ToolbarItem(placement: .topBarTrailing) { syncNowButton(now: now, state: state) }
     }
+    .keepsSyncActionVisible()
   }
 
   @ViewBuilder
@@ -273,5 +259,18 @@ struct SyncView: View {
     if !hasValidatedCredentials { return String(localized: "Sign in to your Tandem account to sync your pump history.") }
     if !hasAnyHealthWritePermission { return String(localized: "Enable at least one Apple Health write permission before syncing.") }
     return nil
+  }
+}
+
+private extension View {
+  /// Keep the primary action accessible when the system would otherwise
+  /// minimize the navigation bar while scrolling through history.
+  @ViewBuilder
+  func keepsSyncActionVisible() -> some View {
+    if #available(iOS 27, *) {
+      toolbarMinimizationBehavior(.never, for: .navigationBar)
+    } else {
+      self
+    }
   }
 }

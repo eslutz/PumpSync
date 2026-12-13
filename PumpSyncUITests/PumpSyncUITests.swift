@@ -730,7 +730,7 @@ final class PumpSyncUITests: XCTestCase {
     let last = app.buttons["RecentSyncRow4"]
     revealFormControl(last, in: app)
     let history = app.collectionViews.firstMatch
-    // Start above the pinned button so the gesture scrolls the form.
+    // Scroll inside the form, clear of the system bars.
     let start = history.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     let end = history.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
     start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
@@ -836,22 +836,14 @@ final class PumpSyncUITests: XCTestCase {
     assertToolbarSyncAction(app.buttons["SyncNowButton"], in: app)
   }
 
-  /// Native navigation holds the action except on the short outer phone display,
-  /// where the action is pinned above the form.
+  /// The action belongs to the native navigation bar even on short phone displays.
   private func assertToolbarSyncAction(_ action: XCUIElement, in app: XCUIApplication,
                                        file: StaticString = #filePath, line: UInt = #line) {
     XCTAssertTrue(action.waitForExistence(timeout: 5), file: file, line: line)
     XCTAssertTrue(action.isHittable, file: file, line: line)
     let bar = app.navigationBars.firstMatch
-    let shortSide = min(app.frame.width, app.frame.height)
-    let longSide = max(app.frame.width, app.frame.height)
-    if shortSide <= 500 && shortSide >= 0.65 * longSide {
-      XCTAssertTrue(app.frame.contains(action.frame), file: file, line: line)
-      XCTAssertLessThan(action.frame.midY, app.frame.midY, file: file, line: line)
-    } else {
-      XCTAssertTrue(bar.frame.insetBy(dx: 0, dy: -8).contains(action.frame), "Sync now stays in the navigation bar",
-                    file: file, line: line)
-    }
+    XCTAssertTrue(bar.frame.insetBy(dx: 0, dy: -8).contains(action.frame), "Sync now stays in the navigation bar",
+                  file: file, line: line)
   }
 
   private func assertFeedbackSystemTextSize(_ advance: XCUIElement) {
