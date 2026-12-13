@@ -81,6 +81,58 @@ final class NativeRefactorUITests: XCTestCase {
         capture("native-event-timeline", app: app)
     }
 
+    func testHistoryAndSettingsTextFollowsSystemSize() {
+        let app = fixture()
+        let body = UIFont.preferredFont(forTextStyle: .body).lineHeight
+        let footnote = UIFont.preferredFont(forTextStyle: .footnote).lineHeight
+        let category = UIApplication.shared.preferredContentSizeCategory
+        print("CORE_TYPOGRAPHY category=\(category.rawValue) body=\(body) footnote=\(footnote)")
+
+        // Form rows move when text grows. Check the actual text and final
+        // line after scrolling, even if the old frame is now offscreen.
+        func verify(_ element: XCUIElement, _ name: String, minimumLine: CGFloat) {
+            revealEnd(of: element, in: app, minimumVisibleHeight: minimumLine)
+            XCTAssertGreaterThanOrEqual(ceil(element.frame.height), ceil(minimumLine * 0.85))
+            print("CORE_TYPOGRAPHY \(name) frame=\(element.frame) label=\(element.label)")
+            capture("native-type-" + name, app: app)
+        }
+        for (label, name) in [("Tandem · US", "tandem"), ("Apple Health", "health"), ("U-100", "concentration")] {
+            let item = app.staticTexts.matching(NSPredicate(format: "label == %@", label)).firstMatch
+            verify(item, name, minimumLine: footnote)
+        }
+        verify(app.staticTexts["RecentSyncsHeading"], "history", minimumLine: UIFont.preferredFont(forTextStyle: .title3).lineHeight)
+        let range = app.buttons["HistoryRangeMenu"]
+        verify(range, "range", minimumLine: UIFont.preferredFont(forTextStyle: .subheadline).lineHeight)
+        XCTAssertTrue(range.isHittable)
+        XCTAssertEqual(range.value as? String, "Past 7 days")
+        let row = app.buttons["RecentSyncRow0"]
+        verify(row, "result", minimumLine: body)
+        XCTAssertTrue(row.label.contains("48 records saved"))
+        XCTAssertTrue(row.label.contains("48 received"))
+
+        settings(app)
+        open("AppleHealthLink", app: app)
+        let health = app.buttons["OpenHealthApp"]
+        verify(health, "open-health", minimumLine: body)
+        XCTAssertTrue(health.isHittable)
+        back(app)
+        open("InsulinConcentrationLink", app: app)
+        assertReadableText("Applies to future imports only. Your pump settings don’t change.",
+            app: app, bodyLineHeight: footnote, evidenceName: "native-type-future-imports")
+        back(app)
+        verify(app.staticTexts["Help"].firstMatch, "help", minimumLine: footnote)
+        open("DataHandlingLink", app: app)
+        let privacy = app.descendants(matching: .any)["DataHandlingPrivacyPolicy"].firstMatch
+        verify(privacy, "privacy", minimumLine: body)
+        XCTAssertTrue(privacy.isHittable)
+        back(app)
+        open("DeveloperLink", app: app)
+        assertReadableText("Share app and sync diagnostics for troubleshooting. Pump records and sign-in details are excluded.",
+            app: app, bodyLineHeight: footnote, evidenceName: "native-type-privacy-note")
+        back(app)
+        verify(app.staticTexts["AppVersionFooter"], "version", minimumLine: footnote)
+    }
+
     func testNativeTypographyAndFinalContentFollowSystemTextSize() {
         // The validation script changes the actual simulator setting before
         // starting this process. Do not inject a SwiftUI or launch-font override.

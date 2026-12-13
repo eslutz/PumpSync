@@ -30,10 +30,12 @@ for setting in extra-small:XS small:S medium:M large:L extra-large:XL extra-extr
   PUMPSYNC_TEST_LOG="$results_dir/$size.log" bash Scripts/ios/run-tests.sh \
     -jobs 1 -parallel-testing-enabled NO -derivedDataPath "$derived_data_path" \
     -only-testing:PumpSyncUITests/PumpSyncUITests/testDesignReviewAdaptiveReachability \
+    -only-testing:PumpSyncUITests/NativeRefactorUITests/testHistoryAndSettingsTextFollowsSystemSize \
     -resultBundlePath "$results_dir/$size.xcresult" > "$results_dir/$size-console.log" 2>&1
   observed="$(sed -n 's/^DESIGN_ACCESSIBILITY category=//p' "$results_dir/$size.log" | sort -u)"
-  if [[ "$observed" != "$category" ]]; then
-    echo "Expected UIKit category $category for $size, observed ${observed:-none}." >&2
+  core="$(sed -n 's/^CORE_TYPOGRAPHY category=\([^ ]*\) .*/\1/p' "$results_dir/$size.log" | sort -u)"
+  if [[ "$observed" != "$category" || "$core" != "$category" ]]; then
+    echo "Expected UIKit category $category for $size, observed ${observed:-none} and ${core:-none}." >&2
     exit 1
   fi
   xcrun xcresulttool get test-results summary --path "$results_dir/$size.xcresult" > "$results_dir/$size-summary.json"

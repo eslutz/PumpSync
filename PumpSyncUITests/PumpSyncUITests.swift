@@ -262,6 +262,22 @@ final class PumpSyncUITests: XCTestCase {
         XCTAssertTrue(speech.contains { $0.contains("Manage connection") && $0.contains("Button") })
         XCTAssertFalse(speech.contains { $0.contains("Secure Text Field") })
       }
+      if title == "How PumpSync works" {
+        let entries = [
+          ("Insulin and carbohydrates", "You can let PumpSync save"),
+          ("Manual sync", "On the Sync tab"),
+          ("Automatic updates", "After your first import"),
+          ("While syncing", "Keep PumpSync open"),
+          ("Last successful sync", "Open Sync details")
+        ]
+        var remaining = speech[...]
+        for (heading, detail) in entries {
+          let index = try XCTUnwrap(remaining.firstIndex { $0.contains(heading) && $0.contains("Heading") }, heading)
+          remaining = remaining[(index + 1)...]
+          let content = try XCTUnwrap(remaining.firstIndex { $0.hasPrefix(detail) }, detail)
+          remaining = remaining[(content + 1)...]
+        }
+      }
       if title == "Insulin concentration" {
         let concentrationSpeech = try XCTUnwrap(speech.first { $0.contains("U-100") })
         XCTAssertEqual(concentrationSpeech.components(separatedBy: "U-100").count - 1, 1)
@@ -1906,10 +1922,13 @@ final class PumpSyncUITests: XCTestCase {
       }
       // A combined audit timed out on iOS 26 after scrolling a Form. Give
       // pixel analysis its own pass, just as the Settings detail audits do.
-      // Keep both passes mandatory, including when the first one fails.
+      // Keep every pass mandatory, including when the first one fails.
       let audits: [(String, XCUIAccessibilityAuditType)] = [
         ("contrast", .contrast),
-        ("interaction", [.hitRegion, .sufficientElementDescription])
+        // Verify text through actual category changes and VoiceOver traversal.
+        // In scrolling lists, XCTest can compare the new row at an old screen
+        // location after resizing or see text behind the floating tab bar.
+        ("interaction", [.hitRegion, .sufficientElementDescription, .trait])
       ]
       for (name, types) in audits {
         do {
