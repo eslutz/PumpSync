@@ -227,7 +227,8 @@ final class DirectTandemDataSourceTests: XCTestCase {
         for region in ["us", "eu"] {
             let suffix = region == "us" ? "tandemdiabetes.com" : "eu.tandemdiabetes.com"
             let callback = region == "us" ? "https://sso.tandemdiabetes.com/auth/callback" : "https://source.eu.tandemdiabetes.com/authorize/callback"
-            let identity = Data(#"{"pumperId":"fixture-identity"}"#.utf8).base64EncodedString()
+            let client = region == "us" ? "0oa4wnbvtladeyVZX4h7" : "1519e414-eeec-492e-8c5e-97bea4815a10"
+            let identity = try JSONSerialization.data(withJSONObject: ["pumperId": "fixture-identity", "aud": client]).base64EncodedString()
             let loginCount = OSAllocatedUnfairLock(initialState: 0)
             let metadataCount = OSAllocatedUnfairLock(initialState: 0)
             URLProtocolStub.requestHandler = { request in
@@ -249,6 +250,7 @@ final class DirectTandemDataSourceTests: XCTestCase {
                 case "/accounts/api/connect/authorize":
                     XCTAssertEqual(url.host, "tdcservices." + suffix)
                     XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie"), "fixture_session=isolated")
+                    XCTAssertEqual(query["client_id"], client)
                     XCTAssertEqual(query["code_challenge_method"], "S256")
                     XCTAssertEqual(query["code_challenge"]?.count, 43)
                     XCTAssertEqual(query["redirect_uri"], callback)
@@ -380,11 +382,37 @@ final class DirectTandemDataSourceTests: XCTestCase {
         }
         let malformedBearer = await identityExchange(token: "invalid bearer")
         XCTAssertEqual(malformedBearer, .invalidResponse)
+        let unsupportedType = await identityExchange(tokenType: "unsupported")
+        XCTAssertEqual(unsupportedType, .invalidResponse)
+    }
+
+    func testContradictoryClientOrTimeClaimsStopBeforeTheFirstReport() async {
+        for attributes in [
+            #""aud":"another-client""#,
+            #""aud":["0oa4wnbvtladeyVZX4h7","other"]"#,
+            #""aud":null"#,
+            #""azp":"another-client""#,
+            #""exp":1793523600"#,
+            #""exp":"invalid""#,
+            #""nbf":1793523601"#,
+            #""nbf":true"#
+        ] {
+            let error = await identityExchange(payload: #"{"pumperId":"42",\#(attributes)}"#)
+            XCTAssertEqual(error, .invalidResponse)
+        }
+    }
+
+    func testRegionalAudienceAndValidLifetimeAllowTheExpectedReport() async {
+        for audience in [#""0oa4wnbvtladeyVZX4h7""#, #"["0oa4wnbvtladeyVZX4h7"]"#] {
+            let payload = #"{"pumperId":42,"aud":\#(audience),"azp":"0oa4wnbvtladeyVZX4h7","exp":1793523601,"nbf":1793523600}"#
+            let error = await identityExchange(payload: payload, tokenType: "bEaReR", expectedReport: "42")
+            XCTAssertEqual(error, .noPump)
+        }
     }
 
     func testIntegerAndStringIdentityAliasesStillReachOnlyTheSelectedReport() async {
         for payload in [#"{"pumper_id":42}"#, #"{"PumperId":"42"}"#] {
-            let error = await identityExchange(payload: payload, expectedReport: "42")
+            let error = await identityExchange(payload: payload, tokenType: "bEaReR", expectedReport: "42")
             XCTAssertEqual(error, .noPump)
         }
     }
@@ -392,7 +420,7 @@ final class DirectTandemDataSourceTests: XCTestCase {
     /// Stop at an empty pump list and fail if an earlier rejection reaches a later endpoint.
     private func identityExchange(callback: String = "code=fixture", expectsToken: Bool = true,
                                   payload: String = #"{"pumperId":"42"}"#, token: String = "fixture",
-                                  expectedReport: String? = nil,
+                                  tokenType: String? = nil, expectedReport: String? = nil,
                                   reportResponse: @Sendable @escaping () -> (Int, [String: String]) = { (200, [:]) }) async -> DirectTandemError? {
         URLProtocolStub.requestHandler = { request in
             let url = try XCTUnwrap(request.url)
@@ -408,7 +436,9 @@ final class DirectTandemDataSourceTests: XCTestCase {
             case "/accounts/api/connect/token":
                 XCTAssertTrue(expectsToken, "Unexpected token exchange")
                 let identity = Data(payload.utf8).base64EncodedString()
-                body = try JSONSerialization.data(withJSONObject: ["access_token": token, "id_token": "fixture.\(identity).fixture"])
+                var response = ["access_token": token, "id_token": "fixture.\(identity).fixture"]
+                response["token_type"] = tokenType
+                body = try JSONSerialization.data(withJSONObject: response)
             default:
                 XCTAssertEqual(url.host, "source.tandemdiabetes.com")
                 XCTAssertEqual(url.path, expectedReport.map { "/api/reports/bff/pumper/" + $0 })

@@ -84,7 +84,7 @@ struct DirectTandemDataSource: TandemDataSource {
                 settings.timeoutIntervalForRequest = 30
                 let session = URLSession(configuration: settings, delegate: StopTandemRedirects(), delegateQueue: nil)
                 defer { session.invalidateAndCancel() }
-                let connection = TandemConnection(endpoints: endpoints, session: session)
+                let connection = TandemConnection(endpoints: endpoints, session: session, now: self.now)
                 let identity = try await connection.signIn(request.tandem)
                 do {
                     let pumpData = try await connection.report("pumper", id: identity.pumperId, token: identity.token)
@@ -138,15 +138,14 @@ private struct TandemEndpoints {
     let clientID: String
 
     init(_ region: TandemRegion) {
+        source = region.sourceURL
         switch region {
         case .us:
             accounts = URL(string: "https://tdcservices.tandemdiabetes.com/accounts/api/")!
-            source = URL(string: "https://source.tandemdiabetes.com/")!
             callback = URL(string: "https://sso.tandemdiabetes.com/auth/callback")!
             clientID = "0oa4wnbvtladeyVZX4h7"
         case .eu:
             accounts = URL(string: "https://tdcservices.eu.tandemdiabetes.com/accounts/api/")!
-            source = URL(string: "https://source.eu.tandemdiabetes.com/")!
             callback = URL(string: "https://source.eu.tandemdiabetes.com/authorize/callback")!
             clientID = "1519e414-eeec-492e-8c5e-97bea4815a10"
         }
@@ -158,8 +157,9 @@ private enum TandemReportError: Error { case expiredToken }
 private struct TandemConnection {
     let endpoints: TandemEndpoints
     let session: URLSession
+    let now: @Sendable () -> Date
 
-    func signIn(_ credentials: TandemCredentials) async throws -> (token: String, pumperId: String) {
+    func signIn(_ credentials: TandemCredentials) async throws -> TandemReportAuthorization {
         var login = URLRequest(url: endpoints.accounts.appending(path: "login"))
         login.httpMethod = "POST"
         login.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -196,30 +196,7 @@ private struct TandemConnection {
         tokenRequest.httpBody = Data(pairs.joined(separator: "&").utf8)
         let (data, response) = try await send(tokenRequest)
         try check(response, signingIn: false)
-        struct Tokens: Decodable { let access_token: String; let id_token: String }
-        let tokens = try JSONDecoder().decode(Tokens.self, from: data)
-        let parts = tokens.id_token.split(separator: ".", omittingEmptySubsequences: false)
-        guard tokens.access_token.wholeMatch(of: /[A-Za-z0-9._~+\/-]+=*/) != nil,
-              parts.count == 3, parts.allSatisfy({ !$0.isEmpty }) else { throw DirectTandemError.invalidResponse }
-        var encoded = parts[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        encoded += String(repeating: "=", count: (4 - encoded.count % 4) % 4)
-        guard let claimsData = Data(base64Encoded: encoded),
-              let claims = try JSONSerialization.jsonObject(with: claimsData) as? [String: Any] else {
-            throw DirectTandemError.invalidResponse
-        }
-        return (tokens.access_token, try reportIdentity(from: claims))
-    }
-
-    /// The regional token endpoint supplies the report identifier. Only the access
-    /// token authorizes a request. Never pick one alias by dictionary iteration order.
-    private func reportIdentity(from claims: [String: Any]) throws -> String {
-        let matches = claims.filter { ["pumperid", "pumper_id"].contains($0.key.lowercased()) }
-        guard matches.count == 1, let claim = matches.first?.value else { throw DirectTandemError.invalidResponse }
-        if let id = claim as? String { return id }
-        // JSON booleans bridge to NSNumber as 0 and 1, neither of which identifies a person here.
-        guard let number = claim as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
-              let id = UInt64(number.stringValue) else { throw DirectTandemError.invalidResponse }
-        return String(id)
+        return try TandemReportAuthorization(response: data, clientID: endpoints.clientID, now: now())
     }
 
     private func storeCookies(from response: HTTPURLResponse, in storage: HTTPCookieStorage) {

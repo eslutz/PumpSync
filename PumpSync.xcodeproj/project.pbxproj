@@ -95,6 +95,7 @@
 		AD050A7B6A9CDCBFFD2911B6 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B72AF7D3597103B3C50FA7A9 /* PrivacyInfo.xcprivacy */; };
 		AE379769E7346E02086C3A63 /* HealthAccessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA8C3047EEF12534A9726255 /* HealthAccessTests.swift */; };
 		AFE1EEA207C7E7440827049F /* NativeDiagnosticsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E117802C7DE65061DABF6727 /* NativeDiagnosticsStore.swift */; };
+		B1F6447C6304201EC6FBBDC9 /* TandemReportAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22F834778748787890D63DC1 /* TandemReportAuthorization.swift */; };
 		B2749195783155E5333CF70E /* HealthKitService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E6DA5FED28D70A119E7A56B /* HealthKitService.swift */; };
 		B4581DDFEAA1244073D05551 /* ImportPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFACC2FFFE2A76429B9E802E /* ImportPlanTests.swift */; };
 		B45C152203FA65E288CDBFEF /* InstallStateReconciler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64A1AD7EC80A3DEE8B0B8807 /* InstallStateReconciler.swift */; };
@@ -171,6 +172,7 @@
 		1B80BDA0E659F5365FB1C87A /* TandemCredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TandemCredentialStore.swift; sourceTree = "<group>"; };
 		1CDDFA052939D9BC5DA23274 /* TandemCredentialFormTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TandemCredentialFormTests.swift; sourceTree = "<group>"; };
 		228837A73B88DB4E80B7A957 /* APIModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIModels.swift; sourceTree = "<group>"; };
+		22F834778748787890D63DC1 /* TandemReportAuthorization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TandemReportAuthorization.swift; sourceTree = "<group>"; };
 		25627B66B5FFC3BEAD2108EE /* AppLaunchEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLaunchEnvironment.swift; sourceTree = "<group>"; };
 		29C80C106DE4AAD159913261 /* SyncMessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncMessageTests.swift; sourceTree = "<group>"; };
 		2DB888F8622C1E2DF516A712 /* SyncMetadataStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncMetadataStore.swift; sourceTree = "<group>"; };
@@ -430,6 +432,7 @@
 				1542F6BF77ACFAA77DE2EEA9 /* TandemCredentials.swift */,
 				1B80BDA0E659F5365FB1C87A /* TandemCredentialStore.swift */,
 				674ED488C10E925794B42F76 /* TandemPumpReports.swift */,
+				22F834778748787890D63DC1 /* TandemReportAuthorization.swift */,
 				9AAE94052D0A05D06E5E040A /* TandemSignInUnavailableView.swift */,
 			);
 			path = Tandem;
@@ -789,6 +792,7 @@
 				FF558BD17D2F7FFB5762840B /* TandemCredentialStore.swift in Sources */,
 				E50DD11D29F2DF76A6100256 /* TandemCredentials.swift in Sources */,
 				8127EC377DED69EC00245218 /* TandemPumpReports.swift in Sources */,
+				B1F6447C6304201EC6FBBDC9 /* TandemReportAuthorization.swift in Sources */,
 				5A60830E1AD050681CDEE75A /* TandemSignInUnavailableView.swift in Sources */,
 				C67CCD3337F29216755FA0AB /* TwoPaneContainer.swift in Sources */,
 			);
