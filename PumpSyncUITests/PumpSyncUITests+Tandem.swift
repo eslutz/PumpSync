@@ -119,11 +119,16 @@ extension PumpSyncUITests {
         XCTAssertFalse(app.secureTextFields["Tandem password"].exists)
         tapEditTandemAccount(in: app)
         let password = app.secureTextFields["Tandem password"]
-        XCTAssertTrue(password.waitForExistence(timeout: 3))
+        let save = app.buttons["ConnectTandemButton"]
+        revealFormControl(password, in: app, above: save)
+        XCTAssertLessThanOrEqual(password.frame.maxY, save.frame.setupContentMaxY)
         XCTAssertFalse(app.buttons["TandemRegionPicker"].exists, "The region is detected at sign-in")
         XCTAssertEqual(password.value as? String, "Required")
+        XCTAssertFalse(save.isEnabled)
+        attachScreenshot(named: "saved-password-before-edit", from: app)
         password.tap()
         password.typeText("unsaved-password\n")
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         XCTAssertFalse(
             app.navigationBars.descendants(matching: .any).matching(identifier: "BackButton").firstMatch.exists,
             "Cancel is the only way out of editing")
@@ -132,7 +137,9 @@ extension PumpSyncUITests {
         XCTAssertFalse(password.exists)
         XCTAssertTrue(app.buttons["ManageTandemConnection"].exists)
         tapEditTandemAccount(in: app)
+        revealFormControl(password, in: app, dismissingPasswordPrompt: true, above: save)
         assertEmptyField(password)
+        XCTAssertFalse(save.isEnabled)
     }
 
     func testTandemSignInFieldsAndRegionalDisclosureAreReachable() throws {
@@ -324,21 +331,31 @@ extension PumpSyncUITests {
         attachScreenshot(named: "tandem-native-disconnect-alert", from: app)
         confirmation.buttons["Cancel"].tap()
         XCTAssertTrue(remove.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        XCTAssertTrue(app.buttons["EditSavedTandemAccount"].exists)
+        let edit = app.buttons["EditSavedTandemAccount"]
+        revealFormControl(edit, in: app, searchingUp: true)
+        XCTAssertEqual(edit.label, "Update saved password")
+        revealFormControl(remove, in: app)
         remove.tap()
         confirmation.buttons["Disconnect"].tap()
         let username = app.textFields["TandemSourceEmailField"]
+        let password = app.secureTextFields["Tandem password"]
+        let connect = app.buttons["ConnectTandemButton"]
         XCTAssertTrue(username.waitForExistence(timeout: 5))
         replaceText(in: username, with: "unsaved@pumpsync.example", app: app)
-        app.secureTextFields["Tandem password"].tap()
-        app.secureTextFields["Tandem password"].typeText("unsaved-password\n")
+        revealFormControl(password, in: app, above: connect)
+        password.tap()
+        password.typeText("unsaved-password\n")
+        XCTAssertTrue(connect.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         leaveTandemAccountPage(in: app)
         reopenTandemAfterDiscardingPassword(using: app.buttons["TandemAccountLink"], in: app)
+        revealFormControl(username, in: app, dismissingPasswordPrompt: true, above: connect)
         assertEmptyField(username)
-        assertEmptyField(app.secureTextFields["Tandem password"])
+        revealFormControl(password, in: app, above: connect)
+        assertEmptyField(password)
         XCTAssertFalse(app.buttons["TandemRegionPicker"].exists)
-        revealFormControl(app.buttons["Connect"], in: app, dismissingPasswordPrompt: true)
-        XCTAssertFalse(app.buttons["Connect"].isEnabled)
+        revealFormControl(connect, in: app, dismissingPasswordPrompt: true)
+        XCTAssertEqual(connect.label, "Connect")
+        XCTAssertFalse(connect.isEnabled)
     }
 
     private func reopenTandemAfterDiscardingPassword(
@@ -382,7 +399,7 @@ extension PumpSyncUITests {
     }
 
     private func replaceText(in field: XCUIElement, with text: String, app: XCUIApplication) {
-        revealFormControl(field, in: app)
+        revealFormControl(field, in: app, above: app.buttons["ConnectTandemButton"])
         field.tap()
         for surface in [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")] {
             let tip = surface.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "sliding your finger across the letters")).firstMatch
