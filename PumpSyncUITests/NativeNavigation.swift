@@ -64,13 +64,20 @@ extension XCUIApplication {
   }
 
   func tabDestination(_ title: String) -> XCUIElement {
-    let tabBarButton = tabBars.buttons[title].firstMatch
-    if tabBarButton.exists { return tabBarButton }
-    let cell = cells.containing(.staticText, identifier: title).firstMatch
-    if cell.exists { return cell }
-    let button = buttons[title].firstMatch
-    if button.exists { return button }
-    return popUpButtons[title].firstMatch
+    let tab = tabBars.buttons[title].firstMatch
+    let candidates = [
+      tab,
+      cells.containing(.staticText, identifier: title).firstMatch,
+      buttons[title].firstMatch,
+      popUpButtons[title].firstMatch
+    ]
+    if let match = candidates.first(where: { $0.exists }) { return match }
+
+    // A slow launch can expose the tab after the first hierarchy query.
+    // Wait for its name, then resolve the actual role in the new snapshot.
+    let named = descendants(matching: .any).matching(identifier: title).firstMatch
+    _ = named.waitForExistence(timeout: 5)
+    return candidates.first(where: { $0.exists }) ?? tab
   }
 
   var syncNowAction: XCUIElement {
