@@ -57,6 +57,116 @@ final class ImportedSampleLedgerTests: XCTestCase {
     }
   }
 
+  func testSameBasalIntervalAcrossDeviceZonesIsStillOneImport() async throws {
+    let suite = "LedgerBasalReanchor.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    let keychain = SecureKeychainStore(service: suite)
+    defer {
+      try? keychain.deleteAll()
+      defaults.removePersistentDomain(forName: suite)
+    }
+
+    // The pump's two local times are unchanged. Existing external identifiers
+    // include both UTC tick values, which change when the phone moves.
+    let report = #"""
+    {"events":[
+      {"eventCode":3,"sequenceNumber":101,"pumpDateTime":"2026-11-01T08:00:00","eventProperties":{"commandedBasalRate":1}},
+      {"eventCode":3,"sequenceNumber":102,"pumpDateTime":"2026-11-01T09:00:00","eventProperties":{"commandedBasalRate":0}}
+    ]}
+    """#
+    let west = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+    let east = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+    func parse(_ body: String, in zone: TimeZone, pump: String = "test-pump") throws -> SampleDTO {
+      let samples = try TandemPumpReports.samples(Data(body.utf8), pump: pump, zone: zone, window: .distantPast ... .distantFuture)
+      return try XCTUnwrap(samples.first)
+    }
+    let original = try parse(report, in: east)
+    let shifted = try parse(report, in: west)
+    XCTAssertNotEqual(original.externalId, shifted.externalId)
+    XCTAssertEqual(original.source, shifted.source)
+    XCTAssertEqual(shifted.startAt.timeIntervalSince(original.startAt), 3 * 3600)
+    let ledger = ImportedSampleLedger(keychain: keychain, suiteName: suite)
+    try await ledger.recordImported([original])
+    let reopened = ImportedSampleLedger(keychain: keychain, suiteName: suite)
+    let other = try parse(report, in: west, pump: "different-pump")
+    let unseen = try await reopened.filterUnseen([original, shifted, other])
+    XCTAssertEqual(unseen, [other])
+
+    for correction in [report.replacingOccurrences(of: "09:00", with: "08:30"),
+                       report.replacingOccurrences(of: "Rate\":1", with: "Rate\":2")] {
+      for zone in [east, west] {
+        let changed = try parse(correction, in: zone)
+        do {
+          _ = try await reopened.filterUnseen([other, changed])
+          XCTFail("A changed amount or interval for one original event must stop the batch")
+        } catch HealthImportError.conflictingDuplicate {}
+      }
+    }
+    let retry = try await reopened.filterUnseen([original, shifted])
+    XCTAssertTrue(retry.isEmpty)
+    let data = try PropertyListSerialization.data(fromPropertyList: defaults.persistentDomain(forName: suite) ?? [:],
+                                                  format: .xml, options: 0)
+    for raw in [original.externalId, "test-pump", "3-0-101", "Los_Angeles"] {
+      XCTAssertNil(data.range(of: Data(raw.utf8)))
+    }
+  }
+
+  func testChangedReportedAmountCannotHideAsADuplicate() async throws {
+    let ledger = makeLedger()
+    let known = sample(externalId: "record")
+    try await ledger.recordImported([known])
+    func changingValue(to amount: Decimal) -> SampleDTO {
+      SampleDTO(externalId: known.externalId, type: known.type, value: amount, unit: known.unit,
+                startAt: known.startAt, endAt: known.endAt, metadata: [:], source: known.source)
+    }
+    let scaled = changingValue(to: try XCTUnwrap(Decimal(string: "1.00")))
+    let same = try await ledger.filterUnseen([scaled])
+    XCTAssertTrue(same.isEmpty)
+    do {
+      _ = try await ledger.filterUnseen([changingValue(to: 2)])
+      XCTFail("The same external ID with a different amount needs review")
+    } catch HealthImportError.conflictingDuplicate {}
+    do {
+      try await ledger.recordImported([changingValue(to: 2)])
+      XCTFail("A conflicting confirmation must not change the original")
+    } catch HealthImportError.conflictingDuplicate {}
+    let unchanged = try await ledger.filterUnseen([known])
+    XCTAssertTrue(unchanged.isEmpty)
+  }
+
+  func testEarlierSourceOnlyTagsRemainReadableAndBoundToTheirPump() async throws {
+    let suite = "LedgerPriorSources.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    let keychain = SecureKeychainStore(service: suite)
+    defer {
+      try? keychain.deleteAll()
+      defaults.removePersistentDomain(forName: suite)
+    }
+    let item = sample(externalId: "earlier")
+    let bytes = Data(0..<32)
+    try keychain.writeData(bytes, account: "imported-sample-ledger-hmac-key")
+    func code(_ value: String) -> Data {
+      Data(HMAC<SHA256>.authenticationCode(for: Data(value.utf8), using: SymmetricKey(data: bytes)))
+    }
+    let id = code(item.externalId).map { String(format: "%02x", $0) }.joined()
+    let owner = code("\0PumpSync.ledger.source.v1\0\(id)\0\(item.type)\0\(item.source.deviceId)")
+    defaults.set([id: Date.now.timeIntervalSince1970], forKey: "imported-sample-ledger")
+    defaults.set(["key-check": code("\0PumpSync.ledger.key.v1"), String(id.prefix(32)): Data(owner.prefix(16))],
+                 forKey: "imported-sample-sources-v1")
+    let ledger = ImportedSampleLedger(keychain: keychain, suiteName: suite)
+    let fresh = sample(externalId: "fresh")
+    let remaining = try await ledger.filterUnseen([item, fresh])
+    XCTAssertEqual(remaining, [fresh])
+    try await ledger.recordImported(remaining)
+    let reopened = ImportedSampleLedger(keychain: keychain, suiteName: suite)
+    let unseen = try await reopened.filterUnseen([item, fresh])
+    XCTAssertTrue(unseen.isEmpty)
+    do {
+      _ = try await reopened.filterUnseen([sample(externalId: item.externalId, pump: "other")])
+      XCTFail("A previous tag must still detect an assignment change")
+    } catch HealthImportError.conflictingDuplicate {}
+  }
+
   func testWrongFullLengthKeyCannotRewriteExistingMembership() async throws {
     let domain = "LedgerKeyChange.\(UUID())"
     let keychain = SecureKeychainStore(service: domain)

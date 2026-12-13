@@ -12,7 +12,7 @@ PumpSync connects directly to the Tandem region that accepted the saved sign-in.
 - If a previous concentration has no recorded account owner, setup asks you to choose again. No option is preselected. Closing and reopening the app keeps the request in place.
 - To retry a failed first import, tap **Start first import**. After setup, use **Sync now**. When Tandem asks the app to wait, the sync action stays unavailable until the indicated time.
 - A newer failure or interruption can appear alongside the last successful time. A gap before the available history window appears in the import result. Previously imported records and missing permissions can reduce the number of samples saved.
-- If PumpSync cannot verify the local duplicate history, it stops before submitting new samples. Preserve the installation and contact support. A conflict between a new record and the stored pump assignment or record type also stops the batch. Earlier entries without a source tag still prevent duplicates.
+- If PumpSync cannot verify the local duplicate history, it stops before submitting new samples. Preserve the installation and contact support. A different pump assignment, record type, reported amount or duration for the same record also stops the batch. New basal entries use the original pump event to recognize an unchanged interval after the device changes time zone. Older hashes can still identify an exact repeat. They cannot reliably detect a time shift or a corrected amount.
 
 ## Leaving the app
 

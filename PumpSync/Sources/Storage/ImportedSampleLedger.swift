@@ -35,11 +35,8 @@ actor ImportedSampleLedger {
     let digests = Self.digests(for: samples, key: history.key)
     try Task.checkCancellation()
     return try zip(samples, digests).compactMap { sample, digest in
-      if let tag = history.sources[Self.indexKey(digest)] {
-        guard history.dates[digest] != nil else { throw HealthImportError.unreadableLedger }
-        guard tag == history.sourceTag(for: sample, digest: digest) else { throw HealthImportError.conflictingDuplicate }
-      }
-      return history.dates[digest] == nil ? sample : nil
+      try Task.checkCancellation()
+      return try history.contains(sample, digest: digest) ? nil : sample
     }
   }
 
@@ -51,10 +48,8 @@ actor ImportedSampleLedger {
     var history = try loadHistory(now: importedAt)
     let digests = Self.digests(for: samples, key: history.key)
     for (sample, digest) in zip(samples, digests) {
-      let tag = history.sourceTag(for: sample, digest: digest)
-      if let known = history.sources[Self.indexKey(digest)], known != tag { throw HealthImportError.conflictingDuplicate }
-      history.dates[digest] = importedAt.timeIntervalSince1970
-      history.sources[Self.indexKey(digest)] = tag
+      let receipt = try history.receipt(for: sample, digest: digest)
+      history.record(receipt, digest: digest, at: importedAt)
     }
     // Save membership first, in the existing format. If interrupted between
     // writes, an entry without a source retains the earlier duplicate behavior.
@@ -74,20 +69,87 @@ actor ImportedSampleLedger {
     try keychain.migrateAccessibilityToAfterFirstUnlock(account: Self.hmacKeyAccount)
   }
 
-  // Only the secondary index uses an abbreviated locator. A collision
-  // cannot authorize a write or suppress a record in the full ledger.
+  // Only the secondary index uses an abbreviated locator. Confirm membership
+  // and the keyed event identity before accepting a match.
   private static func indexKey(_ digest: String) -> String { String(digest.prefix(32)) }
+
+  // The first half identifies one source event. The second authenticates
+  // its reported amount and elapsed time. Neither stores a readable value.
+  private struct Receipt {
+    static let tagLength = 16
+    static let length = 2 * tagLength
+    let bytes: Data
+
+    var identity: Data { bytes.prefix(Self.tagLength) }
+  }
 
   private struct History {
     let key: SymmetricKey
     var dates: [String: TimeInterval]
     var sources: [String: Data]
+    private var byEvent: [Data: Data] = [:]
 
-    // A pump replacement can reuse a sequence. Bind the assignment and type
-    // to this record without retaining the pump ID or a common tracking tag.
-    func sourceTag(for sample: SampleDTO, digest: String) -> Data {
-      let input = "\0PumpSync.ledger.source.v1\0\(digest)\0\(sample.type)\0\(sample.source.deviceId)"
-      return Data(HMAC<SHA256>.authenticationCode(for: Data(input.utf8), using: key).prefix(16))
+    init(key: SymmetricKey, dates: [String: TimeInterval], sources: [String: Data]) throws {
+      self.key = key
+      self.dates = dates
+      self.sources = sources
+      for (id, bytes) in sources where id != ImportedSampleLedger.keyCheck && bytes.count == Receipt.length {
+        let receipt = Receipt(bytes: bytes)
+        if let previous = byEvent.updateValue(bytes, forKey: receipt.identity), previous != bytes {
+          throw HealthImportError.unreadableLedger
+        }
+      }
+    }
+
+    func contains(_ sample: SampleDTO, digest: String) throws -> Bool {
+      let known = dates[digest] != nil
+      // On first use and for legacy entries there is no additional evidence.
+      // Only a basal event can be looked up under a different external ID.
+      if sources.isEmpty { return known }
+      if sample.type != "insulin.basal", sources[ImportedSampleLedger.indexKey(digest)] == nil { return known }
+      let proof = try receipt(for: sample, digest: digest)
+      return known || byEvent[proof.identity] != nil
+    }
+
+    mutating func record(_ receipt: Receipt, digest: String, at date: Date) {
+      dates[digest] = date.timeIntervalSince1970
+      sources[ImportedSampleLedger.indexKey(digest)] = receipt.bytes
+      byEvent[receipt.identity] = receipt.bytes
+    }
+
+    func receipt(for sample: SampleDTO, digest: String) throws -> Receipt {
+      let index = ImportedSampleLedger.indexKey(digest)
+      let owner = "\0PumpSync.ledger.source.v1\0\(digest)\0\(sample.type)\0\(sample.source.deviceId)"
+      let identity: Data
+      if sample.type == "insulin.basal" {
+        // A basal external ID includes UTC ticks. Reinterpreting the same
+        // pump-local interval in another zone must not create a second dose.
+        guard !sample.source.eventIds.isEmpty else { throw HealthImportError.invalidSample }
+        let events = sample.source.eventIds.joined(separator: "\0")
+        identity = tag("\0PumpSync.ledger.basal.v1\0\(sample.source.deviceId)\0\(events)")
+      } else {
+        identity = tag(owner)
+      }
+      // Match the parser's millisecond precision, before applying a
+      // concentration. Changing the user's setting never rewrites old data.
+      let duration = sample.endAt.timeIntervalSince(sample.startAt)
+      guard let milliseconds = Int64(exactly: (duration * 1000).rounded()) else { throw HealthImportError.invalidSample }
+      let amount = NSDecimalNumber(decimal: sample.value).stringValue
+      let details = "\0PumpSync.ledger.measurement.v1\0\(identity.base64EncodedString())\0\(sample.unit)\0\(amount)\0\(milliseconds)"
+      let receipt = Receipt(bytes: identity + tag(details))
+
+      if let saved = sources[index] {
+        guard dates[digest] != nil else { throw HealthImportError.unreadableLedger }
+        // The older source-only tag can check ownership, but has no value to compare.
+        let matches = saved.count == Receipt.tagLength ? saved == tag(owner) : saved == receipt.bytes
+        guard matches else { throw HealthImportError.conflictingDuplicate }
+      }
+      if let saved = byEvent[identity], saved != receipt.bytes { throw HealthImportError.conflictingDuplicate }
+      return receipt
+    }
+
+    private func tag(_ input: String) -> Data {
+      Data(HMAC<SHA256>.authenticationCode(for: Data(input.utf8), using: key).prefix(Receipt.tagLength))
     }
   }
 
@@ -101,12 +163,15 @@ actor ImportedSampleLedger {
       guard !dates.isEmpty, let index = stored as? [String: Data],
             let check = index[Self.keyCheck],
             HMAC<SHA256>.isValidAuthenticationCode(check, authenticating: Self.keyChallenge, using: key),
-            index.allSatisfy({ $0.key == Self.keyCheck || (Self.isDigest($0.key, count: 32) && $0.value.count == 16) })
+            index.allSatisfy({ name, data in
+              name == Self.keyCheck || (Self.isDigest(name, count: 32) &&
+                (data.count == Receipt.tagLength || data.count == Receipt.length))
+            })
       else { throw HealthImportError.unreadableLedger }
       sources = index
     }
     cachedHmacKey = key
-    return History(key: key, dates: dates, sources: sources)
+    return try History(key: key, dates: dates, sources: sources)
   }
 
   private func loadLedger(defaults: UserDefaults, now: Date) throws -> [String: TimeInterval] {

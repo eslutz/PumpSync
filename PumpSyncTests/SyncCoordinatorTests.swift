@@ -187,6 +187,39 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(remaining, [next])
   }
 
+  func testMovingThePhoneDoesNotWriteOneBasalIntervalTwiceOrLoseAnUnrelatedRecord() async throws {
+    func basal(_ id: String, start: TimeInterval, duration: TimeInterval = 3600) -> SampleDTO {
+      SampleDTO(externalId: id, type: "insulin.basal", value: 1, unit: "IU",
+                startAt: boundary.addingTimeInterval(start), endAt: boundary.addingTimeInterval(start + duration),
+                metadata: [:], source: SourceDTO(deviceId: "fixture", eventIds: ["3-0-100"]))
+    }
+    let original = basal("east", start: -18000)
+    try await prepare(samples: [original])
+    let first = await coordinator.run(reason: .manual)
+    XCTAssertEqual(first, .completed)
+    XCTAssertEqual(health.savedSamples, [original])
+    let lower = try XCTUnwrap(metadata.metadata.syncWatermark)
+    let arriving = sample("additional")
+    await source.setResult(.success(.init(samples: [basal("west", start: -7200), arriving],
+      effectiveMinDate: lower, effectiveMaxDate: boundary.addingTimeInterval(60), dataSourceMode: .tandemSource)))
+    let second = await coordinator.run(reason: .manual)
+    XCTAssertEqual(second, .completed)
+    XCTAssertEqual(health.savedSamples, [arriving])
+    XCTAssertEqual(coordinator.attemptStore.history.first?.duplicateCount, 1)
+    let watermark = try XCTUnwrap(metadata.metadata.syncWatermark)
+
+    let unsubmitted = sample("next")
+    await source.setResult(.success(.init(samples: [unsubmitted, basal("revised", start: -7200, duration: 1800)],
+      effectiveMinDate: watermark, effectiveMaxDate: boundary.addingTimeInterval(120), dataSourceMode: .tandemSource)))
+    let result = await coordinator.run(reason: .manual)
+    XCTAssertEqual(result, .failed)
+    XCTAssertEqual(health.savedConcentrations.count, 2)
+    XCTAssertEqual(metadata.metadata.syncWatermark, watermark)
+    XCTAssertEqual(metadata.metadata.lastErrorMessage, HealthImportError.conflictingDuplicate.localizedDescription)
+    let remaining = try await ledger.filterUnseen([original, unsubmitted])
+    XCTAssertEqual(remaining, [unsubmitted])
+  }
+
   func testRestoredLedgerWithoutItsDeviceKeyBlocksAnOverlappingImport() async throws {
     let existing = sample("prior")
     try await prepare(samples: [existing])
