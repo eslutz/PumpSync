@@ -6,13 +6,13 @@ struct DataHandlingView: View {
       Section {
         GuideRow(
           title: "Stored on this device",
-          detail: "Your sign-in stays in this device’s Keychain until you remove it.",
+          detail: "Keychain stores your email and password until you remove your sign-in.",
           systemImage: "key"
         )
 
         GuideRow(
           title: "Shared with Tandem",
-          detail: "PumpSync signs in to Tandem to sync or inspect records. Setup may try US and EU servers.",
+          detail: "PumpSync signs in to get your records. When you connect, both US and EU servers may receive your email and password.",
           systemImage: "lock.shield"
         )
       } header: {

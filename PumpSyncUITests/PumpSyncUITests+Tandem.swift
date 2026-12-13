@@ -46,6 +46,9 @@ extension PumpSyncUITests {
         XCTAssertFalse(app.buttons["GetStartedButton"].exists)
         attachScreenshot(named: "unreadable-sign-in", from: app)
         remove.tap()
+        let effect = app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Records in Apple Health won’t change.")).firstMatch
+        XCTAssertTrue(effect.waitForExistence(timeout: 5))
+        attachScreenshot(named: "remove-invalid-sign-in-confirmation", from: app)
         app.alerts.buttons["Cancel"].tap()
         XCTAssertTrue(remove.wait(for: \.isHittable, toEqual: true, timeout: 5))
         remove.tap()

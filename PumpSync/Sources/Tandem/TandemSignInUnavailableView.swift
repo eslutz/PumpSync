@@ -45,7 +45,7 @@ struct TandemSignInUnavailableView: View {
             Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) { Task { await removeInvalidSignIn() } }
         } message: {
-            Text("You’ll need to set up PumpSync again. Your Apple Health records stay on your device.")
+            Text("You’ll need to set up PumpSync again. Records in Apple Health won’t change.")
         }
         .alert("Couldn’t remove sign-in", isPresented: $removalFailed) {
             Button("OK", role: .cancel) {}

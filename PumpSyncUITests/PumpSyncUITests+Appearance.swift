@@ -33,6 +33,10 @@ extension PumpSyncUITests {
 
         tapNavigationLink("Data and privacy", in: app)
         XCTAssertTrue(app.staticTexts["Pump data"].waitForExistence(timeout: 5))
+        for text in ["Keychain stores your email and password", "US and EU servers may receive your email and password"] {
+            let disclosure = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+            XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
+        }
         XCTAssertFalse(app.staticTexts["Earlier PumpSync Versions"].exists)
         scrollTo(app.descendants(matching: .any)["DataHandlingPrivacyPolicy"].firstMatch, in: app)
         attachScreenshot(named: "review-data-handling", from: app)
