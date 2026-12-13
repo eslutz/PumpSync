@@ -1212,6 +1212,16 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertFalse(sync.isEnabled)
     let attention = NSPredicate(format: "value CONTAINS %@ OR value CONTAINS %@", "Needs attention", "!")
     XCTAssertTrue(attention.evaluate(with: app.tabDestination("Sync")))
+    navigate(to: "Settings", in: app)
+    tapNavigationLink("Support and diagnostics", in: app)
+    let inspect = app.buttons["Inspect source data"]
+    let reason = app.staticTexts["InspectSourceDataUnavailableReason"]
+    XCTAssertTrue(inspect.waitForExistence(timeout: 5))
+    XCTAssertFalse(inspect.isEnabled)
+    XCTAssertTrue(reason.waitForExistence(timeout: 5))
+    XCTAssertTrue(reason.label.contains("insulin concentration"))
+
+    navigate(to: "Sync", in: app)
     let review = app.buttons["ReviewConcentration"]
     revealFormControl(review, in: app)
     attachScreenshot(named: "unreadable-concentration", from: app)
@@ -1228,6 +1238,9 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertFalse(review.exists)
     XCTAssertFalse(attention.evaluate(with: app.tabDestination("Sync")))
     XCTAssertFalse(app.buttons["Start first import"].exists)
+    navigate(to: "Settings", in: app)
+    XCTAssertTrue(inspect.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    XCTAssertFalse(reason.exists)
   }
 
   func testSetupConfirmsANonStandardConcentrationBeforeHistory() {

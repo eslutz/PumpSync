@@ -45,8 +45,15 @@ struct DeveloperView: View {
   }
 
   private var inspectUnavailableReason: String? {
-    if services.syncCoordinator.hasActiveSyncExecution { return "Wait for the current sync to finish before inspecting source data." }
-    if !services.credentialStore.hasValidatedCredentials { return "Save and validate your Tandem account before inspecting source data." }
+    if services.syncCoordinator.hasActiveSyncExecution {
+      return String(localized: "Wait for the current sync to finish before inspecting source data.")
+    }
+    if !services.credentialStore.hasValidatedCredentials {
+      return String(localized: "Save and validate your Tandem account before inspecting source data.")
+    }
+    if services.insulinConcentrationStore.concentration == nil {
+      return String(localized: "Choose your insulin concentration in Settings before inspecting source data.")
+    }
     return nil
   }
 
