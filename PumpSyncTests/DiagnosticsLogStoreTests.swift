@@ -40,7 +40,7 @@ final class DiagnosticsLogStoreTests: XCTestCase {
     defaults.set(Data("[\(recent),\(invalid),\(old)]".utf8), forKey: "diagnostics-log")
     let log = DiagnosticsLogStore(defaults: defaults)
     XCTAssertEqual(log.entries.map(\.title), ["Recent", "Old"])
-    XCTAssertTrue(log.entries.filter { $0.isVisible(in: nil) }.isEmpty)
+    XCTAssertFalse(log.entries.contains { $0.isVisible(in: nil) })
     XCTAssertTrue(log.entries.allSatisfy { $0.message == "password=[redacted-secret]" })
     let persisted = try XCTUnwrap(defaults.data(forKey: "diagnostics-log"))
     XCTAssertFalse(String(decoding: persisted, as: UTF8.self).contains("-marker"))

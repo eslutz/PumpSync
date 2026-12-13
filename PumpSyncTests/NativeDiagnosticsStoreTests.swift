@@ -3,9 +3,9 @@ import XCTest
 
 @MainActor
 final class NativeDiagnosticsStoreTests: XCTestCase {
-  func testRecordKeepsNewestEntriesFirstAndCapsAtFifty() async {
+  func testRecordKeepsNewestEntriesFirstAndCapsAtFifty() async throws {
     let suiteName = "NativeDiagnosticsStoreTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let store = NativeDiagnosticsStore(defaults: defaults)
 
@@ -25,9 +25,9 @@ final class NativeDiagnosticsStoreTests: XCTestCase {
     XCTAssertEqual(store.entries.last?.title, "Entry 5")
   }
 
-  func testPerformanceHistoryDistinguishesEmptyReportsFromRetainedMetrics() async {
+  func testPerformanceHistoryDistinguishesEmptyReportsFromRetainedMetrics() async throws {
     let suiteName = "NativeDiagnosticsStoreTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let store = NativeDiagnosticsStore(defaults: defaults)
     func entry(_ payload: [String: Any]) -> NativeDiagnosticEntry {
@@ -59,9 +59,9 @@ final class NativeDiagnosticsStoreTests: XCTestCase {
     XCTAssertEqual(restored.visibleEntries, restored.entries)
   }
 
-  func testClearRemovesPersistedEntries() async {
+  func testClearRemovesPersistedEntries() async throws {
     let suiteName = "NativeDiagnosticsStoreTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let store = NativeDiagnosticsStore(defaults: defaults)
 
@@ -83,7 +83,7 @@ final class NativeDiagnosticsStoreTests: XCTestCase {
 
   func testFullPerformanceHistoryRetainsReportsAndMeasurementsOnRelaunch() async throws {
     let suite = "NativeDiagnosticsStoreTests-\(UUID())"
-    let defaults = UserDefaults(suiteName: suite)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
     defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: directory) }
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -118,7 +118,7 @@ final class NativeDiagnosticsStoreTests: XCTestCase {
 
   func testEmptyLaunchAndUnchangedProtectedReportsDoNotRewriteFiles() async throws {
     let suite = "NativeDiagnosticsStoreTests-\(UUID())"
-    let defaults = UserDefaults(suiteName: suite)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
     let file = directory.appendingPathComponent("reports.json")
     defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: directory) }
@@ -148,7 +148,7 @@ final class NativeDiagnosticsStoreTests: XCTestCase {
 
   func testMalformedLegacyReportsRemainAvailableForRecovery() async throws {
     let suite = "NativeDiagnosticsStoreTests-\(UUID())"
-    let defaults = UserDefaults(suiteName: suite)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
     let key = "native-diagnostics"
     defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: directory) }
@@ -170,7 +170,7 @@ final class NativeDiagnosticsStoreTests: XCTestCase {
 
   func testIncomingReportAndClearRespectPendingRestoreAndFileOrder() async throws {
     let suite = "NativeDiagnosticsStoreTests-\(UUID())"
-    let defaults = UserDefaults(suiteName: suite)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
     defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: directory) }
     func report(_ title: String) -> NativeDiagnosticEntry {
@@ -200,7 +200,7 @@ final class NativeDiagnosticsStoreTests: XCTestCase {
 
   func testDamagedFilePreservesBothCopiesUntilTheFileCanBeRead() async throws {
     let suite = "NativeDiagnosticsStoreTests-\(UUID())"
-    let defaults = UserDefaults(suiteName: suite)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
     let file = directory.appendingPathComponent("reports.json")
     defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: directory) }

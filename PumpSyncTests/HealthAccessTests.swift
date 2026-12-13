@@ -4,16 +4,16 @@ import XCTest
 
 @MainActor
 final class HealthAccessTests: XCTestCase {
-  private var testConcentration: InsulinConcentrationStore {
+  private func makeTestConcentration() throws -> InsulinConcentrationStore {
     let name = "HealthAccessTests.temporary.\(UUID())"
-    let isolated = UserDefaults(suiteName: name)!
+    let isolated = try XCTUnwrap(UserDefaults(suiteName: name))
     addTeardownBlock { UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }
     return InsulinConcentrationStore(defaults: isolated)
   }
 
-  func testOnlyFreshSetupCanSuggestTheStandardConcentration() {
+  func testOnlyFreshSetupCanSuggestTheStandardConcentration() throws {
     let suiteName = "InsulinConcentrationTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     defer {
       defaults.removePersistentDomain(forName: suiteName)
     }
@@ -83,9 +83,9 @@ final class HealthAccessTests: XCTestCase {
     XCTAssertEqual(InsulinConcentration.u500.appleHealthValue(forPumpReportedValue: 1.25), 6.25)
   }
 
-  func testInsulinConcentrationStorePersistsSelection() {
+  func testInsulinConcentrationStorePersistsSelection() throws {
     let suiteName = "InsulinConcentrationTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     defer {
       defaults.removePersistentDomain(forName: suiteName)
     }
@@ -96,9 +96,9 @@ final class HealthAccessTests: XCTestCase {
     XCTAssertEqual(InsulinConcentrationStore(defaults: defaults).concentration, .u500)
   }
 
-  func testInsulinConcentrationNeedsConfirmingUntilChosen() {
+  func testInsulinConcentrationNeedsConfirmingUntilChosen() throws {
     let suiteName = "InsulinConcentrationTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     defer {
       defaults.removePersistentDomain(forName: suiteName)
     }
@@ -114,9 +114,9 @@ final class HealthAccessTests: XCTestCase {
     XCTAssertEqual(reloaded.concentration, .u100)
   }
 
-  func testInsulinConcentrationChosenInSettingsCountsAsConfirmed() {
+  func testInsulinConcentrationChosenInSettingsCountsAsConfirmed() throws {
     let suiteName = "InsulinConcentrationTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     defer {
       defaults.removePersistentDomain(forName: suiteName)
     }
@@ -128,9 +128,9 @@ final class HealthAccessTests: XCTestCase {
     XCTAssertEqual(reloaded.concentration, .u200)
   }
 
-  func testAccountChangeClearsConcentrationConfirmationAcrossRelaunch() {
+  func testAccountChangeClearsConcentrationConfirmationAcrossRelaunch() throws {
     let name = "InsulinConcentrationTests-\(UUID())"
-    let defaults = UserDefaults(suiteName: name)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
     defer { defaults.removePersistentDomain(forName: name) }
     let store = InsulinConcentrationStore(defaults: defaults)
     store.confirm(.u500)
@@ -218,10 +218,10 @@ private final class RecordingHealthPersistence: HealthSamplePersisting {
 }
 
 extension HealthAccessTests {
-  func testUnavailableHealthNeverPromptsAndCanRecover() async {
+  func testUnavailableHealthNeverPromptsAndCanRecover() async throws {
     let store = RecordingHealthPersistence()
     store.isHealthDataAvailable = false
-    let service = HealthKitService(insulinConcentrationStore: testConcentration, persistence: store)
+    let service = HealthKitService(insulinConcentrationStore: try makeTestConcentration(), persistence: store)
     await service.manageWriteAccess()
     XCTAssertFalse(service.isAvailable)
     XCTAssertFalse(service.canRequestAccess)
@@ -235,11 +235,11 @@ extension HealthAccessTests {
     XCTAssertTrue(store.saved.isEmpty)
   }
 
-  func testFailedAuthorizationIsVisibleAndCanRetryWithoutLeakingDetails() async {
+  func testFailedAuthorizationIsVisibleAndCanRetryWithoutLeakingDetails() async throws {
     let store = RecordingHealthPersistence()
     store.isUndecided = true
     store.requestError = NSError(domain: "test", code: 42, userInfo: [NSLocalizedDescriptionKey: "private-marker"])
-    let service = HealthKitService(insulinConcentrationStore: testConcentration, persistence: store)
+    let service = HealthKitService(insulinConcentrationStore: try makeTestConcentration(), persistence: store)
     await service.manageWriteAccess()
     XCTAssertTrue(service.canRequestAccess)
     XCTAssertFalse(service.isRequestingAccess)
@@ -258,11 +258,11 @@ extension HealthAccessTests {
     XCTAssertTrue(store.saved.isEmpty)
   }
 
-  func testAuthorizationDoesNotReenterOrPromptAfterDenial() async {
+  func testAuthorizationDoesNotReenterOrPromptAfterDenial() async throws {
     let store = RecordingHealthPersistence()
     store.isUndecided = true
     store.permitsInsulin = false
-    let service = HealthKitService(insulinConcentrationStore: testConcentration, persistence: store)
+    let service = HealthKitService(insulinConcentrationStore: try makeTestConcentration(), persistence: store)
     store.onRequest = { [weak service, weak store] in
       store?.onRequest = nil
       XCTAssertTrue(service?.isRequestingAccess == true)
@@ -278,9 +278,9 @@ extension HealthAccessTests {
     XCTAssertTrue(store.saved.isEmpty)
   }
 
-  func testForegroundReturnRefreshesChangedWritePermissionsWithoutSaving() async {
+  func testForegroundReturnRefreshesChangedWritePermissionsWithoutSaving() async throws {
     let persistence = RecordingHealthPersistence()
-    let service = HealthKitService(insulinConcentrationStore: testConcentration, persistence: persistence)
+    let service = HealthKitService(insulinConcentrationStore: try makeTestConcentration(), persistence: persistence)
     var refreshes = 0
     let recovery = ForegroundRecoveryController(setVisible: { _ in }) {
       service.refreshAuthorizationStatus()
@@ -301,12 +301,12 @@ extension HealthAccessTests {
   }
 
   func testAdapterOmitsDeniedTypeAndOnlyReturnsConfirmedAuthorizedSamples() async throws {
-    let context = ImportSessionSnapshot(accountId: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!, credentialRevision: 1, dataSourceMode: .tandemSource)
+    let context = ImportSessionSnapshot(accountId: UUID(), credentialRevision: 1, dataSourceMode: .tandemSource)
     let insulin = SampleDTO(externalId: "insulin", type: "insulin.bolus", value: 1, unit: "IU", startAt: Date(timeIntervalSince1970: 100), endAt: Date(timeIntervalSince1970: 100), metadata: [:], source: SourceDTO(deviceId: "pump", eventIds: ["insulin"]))
     let carbs = SampleDTO(externalId: "carbs", type: "nutrition.carbohydrates", value: 12, unit: "g", startAt: Date(timeIntervalSince1970: 100), endAt: Date(timeIntervalSince1970: 100), metadata: [:], source: SourceDTO(deviceId: "pump", eventIds: ["carbs"]))
     let plan = try ImportPlanner.makePlan(response: TandemSyncResponse(samples: [insulin, carbs], effectiveMinDate: .distantPast, effectiveMaxDate: .distantFuture, dataSourceMode: .tandemSource), context: context, concentration: .u100)
     let persistence = RecordingHealthPersistence()
-    let service = HealthKitService(insulinConcentrationStore: testConcentration, currentContext: { context }, persistence: persistence)
+    let service = HealthKitService(insulinConcentrationStore: try makeTestConcentration(), currentContext: { context }, persistence: persistence)
     service.refreshAuthorizationStatus()
     let written = try await service.save(batch: HealthImportPolicy.authorize(plan: plan, current: context))
     XCTAssertEqual(written, [insulin])
@@ -318,7 +318,7 @@ extension HealthAccessTests {
     persistence.permitsCarbs = true
     let batch = try makeMixedBatch()
     var contextReads = 0
-    let service = HealthKitService(insulinConcentrationStore: testConcentration, currentContext: {
+    let service = HealthKitService(insulinConcentrationStore: try makeTestConcentration(), currentContext: {
       contextReads += 1
       if contextReads == 2 { persistence.permitsInsulin = false }
       return batch.plan.context
@@ -347,7 +347,7 @@ extension HealthAccessTests {
       persistence.saveError = NSError(domain: HKErrorDomain, code: code.rawValue)
       persistence.onSave = { [weak persistence] in persistence?.permitsInsulin = false }
       let batch = try makeMixedBatch()
-      let service = HealthKitService(insulinConcentrationStore: testConcentration, currentContext: { batch.plan.context }, persistence: persistence)
+      let service = HealthKitService(insulinConcentrationStore: try makeTestConcentration(), currentContext: { batch.plan.context }, persistence: persistence)
       service.refreshAuthorizationStatus()
       do {
         _ = try await service.save(batch: batch)
@@ -363,7 +363,7 @@ extension HealthAccessTests {
     let persistence = RecordingHealthPersistence()
     persistence.permitsCarbs = true
     let batch = try makeMixedBatch()
-    let service = HealthKitService(insulinConcentrationStore: testConcentration, currentContext: { batch.plan.context }, persistence: persistence)
+    let service = HealthKitService(insulinConcentrationStore: try makeTestConcentration(), currentContext: { batch.plan.context }, persistence: persistence)
     service.refreshAuthorizationStatus()
     let written = try await service.save(batch: batch)
     XCTAssertEqual(written.map(\.externalId), ["basal", "bolus", "carbs"])
@@ -401,13 +401,13 @@ extension HealthAccessTests {
   }
 
   func testAdapterRechecksContextAtFinalSubmissionAndDoesNotPersistStaleBatch() async throws {
-    let context = ImportSessionSnapshot(accountId: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!, credentialRevision: 1, dataSourceMode: .tandemSource)
+    let context = ImportSessionSnapshot(accountId: UUID(), credentialRevision: 1, dataSourceMode: .tandemSource)
     let sample = SampleDTO(externalId: "one", type: "insulin.bolus", value: 1.25, unit: "IU", startAt: Date(timeIntervalSince1970: 100), endAt: Date(timeIntervalSince1970: 100), metadata: [:], source: SourceDTO(deviceId: "pump", eventIds: ["one"]))
     let plan = try ImportPlanner.makePlan(response: TandemSyncResponse(samples: [sample], effectiveMinDate: .distantPast, effectiveMaxDate: .distantFuture, dataSourceMode: .tandemSource), context: context, concentration: .u500)
     let batch = try HealthImportPolicy.authorize(plan: plan, current: context)
     let persistence = RecordingHealthPersistence()
     var reads = 0
-    let service = HealthKitService(insulinConcentrationStore: testConcentration, currentContext: {
+    let service = HealthKitService(insulinConcentrationStore: try makeTestConcentration(), currentContext: {
       reads += 1
       return reads == 1 ? context : nil
     }, persistence: persistence)
@@ -425,7 +425,7 @@ extension HealthAccessTests {
     let batch = try HealthImportPolicy.authorize(plan: plan, current: context, executionIsValid: { lease.isValid })
     let persistence = RecordingHealthPersistence()
     var reads = 0
-    let service = HealthKitService(insulinConcentrationStore: testConcentration, currentContext: {
+    let service = HealthKitService(insulinConcentrationStore: try makeTestConcentration(), currentContext: {
       reads += 1
       if reads == 2 { lease.revoke() }
       return context
@@ -441,11 +441,11 @@ extension HealthAccessTests {
   }
 
   func testAdapterPersistsCapturedConvertedValueExactlyOnceAndReturnsConfirmedOriginal() async throws {
-    let context = ImportSessionSnapshot(accountId: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!, credentialRevision: 1, dataSourceMode: .tandemSource)
+    let context = ImportSessionSnapshot(accountId: UUID(), credentialRevision: 1, dataSourceMode: .tandemSource)
     let sample = SampleDTO(externalId: "one", type: "insulin.bolus", value: 1.25, unit: "IU", startAt: Date(timeIntervalSince1970: 100), endAt: Date(timeIntervalSince1970: 100), metadata: [:], source: SourceDTO(deviceId: "pump", eventIds: ["one"]))
     let plan = try ImportPlanner.makePlan(response: TandemSyncResponse(samples: [sample], effectiveMinDate: .distantPast, effectiveMaxDate: .distantFuture, dataSourceMode: .tandemSource), context: context, concentration: .u500)
     let persistence = RecordingHealthPersistence()
-    let service = HealthKitService(insulinConcentrationStore: testConcentration, currentContext: { context }, persistence: persistence)
+    let service = HealthKitService(insulinConcentrationStore: try makeTestConcentration(), currentContext: { context }, persistence: persistence)
     service.refreshAuthorizationStatus()
     let written = try await service.save(batch: HealthImportPolicy.authorize(plan: plan, current: context))
     XCTAssertEqual(written, [sample])

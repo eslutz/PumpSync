@@ -83,8 +83,8 @@ final class DiagnosticPresentationTests: XCTestCase {
       "applicationLaunchMetrics": ["histogrammedTimeToFirstDraw": ["histogramValue": ["bucket0": ["bucketStart": "0 ms", "bucketEnd": "309 ms", "bucketCount": 1]]]],
       "rawHealthData": ["insulin": 12]
     ])
-    XCTAssertNotNil(report.windowStart)
-    XCTAssertEqual(report.windowEnd?.timeIntervalSince(report.windowStart!), 24 * 60 * 60)
+    let start = try XCTUnwrap(report.windowStart)
+    XCTAssertEqual(report.windowEnd?.timeIntervalSince(start), 24 * 60 * 60)
     XCTAssertEqual(report.measurements["Foreground time"], "15 sec")
     XCTAssertEqual(report.measurements["CPU time"], "1 sec")
     XCTAssertFalse(report.measurements.keys.contains { $0.localizedCaseInsensitiveContains("average") })
@@ -173,7 +173,7 @@ final class DiagnosticPresentationTests: XCTestCase {
 final class ProtectedNativeDiagnosticsTests: XCTestCase {
   func testFirstWriteFailureCanResumeMigrationWithoutRestarting() async throws {
     let suite = "RecoverDiagnostics.\(UUID())"
-    let defaults = UserDefaults(suiteName: suite)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: directory) }
     let legacy = NativeDiagnosticEntry(kind: .performance, title: "Preserve", summary: "legacy", appVersion: "1", buildNumber: "1")
@@ -194,7 +194,7 @@ final class ProtectedNativeDiagnosticsTests: XCTestCase {
 
   func testLegacyMigrationAndClearPreserveOtherStores() async throws {
     let suite = "ProtectedDiagnostics.\(UUID())"
-    let defaults = UserDefaults(suiteName: suite)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: directory) }
     let legacy = NativeDiagnosticEntry(kind: .performance, title: "Legacy", summary: "password=private-marker", appVersion: "1", buildNumber: "1")

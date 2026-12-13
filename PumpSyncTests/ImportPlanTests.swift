@@ -2,7 +2,7 @@ import XCTest
 @testable import PumpSync
 
 final class ImportPlanTests: XCTestCase {
-    private let context = ImportSessionSnapshot(accountId: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!, credentialRevision: 2, dataSourceMode: .tandemSource)
+    private let context = ImportSessionSnapshot(accountId: UUID(), credentialRevision: 2, dataSourceMode: .tandemSource)
     func testCapturedConcentrationConvertsInsulinExactlyOnceAndLeavesCarbohydratesUnchanged() throws {
         for (concentration, expected): (InsulinConcentration, Decimal) in [(.u100, 1.25), (.u200, 2.5), (.u500, 6.25)] {
             let plan = try ImportPlanner.makePlan(response: response([sample(value: 1.25), sample(id: "carbs", type: "nutrition.carbohydrates", unit: "g", value: 12)]), context: context, concentration: concentration)
@@ -75,7 +75,7 @@ final class ImportPlanTests: XCTestCase {
     }
 
     func testSyntheticPlanRemainsDisplayableButCannotAuthorizeHealth() throws {
-        let synthetic = ImportSessionSnapshot(accountId: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!, credentialRevision: 2, dataSourceMode: .syntheticDemo)
+        let synthetic = ImportSessionSnapshot(accountId: context.accountId, credentialRevision: 2, dataSourceMode: .syntheticDemo)
         let plan = try ImportPlanner.makePlan(response: response([sample()], source: .syntheticDemo), context: synthetic, concentration: .u100)
         XCTAssertEqual(plan.samples.count, 1)
         XCTAssertThrowsError(try HealthImportPolicy.authorize(plan: plan, current: synthetic))

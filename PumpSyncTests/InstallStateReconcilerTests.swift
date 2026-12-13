@@ -5,16 +5,16 @@ final class InstallStateReconcilerTests: XCTestCase {
   func testFreshInstallCleanupIsScopedToPumpSyncKeychainService() throws {
     let appKeychain = SecureKeychainStore(service: "dev.ericslutz.PumpSyncTests.app.\(UUID().uuidString)")
     let unrelatedKeychain = SecureKeychainStore(service: "dev.ericslutz.PumpSyncTests.other.\(UUID().uuidString)")
-    try appKeychain.writeData(Data("credential".utf8), account: "tandem-source-credentials")
-    try appKeychain.writeData(Data("validation".utf8), account: "tandem-source-credential-validation")
-    try unrelatedKeychain.writeData(Data("keep".utf8), account: "unrelated")
     defer {
       try? appKeychain.deleteAll()
       try? unrelatedKeychain.deleteAll()
     }
+    try appKeychain.writeData(Data("credential".utf8), account: "tandem-source-credentials")
+    try appKeychain.writeData(Data("validation".utf8), account: "tandem-source-credential-validation")
+    try unrelatedKeychain.writeData(Data("keep".utf8), account: "unrelated")
 
     let suite = "InstallStateReconcilerTests-\(UUID())"
-    let defaults = UserDefaults(suiteName: suite)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     _ = try InstallStateReconciler.reconcile(defaults: defaults, protectedDataAvailable: true) {
       try appKeychain.deleteAll()
@@ -27,7 +27,7 @@ final class InstallStateReconcilerTests: XCTestCase {
 
   func testFreshInstallClearsAppKeychainBeforeRecordingInstallationState() throws {
     let suiteName = "InstallStateReconcilerTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     defer { defaults.removePersistentDomain(forName: suiteName) }
     var cleanupCount = 0
 
@@ -45,7 +45,7 @@ final class InstallStateReconcilerTests: XCTestCase {
 
   func testMissingMarkerWhileLockedDefersCleanupAndDoesNotMarkInstallComplete() throws {
     let suite = "InstallStateReconcilerTests-\(UUID())"
-    let defaults = UserDefaults(suiteName: suite)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     XCTAssertThrowsError(try InstallStateReconciler.reconcile(defaults: defaults, protectedDataAvailable: false) {
       XCTFail("Locked launch must not delete saved credentials or the ledger key")

@@ -78,9 +78,9 @@ final class SyncHistoryOwnershipTests: XCTestCase {
     XCTAssertEqual(days.map(\.firstRow), [0, 1])
   }
 
-  func testSavedRecordsOutliveAttemptRetentionAndResetWithTheAccount() {
+  func testSavedRecordsOutliveAttemptRetentionAndResetWithTheAccount() throws {
     let suite = "SavedRecords.\(UUID())"
-    let defaults = UserDefaults(suiteName: suite)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let owner = TandemSyncOwner(accountId: UUID())
     let store = SyncMetadataStore(defaults: defaults)
@@ -97,9 +97,9 @@ final class SyncHistoryOwnershipTests: XCTestCase {
     XCTAssertEqual(store.metadata.initialImportRange, .startFromNow)
   }
 
-  func testInstallsFromBeforeSavedRecordsWasStoredKeepShowingHistory() {
+  func testInstallsFromBeforeSavedRecordsWasStoredKeepShowingHistory() throws {
     let suite = "SavedRecordsMigration.\(UUID())"
-    let defaults = UserDefaults(suiteName: suite)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let owner = #""owner":{"accountId":"\#(UUID().uuidString)"}"#
     defaults.set(Data(#"{"lastSampleCount":0,"lastImportedCount":0,"lastSuccessfulSyncAt":100,\#(owner)}"#.utf8), forKey: "sync-metadata")
@@ -108,9 +108,9 @@ final class SyncHistoryOwnershipTests: XCTestCase {
     XCTAssertFalse(SyncMetadataStore(defaults: defaults).metadata.hasSavedRecords)
   }
 
-  func testLegacyFailureWithoutOwnershipIsNeverAssignedToANewAccount() {
+  func testLegacyFailureWithoutOwnershipIsNeverAssignedToANewAccount() throws {
     let suite = "UnboundError.\(UUID())"
-    let defaults = UserDefaults(suiteName: suite)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     defaults.set(Data(#"{"lastSampleCount":0,"lastImportedCount":0,"lastErrorMessage":"Earlier failure"}"#.utf8), forKey: "sync-metadata")
     let store = SyncMetadataStore(defaults: defaults)
@@ -122,7 +122,7 @@ final class SyncHistoryOwnershipTests: XCTestCase {
   func testLegacyCursorMigrationBeforeAndAfterCredentialReplacementPreservesLiveLedgerAndPreferences() async throws {
     for replaceBeforeMigration in [false, true] {
       let suite = "HistoryMigration.\(UUID().uuidString)"
-      let defaults = UserDefaults(suiteName: suite)!
+      let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
       defer { defaults.removePersistentDomain(forName: suite) }
       let keychain = SecureKeychainStore(service: suite)
       defer { try? keychain.deleteAll() }
@@ -154,7 +154,7 @@ final class SyncHistoryOwnershipTests: XCTestCase {
 
   func testDurablyBoundCursorSurvivesRestartAndSameOwnerReconciliation() throws {
     let suite = "BoundHistory.\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let owner = TandemSyncOwner(accountId: UUID())
     let store = SyncMetadataStore(defaults: defaults)

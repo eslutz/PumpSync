@@ -6,7 +6,7 @@ final class SyncViewTests: XCTestCase {
   private let now = Date(timeIntervalSince1970: 1_800_000_000)
   private var utc: Calendar {
     var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+    calendar.timeZone = .gmt
     return calendar
   }
 

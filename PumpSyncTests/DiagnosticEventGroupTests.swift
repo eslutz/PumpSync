@@ -46,12 +46,13 @@ final class DiagnosticEventGroupTests: XCTestCase {
         XCTAssertFalse(DiagnosticPresentation.export(legacy).contains("secret-marker"))
     }
 
-    func testCountOrderDoesNotInventDispositions() {
+    func testCountOrderDoesNotInventDispositions() throws {
         var attempt = SyncAttempt(operationID: UUID(), trigger: .manual, startedAt: Date(), stage: .terminal, outcome: .completed)
         attempt.returnedCount = 10
         attempt.importedCount = 12
         let entry = DiagnosticEntry(source: .sync, severity: .info, title: "Owned sync attempt", message: nil, syncAttempt: attempt)
-        XCTAssertEqual(DiagnosticPresentation.summary(for: entry), "10 records received · 12 samples saved")
-        XCTAssertFalse(DiagnosticPresentation.summary(for: entry)!.contains("duplicate"))
+        let summary = try XCTUnwrap(DiagnosticPresentation.summary(for: entry))
+        XCTAssertEqual(summary, "10 records received · 12 samples saved")
+        XCTAssertFalse(summary.contains("duplicate"))
     }
 }

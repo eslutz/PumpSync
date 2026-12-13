@@ -380,7 +380,7 @@ final class ImportedSampleLedgerTests: XCTestCase {
     // Seed the existing ledger so this test isolates pruning from hashing.
     let defaultsKey = "imported-sample-ledger"
     let name = "LedgerPrune.\(UUID())"
-    let defaults = UserDefaults(suiteName: name)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
     let keychain = SecureKeychainStore(service: name)
     defer {
       try? keychain.deleteAll()
@@ -407,7 +407,7 @@ final class ImportedSampleLedgerTests: XCTestCase {
   func testDigestsRemainCompatibleWithThePreviousRelease() async throws {
     let name = "LedgerCompatibility.\(UUID())"
     let keychain = SecureKeychainStore(service: name)
-    let defaults = UserDefaults(suiteName: name)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
     defer {
       try? keychain.deleteAll()
       defaults.removePersistentDomain(forName: name)
@@ -428,7 +428,7 @@ final class ImportedSampleLedgerTests: XCTestCase {
   func testLostDeviceKeyDoesNotSilentlyReplaceTheLedgerOnRelaunch() async throws {
     let name = "LedgerMissingKey.\(UUID())"
     let keychain = SecureKeychainStore(service: name)
-    let defaults = UserDefaults(suiteName: name)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
     defer {
       try? keychain.deleteAll()
       defaults.removePersistentDomain(forName: name)
@@ -460,7 +460,7 @@ final class ImportedSampleLedgerTests: XCTestCase {
   func testInvalidDigestDoesNotPassAsAnEmptyOrPartialLedger() async throws {
     let name = "MalformedLedger.\(UUID())"
     let keychain = SecureKeychainStore(service: name)
-    let defaults = UserDefaults(suiteName: name)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
     defer {
       try? keychain.deleteAll()
       defaults.removePersistentDomain(forName: name)
@@ -485,7 +485,7 @@ final class ImportedSampleLedgerTests: XCTestCase {
   func testDamagedTimestampCannotHideOtherDeduplicationEntries() async throws {
     let name = "LedgerTest.\(UUID())"
     let keychain = SecureKeychainStore(service: name)
-    let defaults = UserDefaults(suiteName: name)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
     defer {
       try? keychain.deleteAll()
       defaults.removePersistentDomain(forName: name)
@@ -506,7 +506,7 @@ final class ImportedSampleLedgerTests: XCTestCase {
   func testUndecodableLedgerAndTruncatedKeyPreserveExistingDataAndStopImports() async throws {
     let name = "LedgerTest.\(UUID())"
     let keychain = SecureKeychainStore(service: name)
-    let defaults = UserDefaults(suiteName: name)!
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
     defer {
       try? keychain.deleteAll()
       defaults.removePersistentDomain(forName: name)
