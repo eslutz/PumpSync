@@ -1,3 +1,4 @@
+#if DEBUG
 import Foundation
 
 enum AppLaunchEnvironment {
@@ -22,7 +23,6 @@ enum AppLaunchEnvironment {
     ProcessInfo.processInfo.arguments.contains("--pumpsync-screenshot-initial-sync")
   }
 
-#if DEBUG
   static var screenshotPreviewState: String? {
     let arguments = ProcessInfo.processInfo.arguments
     guard isScreenshotMode, let index = arguments.firstIndex(of: "--pumpsync-screenshot-preview"),
@@ -30,5 +30,5 @@ enum AppLaunchEnvironment {
     let state = arguments[index + 1]
     return ["loading", "empty", "populated"].contains(state) ? state : nil
   }
-#endif
 }
+#endif
