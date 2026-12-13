@@ -94,6 +94,17 @@ enum BackgroundExecutionDeadline {
   }
 }
 
+protocol BackgroundRefreshTask: AnyObject {
+  func installExpirationHandler(_ handler: @escaping @Sendable () -> Void)
+  func setTaskCompleted(success: Bool)
+}
+
+extension BGTask: BackgroundRefreshTask {
+  func installExpirationHandler(_ handler: @escaping @Sendable () -> Void) {
+    expirationHandler = handler
+  }
+}
+
 @MainActor
 final class BackgroundSyncScheduler {
   private let identifier: String
@@ -197,42 +208,46 @@ final class BackgroundSyncScheduler {
     }
   }
 
-  private func handle(task: BGTask, handler: @escaping @Sendable (SyncExecutionLease) async -> Bool) {
+  @discardableResult
+  func handle(task: sending any BackgroundRefreshTask,
+              handler: @escaping @Sendable (SyncExecutionLease) async -> Bool) -> Task<Void, Never> {
     updateSchedule(trigger: "taskLaunch")
 
     let onEvent = onEvent
     let startedAt = Date()
-    // BGTask isn't Sendable, but setTaskCompleted(success:) is documented as
-    // safe to call from any thread — that's the whole point of the method.
-    // Box it so it can cross into the unstructured Task below without the
-    // compiler needing (and being unable) to verify BGTask's own safety.
-    let taskBox = UncheckedSendableBox(value: task)
-    let hasCompleted = Mutex(false)
-    // A local nested func isn't inferred @Sendable even when its captures
-    // are, so this is called from both the Task body and expirationHandler
-    // below as an explicitly @Sendable closure instead.
-    let complete: @Sendable (Bool, Bool) -> Void = { success, cancelled in
-      let shouldComplete = hasCompleted.withLock { completed in
-        guard !completed else {
-          return false
-        }
-        completed = true
-        return true
-      }
+    let executionTimeout = executionTimeout
+    let budget = Double(executionTimeout.components.seconds) + Double(executionTimeout.components.attoseconds) / 1e18
+    let lease = SyncExecutionLease(kind: .background, deadline: startedAt.addingTimeInterval(budget))
 
-      if shouldComplete {
-        let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1_000)
-        onEvent?(
-          success ? "Background sync task completed" : "Background sync task failed",
-          "build=\(BackgroundSyncDiagnostics.buildNumber) elapsedMs=\(elapsedMs) cancelled=\(cancelled)"
-        )
-        taskBox.value.setTaskCompleted(success: success)
-      }
+    // Expiration can arrive before the worker exists. Revoke permission
+    // immediately, then cancel the worker if registration has finished.
+    let cancellation = Mutex<(@Sendable () -> Void)?>(nil)
+    task.installExpirationHandler {
+      lease.revoke()
+      let cancel = cancellation.withLock { $0 }
+      cancel?()
+      let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1_000)
+      onEvent?("Background sync task expired", "build=\(BackgroundSyncDiagnostics.buildNumber) elapsedMs=\(elapsedMs)")
     }
 
-    let executionTimeout = executionTimeout
-    let lease = SyncExecutionLease(kind: .background, deadline: startedAt.addingTimeInterval(Double(executionTimeout.components.seconds) + Double(executionTimeout.components.attoseconds) / 1e18))
-    let work = Task {
+    // Only the winner of the race between expiration and normal completion
+    // can take the task. Release the lock before notifying the system.
+    let pending = Mutex<(any BackgroundRefreshTask)?>(task)
+    let complete: @Sendable (Bool, Bool) -> Void = { success, cancelled in
+      let finished = pending.withLock { task -> sending (any BackgroundRefreshTask)? in
+        defer { task = nil }
+        return task
+      }
+      guard let finished else { return }
+      let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1_000)
+      onEvent?(
+        success ? "Background sync task completed" : "Background sync task failed",
+        "build=\(BackgroundSyncDiagnostics.buildNumber) elapsedMs=\(elapsedMs) cancelled=\(cancelled)"
+      )
+      finished.setTaskCompleted(success: success)
+    }
+
+    let work = Task { @MainActor in
       let outcome = await BackgroundExecutionDeadline.run(timeout: executionTimeout, lease: lease) {
         await handler(lease)
       }
@@ -253,13 +268,14 @@ final class BackgroundSyncScheduler {
       }
     }
 
-    task.expirationHandler = {
-      lease.revoke()
+    let cancel: @Sendable () -> Void = {
       work.cancel()
-      let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1_000)
-      onEvent?("Background sync task expired", "build=\(BackgroundSyncDiagnostics.buildNumber) elapsedMs=\(elapsedMs)")
       complete(false, true)
     }
+    cancellation.withLock { $0 = cancel }
+    // The main-actor worker cannot start until this method returns.
+    if !lease.isValid { cancel() }
+    return work
   }
 
   private func observeBackgroundRefreshStatusChanges() {
@@ -287,8 +303,4 @@ final class BackgroundSyncScheduler {
       isLowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled
     )
   }
-}
-
-private struct UncheckedSendableBox<Value>: @unchecked Sendable {
-  let value: Value
 }

@@ -7,6 +7,66 @@ final class BackgroundSyncSchedulerTests: XCTestCase {
   private let identifier = "fixture.refresh"
   private let other = PendingRefresh(identifier: "other", earliestBeginDate: nil)
 
+  func testCompletedRefreshReportsOneResultEvenIfExpirationArrivesLate() async throws {
+    let scheduler = BackgroundSyncScheduler(identifier: identifier, shouldSchedule: { false }, client: RefreshClientStub())
+    for result in [true, false] {
+      let task = RefreshTaskStub()
+      let work = scheduler.handle(task: task) { _ in result }
+      let expire = try XCTUnwrap(task.expire)
+      await work.value
+      expire()
+      XCTAssertEqual(task.results, [result])
+    }
+  }
+
+  func testExpirationDuringRegistrationCannotStartWorkOrLoseCompletion() async {
+    let scheduler = BackgroundSyncScheduler(identifier: identifier, shouldSchedule: { false }, client: RefreshClientStub())
+    let task = RefreshTaskStub(expiresImmediately: true)
+    let started = Mutex(false)
+    let work = scheduler.handle(task: task) { _ in
+      started.withLock { $0 = true }
+      return true
+    }
+    XCTAssertEqual(task.results, [false])
+    await work.value
+    XCTAssertFalse(started.withLock { $0 })
+    XCTAssertEqual(task.results, [false])
+  }
+
+  func testExpirationRevokesActiveLeaseAndFinishesBeforeAStalledRequestCanSucceed() async throws {
+    let scheduler = BackgroundSyncScheduler(identifier: identifier, shouldSchedule: { false }, client: RefreshClientStub())
+    let task = RefreshTaskStub()
+    let active = Mutex<SyncExecutionLease?>(nil)
+    let work = scheduler.handle(task: task) { lease in
+      active.withLock { $0 = lease }
+      try? await Task.sleep(for: .seconds(10))
+      return true
+    }
+    let deadline = ContinuousClock.now + .seconds(3)
+    while active.withLock({ $0 == nil }), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(1)) }
+    let lease = try XCTUnwrap(active.withLock { $0 })
+    XCTAssertTrue(lease.isValid)
+    let expire = try XCTUnwrap(task.expire)
+    await Task.detached { expire() }.value
+    XCTAssertFalse(lease.isValid)
+    await work.value
+    XCTAssertEqual(task.results, [false])
+  }
+
+  func testLocalExecutionBudgetEndsTheSystemTaskOnce() async throws {
+    let scheduler = BackgroundSyncScheduler(identifier: identifier, shouldSchedule: { false },
+      client: RefreshClientStub(), executionTimeout: .milliseconds(20))
+    let task = RefreshTaskStub()
+    let work = scheduler.handle(task: task) { _ in
+      try? await Task.sleep(for: .seconds(10))
+      return true
+    }
+    let expire = try XCTUnwrap(task.expire)
+    await work.value
+    expire()
+    XCTAssertEqual(task.results, [false])
+  }
+
   func testNoRefreshDuringSetupAndOnlyOwnRequestIsCancelledAtDisconnect() async {
     let client = RefreshClientStub()
     let scheduler = BackgroundSyncScheduler(identifier: identifier, shouldSchedule: { false }, client: client)
@@ -59,6 +119,27 @@ final class BackgroundSyncSchedulerTests: XCTestCase {
     await scheduler.updateSchedule(trigger: "appBackground").value
     XCTAssertEqual(failures.withLock { $0 }, 1)
     XCTAssertEqual(client.requests, [.init(identifier: identifier, earliestBeginDate: nil)])
+  }
+}
+
+private final class RefreshTaskStub: BackgroundRefreshTask, Sendable {
+  private let expiration = Mutex<(@Sendable () -> Void)?>(nil)
+  private let completions = Mutex<[Bool]>([])
+  private let expiresImmediately: Bool
+
+  init(expiresImmediately: Bool = false) { self.expiresImmediately = expiresImmediately }
+
+  var expire: (@Sendable () -> Void)? { expiration.withLock { $0 } }
+  var results: [Bool] { completions.withLock { $0 } }
+
+  func installExpirationHandler(_ handler: @escaping @Sendable () -> Void) {
+    expiration.withLock { $0 = handler }
+    if expiresImmediately { handler() }
+  }
+
+  func setTaskCompleted(success: Bool) {
+    expiration.withLock { $0 = nil }
+    completions.withLock { $0.append(success) }
   }
 }
 
