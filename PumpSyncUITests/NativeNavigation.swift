@@ -50,6 +50,10 @@ extension XCUIApplication {
     form(header: "PreviewSafetyNotice", rowPrefix: "InspectionRecord-")
   }
 
+  var settingsList: XCUIElement {
+    form(header: "TandemAccountLink", rowPrefix: "DeveloperLink")
+  }
+
   /// Locate the correct pane by its contents. A list can recycle its header
   /// as it scrolls, or create the first row only after the user scrolls.
   private func form(header: String, rowPrefix: String) -> XCUIElement {

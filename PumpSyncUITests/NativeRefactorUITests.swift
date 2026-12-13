@@ -117,8 +117,8 @@ final class NativeRefactorUITests: XCTestCase {
 
         // Form rows move when text grows. Check the actual text and final
         // line after scrolling, even if the old frame is now offscreen.
-        func verify(_ element: XCUIElement, _ name: String, minimumLine: CGFloat) {
-            revealEnd(of: element, in: app, minimumVisibleHeight: minimumLine)
+        func verify(_ element: XCUIElement, _ name: String, minimumLine: CGFloat, scrolling list: XCUIElement? = nil) {
+            revealEnd(of: element, in: app, minimumVisibleHeight: minimumLine, scrolling: list)
             XCTAssertGreaterThanOrEqual(ceil(element.frame.height), ceil(minimumLine * 0.85))
             print("CORE_TYPOGRAPHY \(name) frame=\(element.frame) label=\(element.label)")
             capture("native-type-" + name, app: app)
@@ -147,7 +147,7 @@ final class NativeRefactorUITests: XCTestCase {
         assertReadableText("Applies to future imports only. Your pump settings don’t change.",
             app: app, bodyLineHeight: footnote, evidenceName: "native-type-future-imports")
         back(app)
-        verify(app.staticTexts["Help"].firstMatch, "help", minimumLine: footnote)
+        verify(app.staticTexts["Help"].firstMatch, "help", minimumLine: footnote, scrolling: app.settingsList)
         open("DataHandlingLink", app: app)
         let privacy = app.descendants(matching: .any)["DataHandlingPrivacyPolicy"].firstMatch
         verify(privacy, "privacy", minimumLine: body)
@@ -157,7 +157,7 @@ final class NativeRefactorUITests: XCTestCase {
         assertReadableText("Share app and sync diagnostics for troubleshooting. Pump records and sign-in details are excluded.",
             app: app, bodyLineHeight: footnote, evidenceName: "native-type-privacy-note")
         back(app)
-        verify(app.staticTexts["AppVersionFooter"], "version", minimumLine: footnote)
+        verify(app.staticTexts["AppVersionFooter"], "version", minimumLine: footnote, scrolling: app.settingsList)
     }
 
     func testNativeTypographyAndFinalContentFollowSystemTextSize() {
@@ -328,7 +328,7 @@ final class NativeRefactorUITests: XCTestCase {
     }
 
     private func revealEnd(of element: XCUIElement, in app: XCUIApplication, minimumVisibleHeight: CGFloat,
-                           above pinnedAction: XCUIElement? = nil) {
+                           above pinnedAction: XCUIElement? = nil, scrolling list: XCUIElement? = nil) {
         if let pinnedAction { XCTAssertTrue(pinnedAction.waitForExistence(timeout: 5)) }
         // A paragraph can be taller than a compact screen at maximum text size.
         // Verify its final line is reachable rather than requiring the entire
@@ -367,12 +367,14 @@ final class NativeRefactorUITests: XCTestCase {
                     dy: 0.5 + (distanceToEnd < 0 ? distance : -distance)))
                 start.press(forDuration: 0.05, thenDragTo: finish, withVelocity: .slow, thenHoldForDuration: 0.1)
             } else {
-                app.swipeUp()
+                // A footer can be absent from the tree until its own list scrolls.
+                // A swipe at the window center moves the detail in split Settings.
+                (list ?? app).swipeUp()
             }
         }
         attachText(app.debugDescription, named: "unreachable-final-line-hierarchy")
         capture("unreachable-final-line", app: app)
-        XCTFail("Could not reveal the final line of \(element.label)")
+        XCTFail("Could not reveal the final line of \(element)")
     }
 
     private func open(_ identifier: String, app: XCUIApplication) {
