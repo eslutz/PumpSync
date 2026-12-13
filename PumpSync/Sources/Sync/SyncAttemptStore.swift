@@ -65,9 +65,20 @@ struct SyncAttempt: Codable, Equatable {
 @Observable
 final class SyncAttemptStore {
   private struct State: Codable {
-    var history: [SyncAttempt] = []
-    // Earlier releases stored the active operation alongside completed history.
-    var active: SyncAttempt?
+    let history: [SyncAttempt]
+    let active: SyncAttempt?
+
+    init(history: [SyncAttempt] = []) {
+      self.history = history
+      active = nil
+    }
+
+    init(from decoder: Decoder) throws {
+      let values = try decoder.container(keyedBy: CodingKeys.self)
+      history = try values.decode([StoredDiagnostic<SyncAttempt>].self, forKey: .history).compactMap(\.value)
+      // Earlier releases stored the active operation alongside completed history.
+      active = try? values.decodeIfPresent(SyncAttempt.self, forKey: .active)
+    }
   }
 
   private static let key = "sync-attempt-history-v1"

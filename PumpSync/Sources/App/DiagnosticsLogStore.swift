@@ -48,6 +48,16 @@ enum DiagnosticsRedactor {
   }
 }
 
+/// Only for independent, local diagnostic rows. Discard an unreadable row
+/// as a unit so no detail can survive without its original ownership fields.
+struct StoredDiagnostic<Record: Decodable>: Decodable {
+  let value: Record?
+
+  init(from decoder: Decoder) {
+    value = try? Record(from: decoder)
+  }
+}
+
 struct DiagnosticEntry: Identifiable, Equatable, Codable {
   let id: UUID
   let timestamp: Date
@@ -232,14 +242,13 @@ final class DiagnosticsLogStore {
   private static func load(defaults: UserDefaults) -> [DiagnosticEntry] {
     guard
       let data = defaults.data(forKey: defaultsKey),
-      let entries = try? JSONDecoder().decode([DiagnosticEntry].self, from: data)
+      let rows = try? JSONDecoder().decode([StoredDiagnostic<DiagnosticEntry>].self, from: data)
     else {
       return []
     }
 
-    // Decoding uses the same sanitizing initializer as new entries. Rewrite
-    // legacy data only when redaction or the retention limit changes it.
-    let sanitized = Array(entries.prefix(maxEntries))
+    // A malformed neighbor must not bypass redaction of the retained rows.
+    let sanitized = Array(rows.lazy.compactMap(\.value).prefix(maxEntries))
     if let cleaned = encoded(sanitized), cleaned != data {
       defaults.set(cleaned, forKey: defaultsKey)
     }

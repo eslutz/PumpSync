@@ -34,6 +34,23 @@ final class DiagnosticsLogStoreTests: XCTestCase {
     }
   }
 
+  func testOneUnreadableEventCannotPreventOtherEntriesFromBeingRedacted() throws {
+    let suite = "RetainedEvents.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let old = #"{"id":"11111111-1111-1111-1111-111111111111","timestamp":0,"source":"Sync","severity":"Info","title":"Old","message":"password=old-marker"}"#
+    let invalid = #"{"id":"22222222-2222-2222-2222-222222222222","timestamp":1,"source":"Pump Credentials","severity":"Info","title":"Unreadable","historyScopeID":false,"message":"unknown-marker"}"#
+    let recent = #"{"id":"33333333-3333-3333-3333-333333333333","timestamp":2,"source":"Sync","severity":"Info","title":"Recent","message":"password=recent-marker"}"#
+    defaults.set(Data("[\(recent),\(invalid),\(old)]".utf8), forKey: "diagnostics-log")
+    let log = DiagnosticsLogStore(defaults: defaults)
+    XCTAssertEqual(log.entries.map(\.title), ["Recent", "Old"])
+    XCTAssertTrue(log.entries.filter { $0.isVisible(in: nil) }.isEmpty)
+    XCTAssertTrue(log.entries.allSatisfy { $0.message == "password=[redacted-secret]" })
+    let persisted = try XCTUnwrap(defaults.data(forKey: "diagnostics-log"))
+    XCTAssertFalse(String(decoding: persisted, as: UTF8.self).contains("-marker"))
+    XCTAssertEqual(DiagnosticsLogStore(defaults: defaults).entries, log.entries)
+  }
+
   func testStructuredSyncLogKeepsOneCopyAndExportsTheSameDetailsAfterUpgrade() throws {
     let suite = "StructuredSyncLog.\(UUID())"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

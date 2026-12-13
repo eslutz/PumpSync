@@ -77,6 +77,26 @@ final class SyncAttemptStoreTests: XCTestCase {
     XCTAssertNil(defaults.object(forKey: "sync-attempt-active-v1"))
   }
 
+  func testOneUnreadableAttemptDoesNotDiscardOtherOutcomesOrAnInterruptedCheckpoint() throws {
+    let suite = "PartialHistory.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let now = Date(timeIntervalSince1970: 1_000_000)
+    let finished = SyncAttempt(operationID: UUID(), trigger: .manual, startedAt: now,
+                               stage: .terminal, outcome: .completed, historyScopeID: UUID())
+    let pending = SyncAttempt(operationID: UUID(), trigger: .background, startedAt: now,
+                              stage: .updatingHealth, historyScopeID: UUID())
+    let valid = String(decoding: try JSONEncoder().encode(finished), as: UTF8.self)
+    let active = String(decoding: try JSONEncoder().encode(pending), as: UTF8.self)
+    let history = #"{"history":[{"stage":"unknown"},\#(valid)],"active":\#(active)}"#
+    defaults.set(Data(history.utf8), forKey: "sync-attempt-history-v1")
+    let store = SyncAttemptStore(defaults: defaults, now: now)
+    XCTAssertEqual(store.history.map(\.operationID), [pending.operationID, finished.operationID])
+    XCTAssertEqual(store.history.first?.outcome, .interrupted)
+    XCTAssertEqual(store.history.last, finished)
+    XCTAssertEqual(SyncAttemptStore(defaults: defaults, now: now).history, store.history)
+  }
+
   func testUpgradeRecoversAnInterruptedAttemptInCombinedHistoryExactlyOnce() throws {
     struct PreviousState: Encodable {
       let history: [SyncAttempt]
