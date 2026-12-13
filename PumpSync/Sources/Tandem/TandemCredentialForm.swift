@@ -108,7 +108,10 @@ struct TandemCredentialForm: View {
         }
       } content: {
         if showsSavedAccount {
-          Section { savedAccountSummary }
+          Section {
+            connectionStatus
+            accountDetails
+          }
           Section {
             Button("Change sign-in") { beginEditing(.setup) }
               .disabled(accountActionsDisabled)
@@ -146,15 +149,18 @@ struct TandemCredentialForm: View {
     }
   }
 
-  private var savedAccountSummary: some View {
-    SavedTandemAccountSummary(username: draft.baselineUsername, region: draft.baselineRegion,
-                              isConnected: services.credentialStore.hasValidatedCredentials)
+  private var connectionStatus: some View {
+    TandemConnectionStatus(isConnected: services.credentialStore.hasValidatedCredentials)
+  }
+
+  private var accountDetails: some View {
+    TandemAccountDetails(username: draft.baselineUsername, region: draft.baselineRegion)
   }
 
   private var savedAccountScreen: some View {
     Form {
       Section {
-        savedAccountSummary
+        connectionStatus
         NavigationLink(value: SettingsStackItem.route(.manageTandemConnection)) {
           Text("Manage connection")
             .font(.body)
@@ -167,6 +173,7 @@ struct TandemCredentialForm: View {
             .foregroundStyle(Color.secondaryText)
         }
       }
+      Section { accountDetails }
     }
   }
 
@@ -327,10 +334,8 @@ struct TandemCredentialForm: View {
   }
 }
 
-private struct SavedTandemAccountSummary: View {
-  let username: String
-  let region: TandemRegion
-  var isConnected = true
+private struct TandemConnectionStatus: View {
+  let isConnected: Bool
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -343,6 +348,14 @@ private struct SavedTandemAccountSummary: View {
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityIdentifier("TandemConnectionStatus")
     }
+  }
+}
+
+private struct TandemAccountDetails: View {
+  let username: String
+  let region: TandemRegion
+
+  var body: some View {
     TandemAccountEmail(username: username)
     LabeledContent("Region") {
       Text(region.title)
@@ -375,7 +388,11 @@ struct TandemAccountEmail: View {
 #Preview("Saved Tandem account") {
   NavigationStack {
     Form {
-      Section { SavedTandemAccountSummary(username: "demo@example.com", region: .us) }
+      Section {
+        TandemConnectionStatus(isConnected: true)
+        NavigationLink("Manage connection", value: SettingsStackItem.route(.manageTandemConnection))
+      }
+      Section { TandemAccountDetails(username: "demo@example.com", region: .us) }
     }
     .navigationTitle("Tandem account")
   }

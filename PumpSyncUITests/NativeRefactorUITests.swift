@@ -212,16 +212,6 @@ final class NativeRefactorUITests: XCTestCase {
                     if issue.auditType == .contrast, let element,
                         self.verifyRenderedSettingsSidebarContrast(element, in: app) { return true }
                     let version = ProcessInfo.processInfo.operatingSystemVersion
-                    // Both runtimes flag this specific node. The typography test independently
-                    // checks its growth and final line at accessibility sizes.
-                    if version.majorVersion == 27, [0, 2].contains(version.minorVersion),
-                        screen == "Tandem", issue.auditType == .dynamicType,
-                        issue.detailedDescription == "User will not be able to change the font size of this SwiftUI.AccessibilityNode",
-                        let element, element.exists, element.elementType == .staticText,
-                        element.label == "Manage connection",
-                        app.buttons["ManageTandemConnection"].exists {
-                        return true
-                    }
                     if version.majorVersion == 26, version.minorVersion == 5,
                         screen == "Performance", issue.auditType == .contrast,
                         let element, element.exists, element.elementType == .staticText,
