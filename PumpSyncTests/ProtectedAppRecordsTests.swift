@@ -118,6 +118,58 @@ final class ProtectedAppRecordsTests: XCTestCase {
         XCTAssertNil(defaults.data(forKey: log))
     }
 
+    func testInterruptedMigrationRemovesOnlyIdenticalPlaintextCopies() throws {
+        let (defaults, keychain) = try isolatedStorage()
+        let records = try open(defaults, keychain)
+        records.set("u500", forKey: .concentration)
+        records.set(true, forKey: .accountReview)
+        records.set(Data([1, 2]), forKey: .metadata)
+        let keys: [AppRecordKey] = [.concentration, .accountReview, .metadata]
+        let before = try keys.map {
+            try XCTUnwrap(defaults.dictionary(forKey: $0.protectedName) as? [String: Data])
+        }
+        defaults.removeObject(forKey: "private-app-records-protected-v1")
+        defaults.set("u500", forKey: choice)
+        defaults.set(true, forKey: AppRecordKey.accountReview.rawValue)
+        defaults.set(Data([1, 2]), forKey: metadata)
+        let restored = try open(defaults, keychain)
+        XCTAssertEqual(restored.object(forKey: .concentration) as? String, "u500")
+        XCTAssertEqual(restored.object(forKey: .accountReview) as? Bool, true)
+        XCTAssertEqual(restored.data(forKey: .metadata), Data([1, 2]))
+        for (key, box) in zip(keys, before) {
+            XCTAssertNil(defaults.object(forKey: key.rawValue))
+            XCTAssertEqual(defaults.dictionary(forKey: key.protectedName) as? [String: Data], box)
+        }
+    }
+
+    func testInterruptedMigrationPreservesConflictingChoicesAndHistoryForRecovery() throws {
+        let (defaults, keychain) = try isolatedStorage()
+        let records = try open(defaults, keychain)
+        records.set("u500", forKey: .concentration)
+        records.set(Data([3]), forKey: .history)
+        let original = try XCTUnwrap(defaults.dictionary(forKey: AppRecordKey.concentration.protectedName) as? [String: Data])
+        // An older version may change settings after the protected copy is
+        // written, but before migration removes the plaintext and marks success.
+        let marker = "private-app-records-protected-v1"
+        defaults.removeObject(forKey: marker)
+        defaults.set("u100", forKey: choice)
+        defaults.set(Data([7]), forKey: metadata)
+        XCTAssertThrowsError(try open(defaults, keychain))
+        XCTAssertEqual(defaults.string(forKey: choice), "u100")
+        XCTAssertEqual(defaults.dictionary(forKey: AppRecordKey.concentration.protectedName) as? [String: Data], original)
+        XCTAssertNil(defaults.object(forKey: marker))
+        XCTAssertEqual(defaults.data(forKey: metadata), Data([7]))
+        XCTAssertNil(defaults.object(forKey: AppRecordKey.metadata.protectedName))
+
+        defaults.set("u500", forKey: choice)
+        defaults.set(Data([4]), forKey: AppRecordKey.history.rawValue)
+        XCTAssertThrowsError(try open(defaults, keychain))
+        XCTAssertEqual(defaults.string(forKey: choice), "u500")
+        XCTAssertEqual(defaults.data(forKey: AppRecordKey.history.rawValue), Data([4]))
+        XCTAssertEqual(records.data(forKey: .history), Data([3]))
+        XCTAssertNil(defaults.object(forKey: marker))
+    }
+
     func testMalformedOrUnknownEnvelopePreservesEveryOtherFieldDuringMigration() throws {
         let (defaults, keychain) = try isolatedStorage()
         _ = try open(defaults, keychain)

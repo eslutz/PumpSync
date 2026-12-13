@@ -145,11 +145,18 @@ private struct RecordCipher: Sendable {
         var changes: [(AppRecordKey, [String: Data])] = []
         var legacy: [AppRecordKey] = []
         for name in AppRecordKey.allCases {
-            let stored = defaults.object(forKey: name.protectedName)
-            if let stored { _ = try cipher.unseal(stored, name: name) }
+            let verified = try defaults.object(forKey: name.protectedName).map {
+                try cipher.unseal($0, name: name)
+            }
             guard let value = defaults.object(forKey: name.rawValue) else { continue }
             if migrating {
-                if stored == nil {
+                if let verified {
+                    // A crash can leave both copies. A later change by an
+                    // older build makes the current choice unknowable.
+                    guard let previous = verified as? NSObject, previous.isEqual(value) else {
+                        throw Failure.cannotVerify
+                    }
+                } else {
                     changes.append((name, try cipher.seal(value, name: name)))
                 }
             } else if !isUnusedLegacyField(name, value) {
