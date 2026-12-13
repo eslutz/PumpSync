@@ -24,6 +24,9 @@ final class ImportPreviewTests: XCTestCase {
             let coveredBlue = try pixels(.blue, .background, scheme)
             XCTAssertNotEqual(activeRed, activeBlue)
             XCTAssertEqual(coveredRed, coveredBlue, "Background must conceal all of the screen")
+            // The switcher can show the scene before it ever reaches the background.
+            XCTAssertEqual(try pixels(.red, .inactive, scheme), coveredRed)
+            XCTAssertEqual(try pixels(.blue, .inactive, scheme), coveredBlue)
             XCTAssertNotEqual(coveredRed, activeRed)
             XCTAssertEqual(try pixels(.red, .active, scheme), activeRed)
         }
