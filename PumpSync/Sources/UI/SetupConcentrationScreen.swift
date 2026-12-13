@@ -8,7 +8,7 @@ struct SetupConcentrationScreen: View {
   let showConversion: () -> Void
   let finish: () -> Void
 
-  private var current: InsulinConcentration { selection ?? services.insulinConcentrationStore.concentration }
+  private var current: InsulinConcentration? { selection ?? services.insulinConcentrationStore.concentration }
 
   var body: some View {
     SetupStepLayout {
@@ -45,9 +45,11 @@ struct SetupConcentrationScreen: View {
       .listSectionSpacing(.compact)
     } actions: {
       SetupPrimaryButton(title: String(localized: "Continue")) {
+        guard let current else { return }
         services.insulinConcentrationStore.confirm(current)
         finish()
       }
+      .disabled(current == nil)
       .accessibilityIdentifier("ConfirmConcentrationButton")
     }
     .alert(

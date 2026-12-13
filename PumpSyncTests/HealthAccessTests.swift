@@ -16,6 +16,23 @@ final class HealthAccessTests: XCTestCase {
     XCTAssertEqual(store.concentration, .u100)
   }
 
+  func testUnrecognizedStoredConcentrationNeedsAChoiceEvenAfterRelaunch() throws {
+    let name = "InsulinConcentrationTests-\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+
+    for value in ["unknown", "", 300, ["invalid"]] as [Any] {
+      defaults.set(value, forKey: "insulinConcentration")
+      let store = InsulinConcentrationStore(defaults: defaults)
+      XCTAssertFalse(store.isConfirmed)
+      XCTAssertNil(store.concentration, "An unreadable choice must never silently become U-100")
+      XCTAssertNil(InsulinConcentrationStore(defaults: defaults).concentration)
+      store.confirm(.u100)
+      XCTAssertTrue(InsulinConcentrationStore(defaults: defaults).isConfirmed)
+      XCTAssertEqual(InsulinConcentrationStore(defaults: defaults).concentration, .u100)
+    }
+  }
+
   func testInsulinConcentrationScalesInsulinForAppleHealth() {
     XCTAssertEqual(InsulinConcentration.u100.appleHealthValue(forPumpReportedValue: 1.25), 1.25)
     XCTAssertEqual(InsulinConcentration.u200.appleHealthValue(forPumpReportedValue: 1.25), 2.5)

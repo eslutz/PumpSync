@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum SyncDestination: Hashable { case reconnect, connect, health, insulinConversion, details(RecentSync.ID) }
+enum SyncDestination: Hashable { case reconnect, connect, health, concentration, insulinConversion, details(RecentSync.ID) }
 
 struct SyncView: View {
   @Environment(AppServices.self) private var services
@@ -44,6 +44,7 @@ struct SyncView: View {
         let available = setupStep(lastSuccess: lastSuccess, state: state) ?? .tandem
         TandemCredentialForm(setupProgress: setupProgress(for: .tandem, available: available))
       case .health: HealthAccessView()
+      case .concentration: InsulinConcentrationView(conversion: SyncDestination.insulinConversion)
       case .insulinConversion: InsulinConversionExplanation()
       case .details(let id): SyncDetailsView(id: id)
       }
@@ -95,7 +96,14 @@ struct SyncView: View {
 
   @ViewBuilder
   private func statusSection(_ status: SyncHomeStatus?, health: HealthAccessSummary) -> some View {
-    if let status {
+    if services.insulinConcentrationStore.concentration == nil {
+      Section {
+        SetupNotice(tone: .warning, title: String(localized: "Syncing is paused"),
+                    message: String(localized: "PumpSync couldn’t read your saved insulin concentration."))
+        NavigationLink("Choose insulin concentration", value: SyncDestination.concentration)
+          .accessibilityIdentifier("ReviewConcentration")
+      }
+    } else if let status {
       Section {
         SyncStatusCard(status: status, dependencies: status.showsDependencies ? dependencies(for: status, health: health) : [])
         if let action = status.action {
@@ -132,13 +140,14 @@ struct SyncView: View {
   }
 
   private func dependencies(for status: SyncHomeStatus, health: HealthAccessSummary) -> [SyncDependency] {
+    guard let concentration = services.insulinConcentrationStore.concentration else { return [] }
     let region = services.credentialStore.region.map { " · " + $0.rawValue.uppercased() } ?? ""
     return [
       SyncDependency(id: "tandem", title: String(localized: "Tandem") + region, systemImage: "checkmark.circle.fill",
                          needsAttention: status.tandemNeedsAttention),
       SyncDependency(id: "health", title: health.statusTitle, systemImage: "checkmark.circle.fill",
                          needsAttention: health != .allowed),
-      SyncDependency(id: "concentration", title: services.insulinConcentrationStore.concentration.title,
+      SyncDependency(id: "concentration", title: concentration.title,
                          systemImage: "drop.fill", needsAttention: false)
     ]
   }
@@ -234,7 +243,7 @@ struct SyncView: View {
   }
 
   private func isSyncDisabled(state: SyncOperationState, now: Date) -> Bool {
-    coordinator.hasActiveSyncExecution || !state.permitsManualSync(at: now)
+    services.insulinConcentrationStore.concentration == nil || coordinator.hasActiveSyncExecution || !state.permitsManualSync(at: now)
   }
 
   private func actionTitle(_ action: SyncHomeStatus.Action) -> LocalizedStringKey {

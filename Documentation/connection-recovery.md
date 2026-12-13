@@ -6,6 +6,7 @@ PumpSync connects directly to the Tandem region that accepted the saved sign-in.
 
 - For a rejected sign-in, choose **Reconnect to Tandem**. If the saved sign-in cannot be read, check again after unlocking the device. PumpSync requires confirmation before it removes an unreadable sign-in.
 - **Review Apple Health access** shows the write permissions for insulin and carbohydrates. If Health is unavailable, use **Check again**. If a permission is off, change it in Health. With at least one enabled permission, **Sync now** imports the allowed types. A later sync can pick up skipped records still available from Tandem.
+- If PumpSync cannot read the saved concentration, sync and source inspection pause. Use **Choose insulin concentration** on Sync or open **Settings → Insulin concentration**. Select the concentration in your pump. Your sync history and previously saved records stay in place.
 - To retry a failed first import, tap **Start first import**. After setup, use **Sync now**. When Tandem asks the app to wait, the sync action stays unavailable until the indicated time.
 - A newer failure or interruption can appear alongside the last successful time. A gap before the available history window appears in the import result. Previously imported records and missing permissions can reduce the number of samples saved.
 - If PumpSync cannot verify the local duplicate history, it stops before submitting new samples. Preserve the installation and contact support.

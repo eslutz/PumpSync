@@ -97,7 +97,8 @@ enum SyncOperationState: Equatable {
 protocol SyncHealthWriting {
   func refreshAuthorizationStatus()
   var hasAnyWritePermission: Bool { get }
-  var concentration: InsulinConcentration { get }
+  /// Nil if the saved value is unrecognized. Never infer a multiplier in that case.
+  var concentration: InsulinConcentration? { get }
   /// False until someone chooses the concentration; the first import waits for it.
   var isConcentrationConfirmed: Bool { get }
   func resetConcentrationForAccountChange()
@@ -406,6 +407,7 @@ final class SyncCoordinator {
   /// Choosing a concentration or history range is not consent to start the first import.
   /// An automatic caller can still join an import the person has already started.
   private func isAwaitingSetup(for reason: SyncTriggerReason) -> Bool {
+    guard healthKitService.concentration != nil else { return true }
     guard syncMetadataStore.metadata.lastSuccessfulSyncAt == nil else { return false }
     return reason != .manual || !healthKitService.isConcentrationConfirmed
   }
@@ -421,7 +423,8 @@ final class SyncCoordinator {
     if AppPreviewDemo.isEnabled { return makePreviewDemoTask(reason: reason) }
 #endif
     reconcileHistoryOwner()
-    guard !isRateLimited, !isAwaitingSetup(for: reason) else { return nil }
+    guard !isRateLimited, !isAwaitingSetup(for: reason),
+          let concentration = healthKitService.concentration else { return nil }
     let metadata = syncMetadataStore.metadata
     let range = metadata.initialImportRange
     activeInitialImportRange = metadata.lastSuccessfulSyncAt == nil ? range : nil
@@ -429,7 +432,7 @@ final class SyncCoordinator {
     showSyncProgress()
     let operationID = UUID()
     let intent = SyncIntent(operationID: operationID, trigger: reason,
-      context: credentialStore.currentImportSnapshot, concentration: healthKitService.concentration, initialRange: range)
+      context: credentialStore.currentImportSnapshot, concentration: concentration, initialRange: range)
     attemptStore.begin(operationID: operationID, trigger: reason, historyScopeID: syncMetadataStore.metadata.historyScopeID)
     let task = Task { @MainActor [weak self] in
       guard let self else { return SyncRunOutcome.canceled }

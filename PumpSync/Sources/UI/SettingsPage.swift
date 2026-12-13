@@ -29,7 +29,7 @@ enum SettingsPage: String, Hashable, CaseIterable, Identifiable {
     switch self {
     case .tandemAccount: TandemCredentialForm()
     case .health: HealthAccessView()
-    case .concentration: InsulinConcentrationView()
+    case .concentration: InsulinConcentrationView(conversion: SettingsStackItem.route(.insulinConversion))
     case .about: AboutPumpSyncView()
     case .privacy: DataHandlingView()
     case .support: DeveloperView()

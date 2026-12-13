@@ -169,7 +169,7 @@ private struct SettingsList: View {
 
       Section {
         PageLink(page: .concentration) {
-          let title = services.insulinConcentrationStore.concentration.title
+          let title = services.insulinConcentrationStore.concentration?.title ?? String(localized: "Not set")
           if selectedPage == .concentration {
             // Inherit the native row foreground for both the label and value.
             HStack {

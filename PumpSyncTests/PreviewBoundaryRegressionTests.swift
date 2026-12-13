@@ -3,6 +3,27 @@ import XCTest
 
 @MainActor
 final class PreviewBoundaryRegressionTests: XCTestCase {
+  func testInspectorDoesNotAssumeAConcentrationWhenTheStoredChoiceIsUnreadable() async throws {
+    let name = "Preview.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+    let keychain = SecureKeychainStore(service: name)
+    defer {
+      defaults.removePersistentDomain(forName: name)
+      try? keychain.deleteAll()
+    }
+    let credentials = TandemCredentialStore(keychain: keychain)
+    try credentials.saveValidated(.init(username: "fixture", password: "fixture", region: "us"))
+    defaults.set("unknown", forKey: "insulinConcentration")
+    let source = DirectImportTestSource(.failure(.unavailable))
+    let preview = RealImportPreviewSession(dataSource: source, credentialStore: credentials,
+      metadataStore: .init(defaults: defaults), concentrationStore: .init(defaults: defaults))
+    await preview.load()
+    let calls = await source.callCount
+    XCTAssertEqual(calls, 0)
+    guard case .failed(let message) = preview.controller.state else { return XCTFail("Expected a recovery message") }
+    XCTAssertTrue(message.contains("Insulin concentration"))
+  }
+
   func testInspectionUsesOnlyCurrentAccountCursorAndLeavesHistoryUntouched() async throws {
     let keychain = SecureKeychainStore(service: "Preview.\(UUID())")
     defer { try? keychain.deleteAll() }

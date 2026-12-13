@@ -6,7 +6,7 @@ import XCTest
 private final class FakeHealthKitService: SyncHealthWriting {
   var hasAnyWritePermission: Bool
   var saveError: Error?
-  var concentration: InsulinConcentration = .u100
+  var concentration: InsulinConcentration? = .u100
   var isConcentrationConfirmed = true
   func resetConcentrationForAccountChange() { isConcentrationConfirmed = false }
   private(set) var savedConcentrations: [InsulinConcentration] = []
@@ -242,6 +242,36 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertNil(metadata.metadata.lastSuccessfulSyncAt)
     XCTAssertNil(metadata.metadata.syncWatermark)
     XCTAssertTrue(coordinator.recentSyncs.isEmpty)
+  }
+
+  func testUnrecognizedConcentrationPausesAnExistingAccountUntilReconfirmed() async throws {
+    try prepare(samples: [sample("held")])
+    let old = Date().addingTimeInterval(-AppConstants.automaticSyncInterval - 1)
+    let owner = TandemSyncOwner(accountId: try XCTUnwrap(account.accountId))
+    metadata.recordSuccess(sampleCount: 1, importedCount: 1, completedAt: old, watermark: old, owner: owner)
+    let before = metadata.metadata
+    defaults.set("unknown", forKey: "insulinConcentration")
+    let concentration = InsulinConcentrationStore(defaults: defaults)
+    let recording = SubmissionRecordingHealthPersistence()
+    let adapter = HealthKitService(insulinConcentrationStore: concentration,
+      currentContext: { [account] in account?.currentImportSnapshot }, persistence: recording)
+    coordinator = makeCoordinator(health: adapter, ledger: ledger)
+
+    let foreground = await coordinator.reconcileForegroundRecovery()
+    let background = await coordinator.run(reason: .background, lease: grant())
+    let manual = await coordinator.run(reason: .manual)
+    coordinator.startManualSync()
+    XCTAssertFalse(coordinator.hasActiveSyncExecution)
+    for outcome in [foreground, background, manual] { XCTAssertEqual(outcome, .deferred(.awaitingSetup)) }
+    XCTAssertEqual(metadata.metadata, before)
+    XCTAssertTrue(recording.saved.isEmpty)
+    let calls = await source.callCount
+    XCTAssertEqual(calls, 0)
+
+    concentration.confirm(.u100)
+    let resumed = await coordinator.run(reason: .manual)
+    XCTAssertEqual(resumed, .completed)
+    XCTAssertEqual(recording.saved.count, 1)
   }
 
   func testSyncsAfterTheFirstImportDoNotWaitForConcentration() async throws {

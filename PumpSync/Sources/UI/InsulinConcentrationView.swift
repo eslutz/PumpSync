@@ -1,23 +1,31 @@
 import SwiftUI
 
-struct InsulinConcentrationView: View {
+struct InsulinConcentrationView<Route: Hashable>: View {
   @Environment(AppServices.self) private var services
+  let conversion: Route
 
   var body: some View {
-    InsulinConcentrationForm(concentration: Binding(
+    InsulinConcentrationForm(conversion: conversion, concentration: Binding(
       get: { services.insulinConcentrationStore.concentration },
       set: { services.insulinConcentrationStore.concentration = $0 }
     ))
   }
 }
 
-private struct InsulinConcentrationForm: View {
-  @Binding var concentration: InsulinConcentration
+private struct InsulinConcentrationForm<Route: Hashable>: View {
+  let conversion: Route
+  @Binding var concentration: InsulinConcentration?
   @State private var pendingConcentration: InsulinConcentration?
   @AccessibilityFocusState(for: .voiceOver) private var focusedChoice: InsulinConcentration?
 
   var body: some View {
     Form {
+      if concentration == nil {
+        Section {
+          Text("PumpSync couldn’t read your saved choice. Select the concentration in your pump to resume syncing.")
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
       Section {
         ForEach(InsulinConcentration.allCases) { choice in
           InsulinConcentrationRow(concentration: choice, isSelected: choice == concentration) { choose(choice) }
@@ -44,7 +52,7 @@ private struct InsulinConcentrationForm: View {
       }
 
       Section {
-        NavigationLink(value: SettingsStackItem.route(.insulinConversion)) {
+        NavigationLink(value: conversion) {
           Label {
             Text("How insulin conversion works")
               .fixedSize(horizontal: false, vertical: true)
@@ -182,6 +190,8 @@ enum InsulinConcentrationPresentation {
 
 #if DEBUG
 #Preview("Concentration U-200") {
-  NavigationStack { InsulinConcentrationForm(concentration: .constant(.u200)) }
+  NavigationStack {
+    InsulinConcentrationForm(conversion: SettingsStackItem.route(.insulinConversion), concentration: .constant(.u200))
+  }
 }
 #endif

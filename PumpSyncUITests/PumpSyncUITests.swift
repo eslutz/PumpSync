@@ -1194,6 +1194,31 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertEqual(progress.label, "Step 4 of 4, Choose history")
   }
 
+  func testUnreadableConcentrationNeedsAChoiceBeforeAnExistingAccountCanSync() {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-invalid-concentration"])
+    let sync = app.buttons["SyncNowButton"]
+    XCTAssertTrue(sync.waitForExistence(timeout: 5))
+    XCTAssertFalse(sync.isEnabled)
+    let attention = NSPredicate(format: "value CONTAINS %@ OR value CONTAINS %@", "Needs attention", "!")
+    XCTAssertTrue(attention.evaluate(with: app.tabDestination("Sync")))
+    let review = app.buttons["ReviewConcentration"]
+    revealFormControl(review, in: app)
+    attachScreenshot(named: "unreadable-concentration", from: app)
+    review.tap()
+    let standard = app.buttons["Concentration-U-100"]
+    revealFormControl(standard, in: app)
+    XCTAssertFalse(standard.isSelected, "An unreadable setting is not a U-100 selection")
+    standard.tap()
+    XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    tapNavigationLink("How insulin conversion works", in: app)
+    tapBack(in: app)
+    tapBack(in: app)
+    XCTAssertTrue(sync.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    XCTAssertFalse(review.exists)
+    XCTAssertFalse(attention.evaluate(with: app.tabDestination("Sync")))
+    XCTAssertFalse(app.buttons["Start first import"].exists)
+  }
+
   func testSetupConfirmsANonStandardConcentrationBeforeHistory() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-concentration-setup",
                                                         "--pumpsync-screenshot-initial-sync"])

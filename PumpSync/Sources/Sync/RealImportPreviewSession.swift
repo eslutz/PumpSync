@@ -44,11 +44,14 @@ final class RealImportPreviewSession {
         let metadata = metadataStore.metadata
         let sameOwner = owner != nil && metadata.owner == owner
         let replacingAccount = metadata.owner != nil && !sameOwner
+        guard let concentration = replacingAccount ? .u100 : concentrationStore.concentration else {
+            controller.fail("Choose Insulin concentration in Settings before viewing records.")
+            return
+        }
         let range = replacingAccount ? InitialImportRange.default : metadata.initialImportRange
         let minimum = (sameOwner ? metadata.syncWatermark : nil) ?? range.minimumDate(relativeTo: now)
         let request = TandemSyncRequest(tandem: credentials, minDate: minimum, maxDate: now,
                                         timeZoneIdentifier: TimeZone.current.identifier)
-        await controller.load(request: request, context: context,
-                              concentration: replacingAccount ? .u100 : concentrationStore.concentration)
+        await controller.load(request: request, context: context, concentration: concentration)
     }
 }

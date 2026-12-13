@@ -109,13 +109,15 @@ final class AppServices {
         try store.saveValidated(credentials)
       }
     } catch { preconditionFailure("Could not prepare the isolated test account") }
+    let invalidConcentration = arguments.contains("--pumpsync-screenshot-invalid-concentration")
+    if invalidConcentration { defaults.set("unknown", forKey: "insulinConcentration") }
     let services = AppServices(dataSource: ScreenshotDataSource(state: AppLaunchEnvironment.screenshotPreviewState),
                                keychain: keychain, credentialStore: store, defaults: defaults,
                                fixturePersistence: ScreenshotHealthPersistence(arguments: arguments))
     // Fixtures that walk through setup ask for the concentration; the rest start with it chosen.
     let asksConcentration = ["--pumpsync-screenshot-new-account", "--pumpsync-screenshot-health-setup",
                              "--pumpsync-screenshot-concentration-setup"].contains { arguments.contains($0) }
-    if !asksConcentration { services.insulinConcentrationStore.confirm(.u100) }
+    if !asksConcentration, !invalidConcentration { services.insulinConcentrationStore.confirm(.u100) }
     let limitedHealth = arguments.contains("--pumpsync-screenshot-sync-notice")
     services.healthKitService.refreshAuthorizationStatus()
     var metadata = SyncMetadata(lastAttemptAt: nil, lastSuccessfulSyncAt: nil, lastSampleCount: 0,

@@ -46,25 +46,30 @@ final class InsulinConcentrationStore {
 
   private let defaults: UserDefaults
 
-  private var selection: InsulinConcentration? {
-    didSet { defaults.set(selection?.rawValue, forKey: Self.defaultsKey) }
+  private var savedValue: String? {
+    didSet { defaults.set(savedValue, forKey: Self.defaultsKey) }
   }
 
-  var concentration: InsulinConcentration {
-    get { selection ?? .u100 }
-    set { selection = newValue }
+  /// Older installations have no saved key and used U-100. An existing value
+  /// we cannot decode is different: no dose should be converted until reviewed.
+  var concentration: InsulinConcentration? {
+    get {
+      guard let savedValue else { return .u100 }
+      return InsulinConcentration(rawValue: savedValue)
+    }
+    set { savedValue = newValue?.rawValue }
   }
 
   /// Setup must explicitly confirm even the default value before the first import.
-  var isConfirmed: Bool { selection != nil }
+  var isConfirmed: Bool { savedValue != nil && concentration != nil }
 
   init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
-    selection = defaults.string(forKey: Self.defaultsKey).flatMap(InsulinConcentration.init(rawValue:))
+    savedValue = defaults.object(forKey: Self.defaultsKey).map { $0 as? String ?? "" }
   }
 
   func resetForAccountChange() {
-    selection = nil
+    savedValue = nil
   }
 
   /// Saves the choice made in setup, the standard U-100 included.
