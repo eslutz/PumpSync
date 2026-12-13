@@ -4,9 +4,7 @@ import XCTest
 @MainActor
 final class DiagnosticsLogStoreTests: XCTestCase {
   func testOnlyTheCurrentHistoryScopeCanDisplayOrExportSyncAndPreviewCounts() async throws {
-    let suite = "ScopedDiagnostics.\(UUID())"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = try isolatedDefaults()
     let metadata = SyncMetadataStore(defaults: defaults)
     metadata.reconcileOwner(TandemSyncOwner(accountId: UUID()))
     let previous = metadata.metadata
@@ -35,9 +33,7 @@ final class DiagnosticsLogStoreTests: XCTestCase {
   }
 
   func testOneUnreadableEventCannotPreventOtherEntriesFromBeingRedacted() throws {
-    let suite = "RetainedEvents.\(UUID())"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = try isolatedDefaults()
     let old = #"{"id":"11111111-1111-1111-1111-111111111111","timestamp":0,"source":"Sync","severity":"Info","title":"Old","message":"password=old-marker"}"#
     let invalid = #"{"id":"22222222-2222-2222-2222-222222222222","timestamp":1,"source":"Pump Credentials","severity":"Info","title":"Unreadable","historyScopeID":false,"message":"unknown-marker"}"#
     let recent = #"{"id":"33333333-3333-3333-3333-333333333333","timestamp":2,"source":"Sync","severity":"Info","title":"Recent","message":"password=recent-marker"}"#
@@ -52,9 +48,7 @@ final class DiagnosticsLogStoreTests: XCTestCase {
   }
 
   func testStructuredSyncLogKeepsOneCopyAndExportsTheSameDetailsAfterUpgrade() throws {
-    let suite = "StructuredSyncLog.\(UUID())"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = try isolatedDefaults()
     let diagnostics = DiagnosticsLogStore(defaults: defaults)
     let attempts = SyncAttemptStore(defaults: defaults, diagnostics: diagnostics)
     let operationID = UUID()
@@ -94,10 +88,8 @@ final class DiagnosticsLogStoreTests: XCTestCase {
     XCTAssertFalse(earlyFailure.isVisible(in: nil))
   }
 
-  func testStructuredPreviewMetadataSurvivesRelaunch() {
-    let suite = "PreviewMetadata.\(UUID())"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
+  func testStructuredPreviewMetadataSurvivesRelaunch() throws {
+    let defaults = try isolatedDefaults()
     let store = DiagnosticsLogStore(defaults: defaults)
     let preview = ImportPreviewDiagnostic(status: .ready, source: .tandemSource, recordCount: 233)
     store.record(source: .sync, title: "Import preview", message: "purpose=real state=ready source=tandemSource count=233", importPreview: preview)
@@ -105,9 +97,7 @@ final class DiagnosticsLogStoreTests: XCTestCase {
   }
 
   func testLegacyAndFuturePreviewMetadataDoNotDiscardRetainedEntries() throws {
-    let suite = "LegacyPreviewMetadata.\(UUID())"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = try isolatedDefaults()
     let legacy = #"{"id":"11111111-1111-1111-1111-111111111111","timestamp":0,"source":"Sync","severity":"Info","title":"Import preview","message":"purpose=real state=loading"}"#
     let future = #"{"id":"22222222-2222-2222-2222-222222222222","timestamp":1,"source":"Sync","severity":"Info","title":"Import preview","message":"password=private-marker","importPreview":{"status":"futureState"}}"#
     defaults.set(Data("[\(legacy),\(future)]".utf8), forKey: "diagnostics-log")
@@ -130,9 +120,7 @@ final class DiagnosticsLogStoreTests: XCTestCase {
   }
 
   func testProviderSecretsAndReportURLsAreRedactedBeforeStorageAndExport() throws {
-    let suite = "ProviderRedaction.\(UUID())"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = try isolatedDefaults()
     let store = DiagnosticsLogStore(defaults: defaults)
     let message = #"""
     {"access_token":"access-marker","id_token":"identity-marker","refresh_token":"refresh-marker"}
@@ -157,7 +145,7 @@ final class DiagnosticsLogStoreTests: XCTestCase {
   }
 
   func testFrameworkErrorsExcludeArbitraryDescriptions() throws {
-    let store = makeStore()
+    let store = DiagnosticsLogStore(defaults: try isolatedDefaults())
     let error = NSError(domain: "test", code: 42, userInfo: [NSLocalizedDescriptionKey: "private-pump-record"])
     store.record(error: error, source: .health, title: "Authorization failed")
     let message = try XCTUnwrap(store.entries.first?.message)
@@ -172,19 +160,17 @@ final class DiagnosticsLogStoreTests: XCTestCase {
   }
 
   func testQuotedSecretsAreFullyRemovedFromPersistenceAndExports() throws {
-    let suite = "QuotedSecrets.\(UUID())"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = try isolatedDefaults()
     let store = DiagnosticsLogStore(defaults: defaults)
     store.record(source: .auth, title: "Failure", message: #"password="correct horse,battery;staple" accessToken='escaped secret phrase'"#)
     let entry = try XCTUnwrap(DiagnosticsLogStore(defaults: defaults).entries.first)
-    for output in [entry.message ?? "", DiagnosticPresentation.export(entry), String(decoding: defaults.data(forKey: "diagnostics-log")!, as: UTF8.self)] {
+    for output in [entry.message ?? "", DiagnosticPresentation.export(entry), String(decoding: try XCTUnwrap(defaults.data(forKey: "diagnostics-log")), as: UTF8.self)] {
       for secret in ["correct", "horse", "battery", "staple", "escaped", "phrase"] { XCTAssertFalse(output.contains(secret), secret) }
     }
   }
 
-  func testRedactsNamedSecretsAndTitlesBeforePersistence() {
-    let store = makeStore()
+  func testRedactsNamedSecretsAndTitlesBeforePersistence() throws {
+    let store = DiagnosticsLogStore(defaults: try isolatedDefaults())
     store.record(source: .auth, title: "Failure for private@example.com", message: "password=secret-marker accessToken=access-marker authorization=Basic-secret")
     let entry = store.entries[0]
     XCTAssertFalse(entry.title.contains("private@example.com"))
@@ -214,8 +200,8 @@ final class DiagnosticsLogStoreTests: XCTestCase {
     XCTAssertTrue(redacted.contains("Bearer [redacted token]"))
   }
 
-  func testRecordKeepsNewestEntriesFirst() {
-    let store = makeStore()
+  func testRecordKeepsNewestEntriesFirst() throws {
+    let store = DiagnosticsLogStore(defaults: try isolatedDefaults())
 
     store.record(source: .sync, title: "First")
     store.record(source: .sync, title: "Second")
@@ -223,8 +209,8 @@ final class DiagnosticsLogStoreTests: XCTestCase {
     XCTAssertEqual(store.entries.map(\.title), ["Second", "First"])
   }
 
-  func testRecordCapsAtTwoHundredEntries() {
-    let store = makeStore()
+  func testRecordCapsAtTwoHundredEntries() throws {
+    let store = DiagnosticsLogStore(defaults: try isolatedDefaults())
 
     for index in 0..<205 {
       store.record(source: .sync, title: "Entry \(index)")
@@ -235,10 +221,8 @@ final class DiagnosticsLogStoreTests: XCTestCase {
     XCTAssertEqual(store.entries.last?.title, "Entry 5")
   }
 
-  func testEntriesSurviveARelaunchAcrossTheSameDefaults() {
-    let suiteName = "DiagnosticsLogStoreTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+  func testEntriesSurviveARelaunchAcrossTheSameDefaults() throws {
+    let defaults = try isolatedDefaults()
 
     let store = DiagnosticsLogStore(defaults: defaults)
     store.record(source: .sync, severity: .error, title: "Sync failed", message: "user@example.com Bearer eyJhbGciOi.fake-token-value-1234567890")
@@ -256,10 +240,8 @@ final class DiagnosticsLogStoreTests: XCTestCase {
     XCTAssertFalse(relaunched.entries.first?.message?.contains("user@example.com") ?? true)
   }
 
-  func testClearRemovesPersistedEntries() {
-    let suiteName = "DiagnosticsLogStoreTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
-    defer { defaults.removePersistentDomain(forName: suiteName) }
+  func testClearRemovesPersistedEntries() throws {
+    let defaults = try isolatedDefaults()
     let store = DiagnosticsLogStore(defaults: defaults)
     store.record(source: .sync, title: "First")
 
@@ -269,9 +251,17 @@ final class DiagnosticsLogStoreTests: XCTestCase {
     XCTAssertTrue(DiagnosticsLogStore(defaults: defaults).entries.isEmpty)
   }
 
-  private func makeStore() -> DiagnosticsLogStore {
-    let suiteName = "DiagnosticsLogStoreTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
-    return DiagnosticsLogStore(defaults: defaults)
+  private func isolatedDefaults(for test: StaticString = #function) throws -> UserDefaults {
+    // The simulator may keep an empty preferences file even after removal.
+    // Reuse a distinct suite per test and clear it before and after every run.
+    let suite = "DiagnosticsLogStoreTests-\(test)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defaults.removePersistentDomain(forName: suite)
+    addTeardownBlock {
+      let persisted = try XCTUnwrap(UserDefaults(suiteName: suite))
+      persisted.removePersistentDomain(forName: suite)
+      XCTAssertTrue(persisted.persistentDomain(forName: suite)?.isEmpty ?? true)
+    }
+    return defaults
   }
 }

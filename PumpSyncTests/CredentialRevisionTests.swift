@@ -293,7 +293,9 @@ final class CredentialRevisionTests: XCTestCase {
   }
 
   func testReadsDoNotInvalidateButEditValidationAndDeletionDo() async throws {
-    let store = await TandemCredentialStore(keychain: SecureKeychainStore(service: "CredentialRevisionTests.\(UUID().uuidString)"))
+    let keychain = SecureKeychainStore(service: "CredentialRevisionTests.\(UUID().uuidString)")
+    addTeardownBlock { try keychain.deleteAll() }
+    let store = await TandemCredentialStore(keychain: keychain)
     let credentials = TandemCredentials(username: "test@example.com", password: "one", region: "us")
     let validated = Date(timeIntervalSince1970: 100)
     try await store.saveValidated(credentials, validatedAt: validated)
