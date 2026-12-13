@@ -115,6 +115,57 @@ final class ImportedSampleLedgerTests: XCTestCase {
     XCTAssertEqual(result.map(\.externalId), ["stale-sample"], "the stale entry should have been pruned out of the ledger and treated as unseen again")
   }
 
+  func testASecondBatchCannotEvictEntriesThatCanStillReturnFromTandem() async throws {
+    let name = "LedgerOverlap.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+    let keychain = SecureKeychainStore(service: name)
+    defer {
+      try? keychain.deleteAll()
+      defaults.removePersistentDomain(forName: name)
+    }
+    let initial = Date(timeIntervalSince1970: 1_800_000_000)
+    let atBoundary = initial.addingTimeInterval(14 * 86400)
+    XCTAssertEqual(TandemSyncRequest.earliestStart(relativeTo: atBoundary), initial)
+    let first = (0...5000).map { sample(externalId: "first-\($0)") }
+    let later = sample(externalId: "second")
+    let ledger = ImportedSampleLedger(keychain: keychain, suiteName: name)
+    try await ledger.recordImported(first, importedAt: initial)
+    try await ledger.recordImported([later], importedAt: atBoundary)
+    let relaunched = ImportedSampleLedger(keychain: keychain, suiteName: name)
+    let unseen = try await relaunched.filterUnseen(first + [later])
+    XCTAssertEqual(unseen.count, 0, "Even one evicted hash can make an overlapping import submit a known record")
+
+    let last = sample(externalId: "third")
+    try await relaunched.recordImported([last], importedAt: atBoundary.addingTimeInterval(1))
+    let stored = try XCTUnwrap(defaults.dictionary(forKey: "imported-sample-ledger"))
+    XCTAssertEqual(stored.count, 5000, "Resume ordinary pruning once older entries age out of the download window")
+    let newest = try await relaunched.filterUnseen([later, last])
+    XCTAssertTrue(newest.isEmpty)
+  }
+
+  func testABooleanRetentionValueCannotSilentlyEvictAKnownRecord() async throws {
+    let name = "LedgerDate.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+    let keychain = SecureKeychainStore(service: name)
+    defer {
+      try? keychain.deleteAll()
+      defaults.removePersistentDomain(forName: name)
+    }
+    let ledger = ImportedSampleLedger(keychain: keychain, suiteName: name)
+    let previous = sample(externalId: "confirmed")
+    let key = "imported-sample-ledger"
+    try await ledger.recordImported([previous])
+    let stored = try XCTUnwrap(defaults.dictionary(forKey: key))
+    let digest = try XCTUnwrap(stored.keys.first)
+    defaults.set([digest: false], forKey: key)
+    try await ledger.recordImported([sample(externalId: "more")])
+    let unseen = try await ledger.filterUnseen([previous])
+    XCTAssertTrue(unseen.isEmpty)
+    let repaired = try XCTUnwrap(defaults.dictionary(forKey: key) as? [String: Double])
+    let repairedDate = try XCTUnwrap(repaired[digest])
+    XCTAssertGreaterThan(repairedDate, 1)
+  }
+
   func testPruneCapsRetainedEntriesToNewestByTimestamp() async throws {
     // Seed the existing ledger so this test isolates pruning from hashing.
     let defaultsKey = "imported-sample-ledger"
@@ -132,11 +183,13 @@ final class ImportedSampleLedgerTests: XCTestCase {
     defaults.set(seeded, forKey: defaultsKey)
 
     let ledger = ImportedSampleLedger(keychain: keychain, suiteName: name)
-    try await ledger.recordImported([sample(externalId: "newest-sample")], importedAt: Date(timeIntervalSince1970: baseTimestamp + 10_000))
+    // All seeded entries have aged beyond the maximum download window.
+    let importedAt = Date(timeIntervalSince1970: baseTimestamp + 15 * 86400)
+    try await ledger.recordImported([sample(externalId: "newest-sample")], importedAt: importedAt)
 
     let stored = defaults.dictionary(forKey: defaultsKey) as? [String: TimeInterval]
 
-    XCTAssertEqual(stored?.count, 5000, "the ledger should still be capped at its 5000-entry limit")
+    XCTAssertEqual(stored?.count, 5000, "Older hashes should yield to the 5000-entry target")
     XCTAssertNil(stored?[digest(0)], "the oldest entry should have been evicted to make room for the new one")
     XCTAssertNotNil(stored?[digest(4999)], "recently-seen entries should be retained over older ones")
   }

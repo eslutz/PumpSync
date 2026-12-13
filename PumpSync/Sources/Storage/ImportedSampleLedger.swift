@@ -6,7 +6,7 @@ import Foundation
 actor ImportedSampleLedger {
   private static let hmacKeyAccount = "imported-sample-ledger-hmac-key"
   private static let defaultsKey = "imported-sample-ledger"
-  private static let maxEntries = 5000
+  private static let targetEntries = 5000
   private static let retentionInterval: TimeInterval = 370 * 24 * 60 * 60
 
   private let keychain: SecureKeychainStore
@@ -45,7 +45,7 @@ actor ImportedSampleLedger {
     var ledger = try loadLedger(now: importedAt)
     let timestamp = importedAt.timeIntervalSince1970
     for digest in digests { ledger[digest] = timestamp }
-    defaults.set(prune(ledger, now: importedAt, protecting: Set(digests)), forKey: Self.defaultsKey)
+    defaults.set(prune(ledger, now: importedAt), forKey: Self.defaultsKey)
   }
 
   /// Upgrades only a ledger key created before background Keychain access was
@@ -65,8 +65,13 @@ actor ImportedSampleLedger {
     // The digest establishes membership. A missing retention date must
     // never make a known record, or its neighbors, look new to HealthKit.
     return stored.mapValues { value in
-      guard let timestamp = value as? TimeInterval, timestamp.isFinite else { return now.timeIntervalSince1970 }
-      return timestamp
+      // A property-list Boolean also bridges to the numbers zero and one.
+      // Repair the timestamp on the next commit without losing membership.
+      guard let number = value as? NSNumber,
+            CFGetTypeID(number) != CFBooleanGetTypeID(), number.doubleValue.isFinite else {
+        return now.timeIntervalSince1970
+      }
+      return number.doubleValue
     }
   }
 
@@ -78,33 +83,25 @@ actor ImportedSampleLedger {
     return key.utf8.count == 64 && key.utf8.allSatisfy { numbers.contains($0) || letters.contains($0) }
   }
 
-  private func prune(_ ledger: [String: TimeInterval], now: Date, protecting protected: Set<String>) -> [String: TimeInterval] {
+  private func prune(_ ledger: [String: TimeInterval], now: Date) -> [String: TimeInterval] {
     let minimumTimestamp = now.addingTimeInterval(-Self.retentionInterval).timeIntervalSince1970
-    let retained = ledger.filter { $0.value >= minimumTimestamp }
+    var retained = ledger.filter { $0.value >= minimumTimestamp }
+    let overflow = retained.count - Self.targetEntries
+    guard overflow > 0 else { return retained }
 
-    if retained.count <= Self.maxEntries {
-      return retained
-    }
-
-    // Never evict the batch that was just recorded: an evicted entry whose
-    // sample is re-fetched inside the next sync's watermark overlap would be
-    // re-imported into Apple Health as a duplicate. Equal timestamps (one
-    // large import batch stamps every entry identically) are broken by key so
-    // eviction is deterministic rather than following dictionary order. The
-    // cap may be exceeded transiently when a single batch is larger than
-    // maxEntries; the following prune shrinks it back.
-    let overflow = retained.count - Self.maxEntries
+    // A small follow-up batch must not evict records from an earlier batch
+    // that Tandem can return again. Protect the entire lookback, including
+    // its lower bound, even when a permission change keeps the cursor back.
+    // Import time is at least as recent as the end of a confirmed sample.
+    let cutoff = TandemSyncRequest.earliestStart(relativeTo: now).timeIntervalSince1970
     let evicted = retained
-      .filter { !protected.contains($0.key) }
+      .filter { $0.value < cutoff }
       .sorted { ($0.value, $0.key) < ($1.value, $1.key) }
       .prefix(overflow)
-
-    var result = retained
     for entry in evicted {
-      result.removeValue(forKey: entry.key)
+      retained.removeValue(forKey: entry.key)
     }
-
-    return result
+    return retained
   }
 
   /// Keep the original lowercase hex representation so an upgrade can read
