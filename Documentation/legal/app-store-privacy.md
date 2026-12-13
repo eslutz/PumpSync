@@ -1,6 +1,6 @@
 # App Store Privacy Answers
 
-Last reviewed: 2026-12-03, against source `9524ce7` (version 1.0.0, build setting 37).
+The data inventory describes the current source. The App Store Connect answers below were last confirmed on 2026-12-03 against `9524ce7` (version 1.0.0, build setting 37). Recheck the answers for the submitted build.
 
 This is the worksheet for the App Store Connect **App Privacy** answers. It describes the direct Tandem client: the app talks to Tandem Source from the device, and there is no PumpSync server, account, subscription, or in-app purchase. Re-check it before every TestFlight external review and App Store submission, and whenever networking, storage, diagnostics, dependencies, or the support process change.
 
@@ -25,17 +25,24 @@ From [App Privacy Details](https://developer.apple.com/app-store/app-privacy-det
 | Tandem username and password | Device-only Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`). Sent over HTTPS only to Tandem. Setup tries the other region only after a rejected sign-in. Later syncs use the region that accepted the sign-in. | Until the user disconnects. On first launch after reinstall, PumpSync removes any remaining Keychain items for this app before reading them. | `Storage/SecureKeychainStore.swift`, `Tandem/TandemCredentialStore.swift` |
 | Tandem access token and pumper ID | Memory only, for one sign-in and report session. Redirects are never followed with credentials or tokens. | Released when the attempt ends. | `Tandem/DirectTandemDataSource.swift` |
 | Raw pump events and converted samples | Downloaded from Tandem into memory. Permitted samples are written to HealthKit. Source inspection shows records without writing or saving them. | Not persisted by PumpSync. Apple Health keeps written samples. | `Sync/SyncCoordinator.swift`, `Health/HealthKitService.swift`, `Health/PreparedHealthSamples.swift` |
-| Import ledger | `UserDefaults`, as HMAC-SHA256 hashes of Tandem record IDs plus import times. The HMAC key is a device-only Keychain item. | Disconnecting preserves the hashes. On each nonempty write, PumpSync drops entries older than 370 days and trims older hashes toward 5,000 entries. Hashes from the last 14 days can temporarily exceed that target. | `Storage/ImportedSampleLedger.swift` |
-| Sync metadata, attempt history, app event log | `UserDefaults`: timestamps, counts, error text, sync window, and initial range. Attempt history keeps up to 30 days. The event log retains up to 200 events. Logs and exports hide sync activity from previous accounts. | On device. | `Storage/SyncMetadataStore.swift`, `Sync/SyncAttemptStore.swift`, `App/DiagnosticsLogStore.swift` |
-| MetricKit reports | Up to 50 filtered reports in Application Support with device file protection and backup exclusion. | On device. | `App/MetricKitDiagnosticsCollector.swift`, `App/NativeDiagnosticsStore.swift` |
+| Import ledger | `UserDefaults` holds HMAC-SHA256 hashes of Tandem record IDs and import times. New imports also store a per-record authentication tag for the type and pump assignment. The HMAC key is a device-only Keychain item. No raw pump or record IDs enter the ledger. | Disconnecting preserves the hashes. On each nonempty write, PumpSync drops entries older than 370 days and trims older hashes toward 5,000 entries. Hashes from the last 14 days can temporarily exceed that target. | `Storage/ImportedSampleLedger.swift` |
+| Concentration and account review flag | AES-GCM encrypted preferences, with a separate device-only Keychain key. | The same account keeps the setting. Disconnecting or switching accounts resets it. | `Storage/ProtectedAppRecords.swift`, `Health/InsulinConcentrationStore.swift` |
+| Sync metadata, attempt history, app event log | Separately authenticated, encrypted preferences for the local owner and history scope, timestamps, counts, error text, sync window and initial range. Logs and exports filter account-specific events. | Up to 30 days of attempts and 200 app events. The current account’s cursor and last result persist beyond the timeline. | `Storage/ProtectedAppRecords.swift`, `Storage/SyncMetadataStore.swift`, `Sync/SyncAttemptStore.swift`, `App/DiagnosticsLogStore.swift` |
+| MetricKit reports | Up to 50 filtered reports in Application Support with device file protection and backup exclusion. | On device. | `App/MetricKitDiagnosticsCollector.swift`, `App/NativeDiagnosticsStore.swift`, `App/NativeDiagnosticsArchive.swift` |
 | Support bundle | The iOS share sheet requests a redacted text file for **Share support bundle** or the selected log for **Share all**. Sync dates, counts and errors can be included. The user chooses the destination. | Outside PumpSync's control once shared. | `App/SupportBundleBuilder.swift`, `UI/DeveloperView.swift` |
 
-HealthKit access is write-only: the app requests share permission for insulin and carbohydrate samples and requests no read types.
+The app requests write permission for insulin and carbohydrate samples. It requests no HealthKit read types.
 
-Outbound network hosts in the app are limited to Tandem:
+Device backups can include [preferences](https://developer.apple.com/documentation/foundation/userdefaults). The encryption and duplicate-check keys use [device-only accessibility](https://developer.apple.com/documentation/security/ksecattraccessibleafterfirstunlockthisdeviceonly) for background refresh after the first unlock. Those keys do not migrate to a different device. PumpSync never replaces a missing key when protected records are present. See [Connection recovery](../connection-recovery.md).
+
+The app uses Apple CryptoKit and Security for local encryption, authentication codes and key storage. Apple lists [encryption provided by the operating system](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption) as requiring no encryption documentation in App Store Connect. Reassess the export answers if the app adds a separate cryptographic implementation or library.
+
+PumpSync sends sign-in and report requests only to Tandem. The regional flows use these hosts.
 
 - US: `tdcservices.tandemdiabetes.com`, `source.tandemdiabetes.com`, `sso.tandemdiabetes.com`
 - EU: `tdcservices.eu.tandemdiabetes.com`, `source.eu.tandemdiabetes.com`
+
+Choosing a support, privacy or password recovery link opens the browser. These links contain no sign-in details, diagnostics or pump records.
 
 The app links no third-party SDKs. It has no analytics, advertising, crash-reporting service, or account system.
 
@@ -53,7 +60,7 @@ Answer **"Yes, we collect data from this app"** and declare three data types:
 
 This covers support bundles that users email to support and that support keeps. Crash Data and Performance Data come from the MetricKit reports in the bundle (crash and hang call stacks, CPU, memory, launch, and responsiveness metrics). Other Diagnostic Data covers the rest of the bundle. Decided by Eric on 2026-12-03, keeping MetricKit reports in the bundle. Everything else stays uncollected:
 
-- Health data, credentials, tokens, and pump records go only to Tandem. Tandem is the user's own account provider, not a third-party partner whose code is in the app. PumpSync's developer cannot access the data.
+- The app sends credentials and tokens only to Tandem, the user's account provider. Pump records flow from Tandem to the device. PumpSync writes the permitted samples to Apple Health and never reads Health data. It sends none of these records or credentials to the developer.
 - Everything else PumpSync stores stays on the device.
 - MetricKit data is generated by Apple and stays on the device unless the user includes it in a support bundle.
 
@@ -79,17 +86,17 @@ On 2026-12-03, Eric confirmed the App Store Connect label declares only the thre
 - `NSPrivacyCollectedDataTypes`: `NSPrivacyCollectedDataTypeCrashData`, `NSPrivacyCollectedDataTypePerformanceData`, and `NSPrivacyCollectedDataTypeOtherDiagnosticData`, each linked, not used for tracking, with purpose `NSPrivacyCollectedDataTypePurposeAppFunctionality`, matching the label
 - `NSPrivacyAccessedAPITypes`: `NSPrivacyAccessedAPICategoryUserDefaults` with reason `CA92.1` (data accessible only to the app itself)
 
-The source makes no calls to the other required-reason API categories (file timestamp, system boot time, disk space, active keyboards) as of 2026-12-03. Update the manifest if any of those, or new collected data, are added.
+The source makes no calls to the other required-reason API categories (file timestamp, system boot time, disk space, active keyboards) in the reviewed application sources. Update the manifest if any of those, or new collected data, are added.
 
 ## Privacy links
 
-- Privacy Policy URL (required): `https://pumpsync.ericslutz.dev/privacy/`. The in-app **Data handling** screen links to it via `AppConstants.privacyPolicyURL`.
+- Privacy Policy URL (required): `https://pumpsync.ericslutz.dev/privacy/`. The in-app **Settings → Data and privacy** screen links to it via `AppConstants.privacyPolicyURL`.
 - Privacy Choices URL (optional): `https://pumpsync.ericslutz.dev/privacy/data-deletion/`. The page explains how to remove Tandem credentials in the app, manage Health permissions, and delete local data by deleting the app.
 - Terms of Use: `https://pumpsync.ericslutz.dev/terms/`. With no subscription, guideline 3.1.2 no longer requires a terms link in the app or the description. Apple's standard EULA applies unless a custom license is set under App Information. `AppConstants.termsOfUseURL` is currently unused.
 
 ### Account deletion
 
-PumpSync has no PumpSync account. The only sign-in is the user's existing Tandem account, which PumpSync does not create. Guideline 5.1.1(v) requires in-app deletion for accounts an app lets users create, so it should not apply. **Settings → Tandem Account → Remove Account** deletes the saved credentials from the device. The earlier question about an installation-bound hosted identity no longer applies because that identity was retired.
+PumpSync has no PumpSync account. The only sign-in is the user's existing Tandem account, which PumpSync does not create. Guideline 5.1.1(v) requires in-app deletion for accounts an app lets users create, so it should not apply. In **Settings → Tandem account → Manage connection**, choose **Disconnect Tandem** and confirm **Disconnect**. This removes the saved credentials on that device. It leaves previously imported Apple Health records and the local duplicate history in place.
 
 ## HealthKit submission wording
 
@@ -102,7 +109,8 @@ Use this wording in App Review notes and public support material:
 - [ ] App Store Connect App Privacy declares only Diagnostics → Crash Data, Performance Data, and Other Diagnostic Data (each linked, App Functionality, no tracking), and the former User ID, Device ID, and Purchase History entries are removed.
 - [ ] The website Privacy Policy says that support keeps emailed support bundles only until the conversation ends.
 - [ ] `PrivacyInfo.xcprivacy` matches the label and the source, and the uploaded build has no ITMS-91053 warning.
-- [ ] The build's only outbound hosts are the Tandem hosts listed above. Re-run the URL grep in `PumpSync/Sources` if networking changed.
+- [ ] Only the listed Tandem hosts receive sign-in and report requests. Re-run the URL grep in `PumpSync/Sources` if networking changed.
+- [ ] Confirm the [encryption declaration](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption) against the submitted binary and its dependencies.
 - [ ] No third-party SDK, analytics, or crash-reporting dependency has been added.
 - [ ] The Privacy Policy and Account and Data Deletion pages are publicly reachable and match this file.
 - [ ] HealthKit purpose strings (`NSHealthUpdateUsageDescription`, `NSHealthShareUsageDescription`) match actual use. The share string says the app checks authorization status. Confirm that wording with App Review if they question a read string on a write-only app.
