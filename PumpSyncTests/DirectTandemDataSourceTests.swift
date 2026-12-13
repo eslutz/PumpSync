@@ -555,7 +555,6 @@ final class DirectTandemDataSourceTests: XCTestCase {
     func testReportHonorsLongRetryAfterInsteadOfImmediatelyRetrying() async throws {
         for status in [429, 503] {
             let requests = OSAllocatedUnfairLock(initialState: 0)
-            let earliest = Date().addingTimeInterval(120)
             let error = await identityExchange(expectedReport: "42") {
                 requests.withLock { $0 += 1 }
                 return (status, ["Retry-After": "120"])
@@ -565,9 +564,19 @@ final class DirectTandemDataSourceTests: XCTestCase {
                 XCTFail("Expected a retry deadline for \(status)")
                 continue
             }
-            XCTAssertGreaterThanOrEqual(deadline, earliest)
-            XCTAssertLessThanOrEqual(deadline, Date().addingTimeInterval(120))
+            XCTAssertEqual(deadline, end.addingTimeInterval(120))
         }
+    }
+
+    func testAbsoluteRetryDateUsesTheExchangeClock() async {
+        let requests = OSAllocatedUnfairLock(initialState: 0)
+        let error = await identityExchange(expectedReport: "42") {
+            requests.withLock { $0 += 1 }
+            // This is two minutes after the clock injected into the connection.
+            return (503, ["Retry-After": "Sun, 01 Nov 2026 09:02:00 GMT"])
+        }
+        XCTAssertEqual(requests.withLock { $0 }, 1)
+        XCTAssertEqual(error, .rateLimited(retryAfter: end.addingTimeInterval(120)))
     }
 
     func testShortReportRetryIsBoundedAndCanRecover() async {

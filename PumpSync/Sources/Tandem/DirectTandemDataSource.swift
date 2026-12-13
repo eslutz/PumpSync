@@ -62,7 +62,10 @@ struct DirectTandemDataSource: TandemDataSource {
         self.now = now
     }
 
+    /// Report decoding, normalization and sorting can cover 14 days of pump events.
+    @concurrent
     func load(_ request: TandemSyncRequest) async throws -> TandemSyncResponse {
+        try Task.checkCancellation()
         guard let region = TandemRegion(rawValue: request.tandem.region),
               !request.tandem.username.isEmpty, !request.tandem.password.isEmpty else {
             throw DirectTandemError.credentialsRejected
@@ -255,7 +258,7 @@ private struct TandemConnection {
                 // Respect a server deadline before considering the short fallback
                 // for transient errors. Longer waits belong to the sync coordinator.
                 if [429, 503].contains(response.statusCode), let deadline = retryDeadline(from: response) {
-                    let delay = max(0, deadline.timeIntervalSinceNow)
+                    let delay = max(0, deadline.timeIntervalSince(now()))
                     guard delay <= 10 else { throw DirectTandemError.rateLimited(retryAfter: deadline) }
                     try await Task.sleep(for: .seconds(delay))
                     continue
@@ -277,6 +280,7 @@ private struct TandemConnection {
     private func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         try Task.checkCancellation()
         let (data, response) = try await session.data(for: request)
+        try Task.checkCancellation()
         guard let response = response as? HTTPURLResponse else { throw DirectTandemError.invalidResponse }
         return (data, response)
     }
@@ -301,7 +305,7 @@ private struct TandemConnection {
         }
         if value.wholeMatch(of: /[0-9]+/) != nil {
             guard let seconds = Int(value) else { return nil }
-            let deadline = Date().addingTimeInterval(TimeInterval(seconds))
+            let deadline = now().addingTimeInterval(TimeInterval(seconds))
             return deadline <= .distantFuture ? deadline : nil
         }
         let formatter = DateFormatter()
