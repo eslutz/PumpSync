@@ -51,18 +51,13 @@ struct PreparedHealthSamples: Sendable {
 
 enum HealthSampleMetadata {
     static func values(for sample: SampleDTO) -> [String: Any] {
-        var metadata: [String: Any] = [
+        // Preserve the existing external and sync identities. The assignment,
+        // event list and unconverted report fields stay local. The insulin
+        // delivery reason is derived separately from the validated sample type.
+        [
             HKMetadataKeyExternalUUID: sample.externalId,
             HKMetadataKeySyncIdentifier: "pumpsync.\(sample.type).\(sample.externalId)",
-            HKMetadataKeySyncVersion: 1,
-            "PumpSyncSourceDeviceId": sample.source.deviceId,
-            "PumpSyncSourceEventIds": sample.source.eventIds.joined(separator: ",")
+            HKMetadataKeySyncVersion: 1
         ]
-
-        for (key, value) in sample.metadata {
-            metadata["PumpSync_\(key)"] = value
-        }
-
-        return metadata
     }
 }

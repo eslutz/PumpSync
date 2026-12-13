@@ -33,6 +33,8 @@ From [App Privacy Details](https://developer.apple.com/app-store/app-privacy-det
 
 The app requests write permission for insulin and carbohydrate samples. It requests no HealthKit read types.
 
+New samples retain the existing event-derived external ID, sync identifier and sync version. Insulin samples also include HealthKit’s delivery reason. PumpSync uses the assignment, event list and original report fields locally. It does not attach these as extra metadata to new samples. Earlier samples may still include them. Updating PumpSync does not change records already in Health.
+
 Device backups can include [preferences](https://developer.apple.com/documentation/foundation/userdefaults). The encryption and duplicate-check keys use [device-only accessibility](https://developer.apple.com/documentation/security/ksecattraccessibleafterfirstunlockthisdeviceonly) for background refresh after the first unlock. Those keys do not migrate to a different device. PumpSync never replaces a missing key when protected records are present. See [Connection recovery](../connection-recovery.md).
 
 The app uses Apple CryptoKit and Security for local encryption, authentication codes and key storage. Apple lists [encryption provided by the operating system](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption) as requiring no encryption documentation in App Store Connect. Reassess the export answers if the app adds a separate cryptographic implementation or library.

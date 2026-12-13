@@ -166,6 +166,48 @@ final class HealthAccessTests: XCTestCase {
     }
   }
 
+  func testHealthWritesKeepOnlyStableIdentifiersAndDeliveryReasons() async throws {
+    // The original rate is in the pump report's scale. It cannot describe
+    // the quantity after a concentration conversion.
+    let data = Data(#"""
+    {"events":[
+      {"eventCode":3,"sequenceNumber":1,"pumpDateTime":"2026-11-01T08:00:00","eventProperties":{"commandedBasalRate":1}},
+      {"eventCode":64,"sequenceNumber":2,"pumpDateTime":"2026-11-01T08:15:00","eventProperties":{"bolusId":9,"carbAmount":12}},
+      {"eventCode":20,"sequenceNumber":3,"pumpDateTime":"2026-11-01T08:20:00","eventProperties":{"bolusId":9,"insulinDelivered":1}},
+      {"eventCode":3,"sequenceNumber":4,"pumpDateTime":"2026-11-01T09:00:00","eventProperties":{"commandedBasalRate":0}}
+    ]}
+    """#.utf8)
+    let start = try XCTUnwrap(JSONCodec.parseDate("2026-11-01T08:00:00Z"))
+    let end = start.addingTimeInterval(3_600)
+    let samples = try TandemPumpReports.samples(data, pump: "private-assignment", zone: .gmt, window: start...end)
+    let response = TandemSyncResponse(samples: samples, effectiveMinDate: start, effectiveMaxDate: end, dataSourceMode: .tandemSource)
+    let context = ImportSessionSnapshot(accountId: UUID(), credentialRevision: 1)
+    let plan = try ImportPlanner.makePlan(response: response, context: context, concentration: .u200)
+    let prepared = try await PreparedHealthSamples.make(from: plan, allowed: [.insulinDelivery, .dietaryCarbohydrates])
+
+    XCTAssertEqual(prepared.originals, samples, "Duplicate checks need the original source identities")
+    XCTAssertEqual(samples.map(\.type), ["insulin.basal", "nutrition.carbohydrates", "insulin.bolus"])
+    XCTAssertEqual(prepared.objects.count, 3)
+    for (source, object) in zip(prepared.originals, prepared.objects) {
+      let metadata = try XCTUnwrap(object.metadata)
+      var expected: Set<String> = [HKMetadataKeySyncIdentifier, HKMetadataKeySyncVersion, HKMetadataKeyExternalUUID]
+      if source.type == "nutrition.carbohydrates" {
+        XCTAssertEqual(object.quantity.doubleValue(for: .gram()), 12)
+      } else {
+        XCTAssertEqual(object.quantity.doubleValue(for: .internationalUnit()), 2)
+        expected.insert(HKMetadataKeyInsulinDeliveryReason)
+      }
+      if source.type == "insulin.basal" {
+        XCTAssertEqual(source.metadata["rateIUPerHour"], "1")
+        XCTAssertNil(metadata["PumpSync_rateIUPerHour"])
+      }
+      XCTAssertEqual(metadata[HKMetadataKeyExternalUUID] as? String, source.externalId)
+      XCTAssertEqual(metadata[HKMetadataKeySyncIdentifier] as? String, "pumpsync.\(source.type).\(source.externalId)")
+      XCTAssertEqual(metadata[HKMetadataKeySyncVersion] as? Int, 1)
+      XCTAssertEqual(Set(metadata.keys), expected, source.type)
+    }
+  }
+
   func testHealthSampleMetadataUsesStableSyncIdentity() {
     let sample = SampleDTO(
       externalId: "event-123",
@@ -174,12 +216,13 @@ final class HealthAccessTests: XCTestCase {
       unit: "g",
       startAt: Date(timeIntervalSince1970: 1_000),
       endAt: Date(timeIntervalSince1970: 1_000),
-      metadata: [:],
+      metadata: ["futureField": "local-only"],
       source: SourceDTO(deviceId: "pump-1", eventIds: ["event-123"])
     )
 
     let metadata = HealthSampleMetadata.values(for: sample)
 
+    XCTAssertEqual(Set(metadata.keys), [HKMetadataKeySyncIdentifier, HKMetadataKeySyncVersion, HKMetadataKeyExternalUUID])
     XCTAssertEqual(metadata[HKMetadataKeySyncIdentifier] as? String, "pumpsync.nutrition.carbohydrates.event-123")
     XCTAssertEqual(metadata[HKMetadataKeySyncVersion] as? Int, 1)
   }
