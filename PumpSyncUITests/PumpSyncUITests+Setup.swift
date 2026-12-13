@@ -370,7 +370,7 @@ extension PumpSyncUITests {
         XCTAssertTrue(standard.isSelected)
         for title in ["U-200", "U-500"] {
             let choice = app.buttons["Concentration-\(title)"]
-            scrollTo(choice, in: app)
+            revealFormControl(choice, in: app)
             XCTAssertTrue(
                 meetsMinimumHitTargetDimension(choice.frame.height),
                 "Choice target must be at least 44 points: \(choice.frame)")
@@ -380,20 +380,28 @@ extension PumpSyncUITests {
             if title == "U-500" { attachScreenshot(named: "concentration-u500-confirmation", from: app) }
             dismissConfirmation(in: app)
             XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
-            XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5), "Cancel keeps the current setting")
+            // At maximum text size iOS can recycle the first row while
+            // a lower one is visible. Check each selection on screen.
+            revealFormControl(choice, in: app)
             XCTAssertFalse(choice.isSelected)
+            revealFormControl(standard, in: app, searchingUp: true)
+            XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5), "Cancel keeps the current setting")
         }
         let double = app.buttons["Concentration-U-200"]
+        revealFormControl(double, in: app)
         double.tap()
         let useDouble = app.buttons["Use U-200"].firstMatch
         XCTAssertTrue(useDouble.waitForExistence(timeout: 5))
         useDouble.tap()
         XCTAssertTrue(double.wait(for: \.isSelected, toEqual: true, timeout: 5))
-        XCTAssertFalse(standard.isSelected, "Only one concentration may be selected")
         attachScreenshot(named: "concentration-native-inline-selection", from: app)
+        revealFormControl(standard, in: app, searchingUp: true)
+        XCTAssertFalse(standard.isSelected, "Only one concentration may be selected")
         standard.tap()
         XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5), "U-100 needs no confirmation")
-        tapNavigationLink("How insulin conversion works", in: app)
+        let conversion = app.buttons["How insulin conversion works"]
+        revealFormControl(conversion, in: app)
+        conversion.tap()
         XCTAssertTrue(app.navigationBars["Insulin conversion"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Current Selection"].exists)
         attachScreenshot(named: "review-insulin-conversion-overview", from: app)
