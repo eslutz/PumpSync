@@ -98,6 +98,10 @@ enum BackgroundExecutionDeadline {
 final class BackgroundSyncScheduler {
   private let identifier: String
   private var isRegistered = false
+  private let client: any BackgroundRefreshClient
+  private let shouldSchedule: () -> Bool
+  private var latestTrigger: String?
+  private var updatingSchedule: Task<Void, Never>?
   private let onScheduleFailure: (@Sendable (any Error) -> Void)?
   private let onEvent: (@Sendable (String, String?) -> Void)?
   private let executionTimeout: Duration
@@ -105,11 +109,15 @@ final class BackgroundSyncScheduler {
 
   init(
     identifier: String,
+    shouldSchedule: @escaping () -> Bool,
+    client: any BackgroundRefreshClient = SystemBackgroundRefreshClient(),
     executionTimeout: Duration = .seconds(30),
     onScheduleFailure: (@Sendable (any Error) -> Void)? = nil,
     onEvent: (@Sendable (String, String?) -> Void)? = nil
   ) {
     self.identifier = identifier
+    self.shouldSchedule = shouldSchedule
+    self.client = client
     self.executionTimeout = executionTimeout
     self.onScheduleFailure = onScheduleFailure
     self.onEvent = onEvent
@@ -138,69 +146,59 @@ final class BackgroundSyncScheduler {
     )
   }
 
-  func scheduleDailySync(trigger: String = "unspecified") {
-    let identifier = identifier
-    let onScheduleFailure = onScheduleFailure
-    let onEvent = onEvent
-    let runtimeContext = Self.runtimeContext(phase: trigger)
-    BGTaskScheduler.shared.getPendingTaskRequests { requests in
-      let matchingRequests = requests.filter { $0.identifier == identifier }
-      let descriptions = matchingRequests.map {
-        BackgroundSyncDiagnostics.pendingRequestDescription(
-          identifier: $0.identifier,
-          earliestBeginDate: $0.earliestBeginDate
-        )
+  /// Coalesce launch, eligibility, and scene notifications. A change that
+  /// arrives during submission still gets a turn after that submission ends.
+  @discardableResult
+  func updateSchedule(trigger: String) -> Task<Void, Never> {
+    latestTrigger = trigger
+    if let updatingSchedule { return updatingSchedule }
+    let work = Task { [weak self] in
+      guard let self else { return }
+      defer { updatingSchedule = nil }
+      while let trigger = latestTrigger {
+        latestTrigger = nil
+        await reconcileSchedule(trigger: trigger)
       }
-      let pendingMessage = BackgroundSyncDiagnostics.pendingRequestsContext(
-        runtimeContext: runtimeContext,
-        trigger: trigger,
-        requests: descriptions
-      )
+    }
+    updatingSchedule = work
+    return work
+  }
 
-      guard !matchingRequests.contains(where: { $0.earliestBeginDate == nil }) else {
-        onEvent?("Background sync task already scheduled", pendingMessage)
+  private func reconcileSchedule(trigger: String) async {
+    let matching = await client.pending().filter { $0.identifier == identifier }
+    guard shouldSchedule() else {
+      if !matching.isEmpty { await client.cancel(identifier: identifier) }
+      return
+    }
+
+    let runtimeContext = Self.runtimeContext(phase: trigger)
+    if matching.contains(where: { $0.earliestBeginDate == nil }) {
+      onEvent?("Background sync task already scheduled", BackgroundSyncDiagnostics.pendingRequestsContext(
+        runtimeContext: runtimeContext, trigger: trigger, requests: matching.map(\.diagnosticDescription)))
+      return
+    }
+
+    do {
+      // Replaces an older request with an explicit delay. iOS decides when
+      // to run the refresh. The coordinator still enforces the freshness check.
+      try await client.submit(identifier: identifier)
+      guard shouldSchedule() else {
+        await client.cancel(identifier: identifier)
         return
       }
-
-      let request = BGAppRefreshTaskRequest(identifier: identifier)
-
-      do {
-        try BGTaskScheduler.shared.submit(request)
-        let requestMessage = BackgroundSyncDiagnostics.pendingRequestDescription(
-          identifier: request.identifier,
-          earliestBeginDate: request.earliestBeginDate
-        )
-        onEvent?("Background sync task scheduled", "\(runtimeContext) trigger=\(trigger) \(requestMessage)")
-        BGTaskScheduler.shared.getPendingTaskRequests { pendingRequests in
-          let matchingPendingRequests = pendingRequests.filter { $0.identifier == identifier }
-          let pendingDescriptions = matchingPendingRequests.map {
-            BackgroundSyncDiagnostics.pendingRequestDescription(
-              identifier: $0.identifier,
-              earliestBeginDate: $0.earliestBeginDate
-            )
-          }
-          Task { @MainActor in
-            onEvent?(
-              "Background sync pending state checked",
-              BackgroundSyncDiagnostics.pendingRequestsContext(
-                runtimeContext: Self.runtimeContext(phase: "postSubmit"),
-                trigger: trigger,
-                requests: pendingDescriptions
-              )
-            )
-          }
-        }
-      } catch {
-        // A swallowed submit failure (unregistered identifier, simulator
-        // restrictions, too many pending requests) makes background sync
-        // silently never run — surface it to diagnostics.
-        onScheduleFailure?(error)
-      }
+      let request = PendingRefresh(identifier: identifier, earliestBeginDate: nil)
+      onEvent?("Background sync task scheduled", "\(runtimeContext) trigger=\(trigger) \(request.diagnosticDescription)")
+      let pending = await client.pending().filter { $0.identifier == identifier }
+      onEvent?("Background sync pending state checked", BackgroundSyncDiagnostics.pendingRequestsContext(
+        runtimeContext: Self.runtimeContext(phase: "postSubmit"), trigger: trigger,
+        requests: pending.map(\.diagnosticDescription)))
+    } catch {
+      onScheduleFailure?(error)
     }
   }
 
   private func handle(task: BGTask, handler: @escaping @Sendable (SyncExecutionLease) async -> Bool) {
-    scheduleDailySync(trigger: "taskLaunch")
+    updateSchedule(trigger: "taskLaunch")
 
     let onEvent = onEvent
     let startedAt = Date()

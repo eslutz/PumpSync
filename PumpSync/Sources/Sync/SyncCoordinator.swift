@@ -148,6 +148,17 @@ final class SyncCoordinator {
     return syncMetadataStore.metadata.owner?.accountId == accountId
   }
 
+  /// A scheduled wake cannot finish setup or repair a rejected sign-in.
+  /// Keep existing schedules across a temporary Keychain lockout. Running
+  /// an import still requires a validated, current account and a valid lease.
+  var shouldScheduleBackgroundRefresh: Bool {
+    let metadata = syncMetadataStore.metadata
+    guard metadata.lastSuccessfulSyncAt != nil, metadata.owner != nil,
+          healthKitService.concentration != nil else { return false }
+    if credentialStore.readIssue == .unavailable { return true }
+    return ownsDisplayedHistory && credentialStore.hasValidatedCredentials
+  }
+
   var dashboardLastSuccess: Date? {
     ownsDisplayedHistory ? syncMetadataStore.metadata.lastSuccessfulSyncAt : nil
   }

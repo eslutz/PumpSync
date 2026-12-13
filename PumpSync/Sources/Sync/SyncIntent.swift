@@ -39,7 +39,7 @@ enum SyncBlockReason: Equatable {
 enum SyncDeferralReason: Equatable {
   case executionLeaseExpired
   case rateLimited
-  /// The first import needs confirmation of concentration and an explicit start.
+  /// The first import needs an explicit start. All imports require a readable concentration.
   case awaitingSetup
 }
 

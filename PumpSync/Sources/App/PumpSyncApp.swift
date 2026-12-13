@@ -24,10 +24,15 @@ struct PumpSyncApp: App {
       AppView()
         .environment(services)
         .defaultAppStorage(services.preferences)
+        .onChange(of: services.syncCoordinator.shouldScheduleBackgroundRefresh) { _, _ in
+          if services.previewSource == .tandemSource {
+            services.backgroundSyncScheduler.updateSchedule(trigger: "eligibilityChanged")
+          }
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
           services.foregroundRecovery.setScenePhase(phase)
           if phase == .background, services.previewSource == .tandemSource {
-            services.backgroundSyncScheduler.scheduleDailySync(trigger: "appBackground")
+            services.backgroundSyncScheduler.updateSchedule(trigger: "appBackground")
           }
         }
     }

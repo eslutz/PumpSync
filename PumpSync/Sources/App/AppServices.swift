@@ -50,7 +50,8 @@ final class AppServices {
                                importedSampleLedger: ledger, syncMetadataStore: metadata, diagnostics: diagnostics,
                                attemptStore: SyncAttemptStore(defaults: defaults, diagnostics: diagnostics))
     syncCoordinator = sync
-    let scheduler = BackgroundSyncScheduler(identifier: AppConstants.backgroundTaskIdentifier) { error in
+    let scheduler = BackgroundSyncScheduler(identifier: AppConstants.backgroundTaskIdentifier,
+      shouldSchedule: { sync.shouldScheduleBackgroundRefresh }) { error in
       Task { @MainActor in diagnostics.record(error: error, source: .sync, title: "Background scheduling failed") }
     } onEvent: { event, message in
       Task { @MainActor in diagnostics.record(source: .sync, title: event, message: message) }
@@ -62,7 +63,7 @@ final class AppServices {
       credentialStore.refreshStatus()
       nativeDiagnostics.reloadIfUnavailable()
       health.refreshAuthorizationStatus()
-      scheduler.scheduleDailySync(trigger: "appActive")
+      scheduler.updateSchedule(trigger: "appActive")
       guard credentialStore.hasValidatedCredentials else { return }
       do { _ = try ledger.migrateHmacKeyForBackgroundAccess() }
       catch {

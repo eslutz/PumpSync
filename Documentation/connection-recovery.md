@@ -11,7 +11,7 @@ PumpSync connects directly to the Tandem region that accepted the saved sign-in.
 - A newer failure or interruption can appear alongside the last successful time. A gap before the available history window appears in the import result. Previously imported records and missing permissions can reduce the number of samples saved.
 - If PumpSync cannot verify the local duplicate history, it stops before submitting new samples. Preserve the installation and contact support.
 
-Manual, app-open and background sync share an in-flight operation. The first import requires an explicit start and captures the selected range and concentration. Automatic checks start after the first successful import. Foreground or background work continues while it has a valid execution lease. PumpSync checks cancellation before submitting Health writes and before recording success. It records confirmed writes for deduplication even if an attempt is subsequently abandoned.
+Manual, app-open and background sync share an in-flight operation. The first import requires an explicit start and captures the selected range and concentration. Automatic checks start after the first successful import. A rejected sign-in, a disconnected account or an unreadable concentration stops new refresh requests. A temporary Keychain lockout preserves the schedule, but a refresh still needs a validated account to run. Foreground or background work continues while it has a valid execution lease. PumpSync checks cancellation before submitting Health writes and before recording success. It records confirmed writes for deduplication even if an attempt is subsequently abandoned.
 
 ## Inspecting source records
 

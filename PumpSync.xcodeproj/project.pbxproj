@@ -11,6 +11,7 @@
 		05089368BEF2FF8EC944F7F0 /* SyncDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87BB19F6281C49B446BD3C32 /* SyncDetailsView.swift */; };
 		068E446B5E30302BEE1C4BFD /* PreviewBoundaryRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99A898B81A2311DE712DBEDA /* PreviewBoundaryRegressionTests.swift */; };
 		06F6C8CD0C06DA3BB0A40C00 /* InsulinConcentrationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82EBA6F0ACF9B25CEE22F5E1 /* InsulinConcentrationStore.swift */; };
+		082E619214E79A4557D5C30F /* BackgroundRefreshClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF24CD1B9507F92DF4A7EE76 /* BackgroundRefreshClient.swift */; };
 		0A860106CE1BB55F05ADBF24 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0981ABD17009F7A4A08958B4 /* SettingsView.swift */; };
 		0E6911A6F261AFD0891D2FB2 /* PreparedHealthSamples.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A3DABE575D7AC2954337AF /* PreparedHealthSamples.swift */; };
 		0EC447AEE68669C7C0CEFBF6 /* TandemCredentialForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69F0DA696C3E370C171F9E0F /* TandemCredentialForm.swift */; };
@@ -97,6 +98,7 @@
 		B2749195783155E5333CF70E /* HealthKitService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E6DA5FED28D70A119E7A56B /* HealthKitService.swift */; };
 		B4581DDFEAA1244073D05551 /* ImportPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFACC2FFFE2A76429B9E802E /* ImportPlanTests.swift */; };
 		B45C152203FA65E288CDBFEF /* InstallStateReconciler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64A1AD7EC80A3DEE8B0B8807 /* InstallStateReconciler.swift */; };
+		B4D854543F55C959AF663BFB /* BackgroundSyncSchedulerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EC31C965FC1B50604734F9F /* BackgroundSyncSchedulerTests.swift */; };
 		B65BEA4308E67124A51FC987 /* InitialImportRangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58CE8FD0263D7121D3346E0D /* InitialImportRangeTests.swift */; };
 		B70BFC1043B54A4A300298BC /* TandemCredentialFields.swift in Sources */ = {isa = PBXBuildFile; fileRef = 311694D939A09EE5793C431C /* TandemCredentialFields.swift */; };
 		B875A152A49EF6C92E4B5D6E /* DirectTandemDataSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30B5E581A055E04732AFED2 /* DirectTandemDataSource.swift */; };
@@ -204,6 +206,7 @@
 		6A303E33F551A1AE8D00148E /* DiagnosticsLogStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsLogStoreTests.swift; sourceTree = "<group>"; };
 		6C62A68903257ACDAE51752C /* tandem-expected-samples.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "tandem-expected-samples.json"; sourceTree = "<group>"; };
 		6E7808A26B64FF7BCF28E96F /* ForegroundRecoveryController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForegroundRecoveryController.swift; sourceTree = "<group>"; };
+		6EC31C965FC1B50604734F9F /* BackgroundSyncSchedulerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundSyncSchedulerTests.swift; sourceTree = "<group>"; };
 		77C70F0AA236E3586916F8C8 /* SetupWelcomeScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupWelcomeScreen.swift; sourceTree = "<group>"; };
 		7ED78C247407CC5D572C1C31 /* AboutPumpSyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutPumpSyncView.swift; sourceTree = "<group>"; };
 		80EDD3B66D0546E16309B454 /* DiagnosticPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticPresentationTests.swift; sourceTree = "<group>"; };
@@ -273,6 +276,7 @@
 		FB40C747CDEDC65F297E4AE1 /* NativeRefactorUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeRefactorUITests.swift; sourceTree = "<group>"; };
 		FD889FA2206BA0EEB3B69B81 /* SyncHistorySections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncHistorySections.swift; sourceTree = "<group>"; };
 		FE24E807D01C781297C1D160 /* ImportPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportPlan.swift; sourceTree = "<group>"; };
+		FF24CD1B9507F92DF4A7EE76 /* BackgroundRefreshClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundRefreshClient.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -348,6 +352,7 @@
 		7D28DB041DC286E57103C334 /* Sync */ = {
 			isa = PBXGroup;
 			children = (
+				FF24CD1B9507F92DF4A7EE76 /* BackgroundRefreshClient.swift */,
 				A8BE669F9BD5A909DA89D61D /* BackgroundSyncDiagnostics.swift */,
 				88FADD923871FA0EA0E4D631 /* BackgroundSyncScheduler.swift */,
 				D1BB705D3998B776D1356880 /* HealthImportPolicy.swift */,
@@ -468,6 +473,7 @@
 				5F606DD94C1FF858D3262DBE /* AdaptiveLayoutTests.swift */,
 				DDF76DFD79E505A53681E29A /* BackgroundExecutionDeadlineTests.swift */,
 				40DE20811BED75BD5394BE44 /* BackgroundSyncDiagnosticsTests.swift */,
+				6EC31C965FC1B50604734F9F /* BackgroundSyncSchedulerTests.swift */,
 				E6A875257C8ACD82DB3351EA /* ColorContrastTests.swift */,
 				59E43D2F338FB311761620C6 /* CredentialRevisionTests.swift */,
 				D5E768806ACB5D8BD1C5316F /* DeviceCopyTests.swift */,
@@ -719,6 +725,7 @@
 				2E581DC0577F1D384651346A /* AppServices.swift in Sources */,
 				43662A009050C9C64E3E2155 /* AppSystemServices.swift in Sources */,
 				18701BDFE904793BC7E5CEB8 /* AppView.swift in Sources */,
+				082E619214E79A4557D5C30F /* BackgroundRefreshClient.swift in Sources */,
 				D37A29BA9341593037F2AF8D /* BackgroundSyncDiagnostics.swift in Sources */,
 				4D208B7D49A8858765E583E9 /* BackgroundSyncScheduler.swift in Sources */,
 				872A6C0C93EF060E59F389D7 /* CredentialValidationLifetime.swift in Sources */,
@@ -794,6 +801,7 @@
 				3D13A7851BB8996BB0C619BA /* AdaptiveLayoutTests.swift in Sources */,
 				5872D4B74B6116004AA80733 /* BackgroundExecutionDeadlineTests.swift in Sources */,
 				4EB4ECB714A856877ECE28F2 /* BackgroundSyncDiagnosticsTests.swift in Sources */,
+				B4D854543F55C959AF663BFB /* BackgroundSyncSchedulerTests.swift in Sources */,
 				14EB8CA43E759E1C8F0FCA05 /* ColorContrastTests.swift in Sources */,
 				D331AA2533087A419258E12F /* CredentialRevisionTests.swift in Sources */,
 				E11C2DA77AA4298DE821984B /* DeviceCopyTests.swift in Sources */,

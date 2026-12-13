@@ -89,8 +89,9 @@ final class SyncCoordinatorTests: XCTestCase {
   private var source: DirectImportTestSource!
   private var coordinator: SyncCoordinator!
 
-  private func prepare(samples: [SampleDTO] = [], held: Bool = false, validated: Bool = true, mode: DataSourceMode = .tandemSource) throws {
-    account = TandemCredentialStore(keychain: keychain)
+  private func prepare(samples: [SampleDTO] = [], held: Bool = false, validated: Bool = true,
+                       mode: DataSourceMode = .tandemSource, persistence: (any TandemCredentialPersistence)? = nil) throws {
+    account = TandemCredentialStore(keychain: persistence ?? keychain)
     if validated { try account.saveValidated(credentials) }
     ledger = ImportedSampleLedger(keychain: keychain, defaults: defaults)
     metadata = SyncMetadataStore(defaults: defaults)
@@ -155,6 +156,36 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertNil(metadata.metadata.syncWatermark)
     XCTAssertTrue(health.savedConcentrations.isEmpty)
     XCTAssertEqual(defaults.string(forKey: "imported-sample-ledger"), "damaged")
+  }
+
+  func testRefreshEligibilityFollowsSetupAndTheValidatedOwner() async throws {
+    let persistence = FailingTandemPersistence()
+    defer { try? persistence.keychain.deleteAll() }
+    try prepare(persistence: persistence)
+    XCTAssertTrue(health.isConcentrationConfirmed)
+    XCTAssertFalse(coordinator.shouldScheduleBackgroundRefresh)
+    let first = await coordinator.run(reason: .manual)
+    XCTAssertEqual(first, .completed)
+    XCTAssertTrue(coordinator.shouldScheduleBackgroundRefresh)
+
+    persistence.failReads = true
+    account.refreshStatus()
+    XCTAssertEqual(account.readIssue, .unavailable)
+    XCTAssertTrue(coordinator.shouldScheduleBackgroundRefresh, "Temporary Keychain failure must preserve the next wake")
+    persistence.failReads = false
+    account.refreshStatus()
+    XCTAssertTrue(coordinator.shouldScheduleBackgroundRefresh)
+    health.concentration = nil
+    XCTAssertFalse(coordinator.shouldScheduleBackgroundRefresh)
+    health.concentration = .u100
+    account.invalidateValidation()
+    XCTAssertFalse(coordinator.shouldScheduleBackgroundRefresh)
+    try account.saveValidated(credentials)
+    XCTAssertTrue(coordinator.shouldScheduleBackgroundRefresh)
+    try account.saveValidated(.init(username: "other", password: "fixture", region: "us"))
+    XCTAssertFalse(coordinator.shouldScheduleBackgroundRefresh, "The replacement account has no successful sync")
+    try account.delete()
+    XCTAssertFalse(coordinator.shouldScheduleBackgroundRefresh)
   }
 
   func testRecentSuccessSkipsAutomaticSyncAcrossLaunchButAllowsSyncNow() async throws {
