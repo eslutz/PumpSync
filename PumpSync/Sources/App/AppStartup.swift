@@ -1,4 +1,3 @@
-import Foundation
 import Observation
 
 /// Register the background handler synchronously. Foreground launch and a
