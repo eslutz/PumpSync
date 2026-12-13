@@ -157,7 +157,7 @@ enum InsulinConcentrationPresentation {
   }
 
   static func confirmationMessage(for concentration: InsulinConcentration) -> String {
-    String(localized: "PumpSync saves \(concentration.healthMultiplierFactor) times the reported insulin to Apple Health. Check with your care team first.")
+    String(localized: "This saves \(concentration.healthMultiplierFactor) times the reported insulin to Apple Health. Check with your care team first.")
   }
 }
 

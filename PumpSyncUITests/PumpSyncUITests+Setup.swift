@@ -209,6 +209,8 @@ extension PumpSyncUITests {
         XCTAssertTrue(use.waitForExistence(timeout: 5), "A non-standard concentration asks for confirmation")
         XCTAssertTrue(app.staticTexts["Use U-500?"].exists, "Setup asks without mentioning future imports")
         XCTAssertFalse(app.staticTexts["Use U-500 for future imports?"].exists)
+        XCTAssertTrue(confirmation.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "5 times the reported insulin to Apple Health")).firstMatch.exists)
         attachScreenshot(named: "setup-concentration-confirm", from: app)
         confirmation.buttons["Cancel"].tap()
         XCTAssertTrue(use.waitForNonExistence(timeout: 5))
@@ -419,7 +421,7 @@ extension PumpSyncUITests {
         let standard = app.buttons["Concentration-U-100"]
         XCTAssertTrue(standard.waitForExistence(timeout: 5))
         XCTAssertTrue(standard.isSelected)
-        for title in ["U-200", "U-500"] {
+        for (title, factor) in [("U-200", 2), ("U-500", 5)] {
             let choice = app.buttons["Concentration-\(title)"]
             revealFormControl(choice, in: app)
             XCTAssertTrue(
@@ -428,6 +430,9 @@ extension PumpSyncUITests {
             choice.tap()
             let confirm = app.buttons["Use \(title)"].firstMatch
             XCTAssertTrue(confirm.waitForExistence(timeout: 5), "A non-standard concentration asks for confirmation")
+            let effect = "\(factor) times the reported insulin to Apple Health"
+            XCTAssertTrue(app.staticTexts.matching(
+                NSPredicate(format: "label CONTAINS %@", effect)).firstMatch.exists)
             if title == "U-500" { attachScreenshot(named: "concentration-u500-confirmation", from: app) }
             dismissConfirmation(in: app)
             XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
