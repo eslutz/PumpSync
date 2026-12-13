@@ -104,11 +104,15 @@ private struct RecentSyncRow: View {
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
       : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
     HStack(alignment: .center, spacing: 12) {
-      Image(systemName: icon.name)
-        .font(.title3)
-        .foregroundStyle(icon.color)
-        .frame(width: iconWidth)
-        .accessibilityHidden(true)
+      // At the largest sizes the result text conveys the same status. Let
+      // it and the localized time use the space taken by the decorative icon.
+      if dynamicTypeSize < .accessibility3 {
+        Image(systemName: icon.name)
+          .font(.title3)
+          .foregroundStyle(icon.color)
+          .frame(width: iconWidth)
+          .accessibilityHidden(true)
+      }
       layout {
         VStack(alignment: .leading, spacing: 2) {
           Text(title).fontWeight(.semibold)
