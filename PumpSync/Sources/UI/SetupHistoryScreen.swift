@@ -41,7 +41,7 @@ struct SetupHistoryScreen: View {
                 }
             }
             Section {
-                Text("You choose this once. Basal intervals use their end time.")
+                Text("This range applies once to your most recent pump. Basal intervals use their end time.")
                     .font(.footnote)
                     .foregroundStyle(Color.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)

@@ -16,6 +16,13 @@ extension PumpSyncUITests {
         about.tap()
         XCTAssertTrue(app.staticTexts["Insulin and carbohydrates"].waitForExistence(timeout: 5))
         attachScreenshot(named: "about-quick-guide", from: app)
+        let history = app.staticTexts.matching(NSPredicate(
+            format: "label BEGINSWITH %@", "PumpSync uses only the pump with the latest activity"
+        )).firstMatch
+        revealFormControl(history, in: app)
+        XCTAssertTrue(history.isHittable)
+        XCTAssertTrue(history.label.contains("Check Tandem Source for records from your previous pump"))
+        attachScreenshot(named: "about-pump-history", from: app)
         let whileSyncing = app.staticTexts["While syncing"]
         for _ in 0..<10 {
             if whileSyncing.isHittable { break }

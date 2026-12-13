@@ -9,6 +9,11 @@ struct AboutPumpSyncView: View {
                     detail: "You can let PumpSync save insulin, carbohydrates, or both to Apple Health. Insulin includes basal and bolus records.",
                     systemImage: "heart"
                 )
+                GuideRow(
+                    title: "Pump history",
+                    detail: "PumpSync uses only the pump with the latest activity. Check Tandem Source for records from your previous pump.",
+                    systemImage: "clock.arrow.circlepath"
+                )
             }
             .headerProminence(.increased)
             Section("How sync works") {

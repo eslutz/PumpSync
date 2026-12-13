@@ -545,6 +545,8 @@ extension PumpSyncUITests {
         let footer = app.staticTexts["SetupHistoryFooter"]
         revealFormControl(footer, in: app, above: action)
         XCTAssertTrue(footer.exists, "The last line must be reachable")
+        XCTAssertTrue(footer.label.contains("once to your most recent pump"))
+        XCTAssertTrue(footer.label.contains("Basal intervals use their end time"))
         XCTAssertTrue(footer.isHittable)
         XCTAssertLessThanOrEqual(footer.frame.maxY, action.frame.setupContentMaxY, "The footer ends above the action bar")
         attachScreenshot(named: "setup-action-bar-scrolled-to-end", from: app)

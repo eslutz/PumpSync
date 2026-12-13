@@ -194,6 +194,7 @@ extension PumpSyncUITests {
             if title == "How PumpSync works" {
                 let entries = [
                     ("Insulin and carbohydrates", "You can let PumpSync save"),
+                    ("Pump history", "PumpSync uses only the pump with the latest activity"),
                     ("Manual sync", "On the Sync tab"),
                     ("Automatic updates", "After your first import"),
                     ("While syncing", "Keep PumpSync open"),
