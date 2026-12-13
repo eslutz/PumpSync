@@ -63,10 +63,10 @@ struct NativeDiagnosticReport: Codable, Equatable, Sendable {
 
   static func make(from payload: Any, windowStart: Date? = nil, windowEnd: Date? = nil) -> NativeDiagnosticReport {
     let source = payload as? [String: Any] ?? [:]
-    var safe = source.filter { groups.contains($0.key) }.compactMapValues(sanitize)
+    var safe = sanitizedGroups(source)
     if let windowStart { safe["timeStampBegin"] = DiagnosticPresentation.exactTime(windowStart) }
     if let windowEnd { safe["timeStampEnd"] = DiagnosticPresentation.exactTime(windowEnd) }
-    let data = (try? JSONSerialization.data(withJSONObject: safe, options: [.sortedKeys, .prettyPrinted])) ?? Data("{}".utf8)
+    let data = (try? JSONSerialization.data(withJSONObject: safe, options: [.sortedKeys])) ?? Data("{}".utf8)
     let selected = MetricKitDiagnosticsCollector.flatten(safe, selecting: measurementKeys)
     var measurements: [String: String] = [:]
     for (path, value) in selected.sorted(by: { $0.key < $1.key }) {
@@ -75,6 +75,19 @@ struct NativeDiagnosticReport: Codable, Equatable, Sendable {
       measurements[label] = value
     }
     return NativeDiagnosticReport(windowStart: windowStart ?? date(source["timeStampBegin"]), windowEnd: windowEnd ?? date(source["timeStampEnd"]), measurements: measurements, json: String(decoding: data, as: UTF8.self))
+  }
+
+  // Only indent the report when someone asks to see or share it. Nested
+  // call stacks can otherwise occupy much more space than the data itself.
+  var exportJSON: String? {
+    guard let source = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+          let data = try? JSONSerialization.data(withJSONObject: Self.sanitizedGroups(source),
+                                                 options: [.sortedKeys, .prettyPrinted]) else { return nil }
+    return String(decoding: data, as: UTF8.self)
+  }
+
+  private static func sanitizedGroups(_ source: [String: Any]) -> [String: Any] {
+    source.filter { groups.contains($0.key) }.compactMapValues(sanitize)
   }
 
   private static func date(_ value: Any?) -> Date? {

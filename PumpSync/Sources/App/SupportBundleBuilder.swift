@@ -64,8 +64,20 @@ enum DiagnosticLogSnapshot: Sendable {
     }
   }
 
+  /// Clipboard and detail views only accept content prepared by the
+  /// same per-entry filters as the share sheet. Never pass raw log text.
+  struct PreparedText: Sendable {
+    let ids: [UUID]
+    let value: String
+
+    fileprivate init(ids: [UUID], lines: [String]) {
+      self.ids = ids
+      value = lines.joined(separator: "\n\n")
+    }
+  }
+
   @concurrent
-  func text() async throws -> String {
+  func text() async throws -> PreparedText {
     let lines: [String]
     switch self {
     case .events(let entries):
@@ -79,7 +91,7 @@ enum DiagnosticLogSnapshot: Sendable {
         return DiagnosticPresentation.export(entry)
       }
     }
-    return lines.joined(separator: "\n\n")
+    return PreparedText(ids: ids, lines: lines)
   }
 }
 
@@ -108,7 +120,7 @@ struct DiagnosticsLogExport: Transferable {
   @concurrent
   func data() async throws -> Data {
     try Task.checkCancellation()
-    let data = try await Data(snapshot.text().utf8)
+    let data = try await Data(snapshot.text().value.utf8)
     if case .performance = snapshot { await services.nativeDiagnosticsStore.waitForPendingChanges() }
     guard await isAvailable else { throw CancellationError() }
     try Task.checkCancellation()

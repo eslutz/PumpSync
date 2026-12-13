@@ -24,7 +24,9 @@ final class DiagnosticsLogStoreTests: XCTestCase {
     XCTAssertEqual(retained.filter { $0.isVisible(in: nil) }.map(\.title), ["Keychain status"])
     XCTAssertEqual(retained.filter { $0.isVisible(in: previous) }.count, 4)
     let export = DiagnosticLogSnapshot.events(visible)
-    let text = try await export.text()
+    let prepared = try await export.text()
+    XCTAssertEqual(prepared.ids, visible.map(\.id))
+    let text = prepared.value
     XCTAssertEqual(export.ids, visible.map(\.id))
     XCTAssertTrue(text.contains("Returned 8, imported 3."))
     for value in ["count=233", "Returned 153", old.operationID.uuidString, previous.historyScopeID.uuidString] {

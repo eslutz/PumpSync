@@ -19,6 +19,7 @@ struct DiagnosticsLogView: View {
   var body: some View {
     let log = content
     let ids = log.ids
+    let share = DiagnosticsLogExport(snapshot: log, services: services)
     // A disconnect hides prior-account events without taking away the
     // person's ability to delete those retained entries from the device.
     let hasRetainedEntries = destination == .appEvents
@@ -81,7 +82,7 @@ struct DiagnosticsLogView: View {
       guard copyRequested else { return }
       defer { copyRequested = false }
       guard let text = try? await log.text(), !Task.isCancelled, copyRequested,
-            ids == content.ids else { return }
+            text.ids == content.ids, share.isAvailable else { return }
       DiagnosticsClipboard.copy(text)
       copied = true
       let announcement = destination == .appEvents
@@ -100,7 +101,7 @@ struct DiagnosticsLogView: View {
           .accessibilityValue(copied ? "Copied" : "")
           .accessibilityIdentifier("CopyDiagnosticsLog")
           .disabled(ids.isEmpty || copyRequested || unavailable != nil)
-          ShareLink(item: DiagnosticsLogExport(snapshot: log, services: services),
+          ShareLink(item: share,
                     preview: SharePreview(Text(destination.title))) {
             Label("Share all", systemImage: "square.and.arrow.up")
           }

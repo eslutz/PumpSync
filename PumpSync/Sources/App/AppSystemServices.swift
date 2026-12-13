@@ -21,8 +21,8 @@ enum AppSystemServices {
 }
 
 enum DiagnosticsClipboard {
-  @MainActor static func copy(_ string: String) {
-    UIPasteboard.general.setItems([[UTType.plainText.identifier: DiagnosticsRedactor.redacted(string)]],
+  @MainActor static func copy(_ text: DiagnosticLogSnapshot.PreparedText) {
+    UIPasteboard.general.setItems([[UTType.plainText.identifier: text.value]],
       options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(2 * 60)])
   }
 }

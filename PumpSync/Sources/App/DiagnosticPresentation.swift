@@ -128,11 +128,10 @@ enum DiagnosticPresentation {
   }
 
   static func export(_ entry: NativeDiagnosticEntry) -> String {
-    let report = entry.report.flatMap { (try? JSONSerialization.jsonObject(with: Data($0.json.utf8))).map { NativeDiagnosticReport.make(from: $0) } }
-    return DiagnosticsRedactor.redacted([
+    DiagnosticsRedactor.redacted([
       exactTime(entry.timestamp), entry.kind.rawValue, entry.title,
       "App \(entry.appVersion) (\(entry.buildNumber))", entry.summary,
-      report?.json ?? "Only the summary of this earlier report is available."
+      entry.report?.exportJSON ?? "Only the summary of this earlier report is available."
     ].joined(separator: "\n"))
   }
 }

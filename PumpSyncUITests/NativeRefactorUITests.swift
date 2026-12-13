@@ -82,7 +82,8 @@ final class NativeRefactorUITests: XCTestCase {
         open("Report data", app: app)
         let detail = app.staticTexts["DiagnosticRecordDetail"].firstMatch
         revealEnd(of: detail, in: app, minimumVisibleHeight: lineHeight)
-        XCTAssertFalse(detail.label.isEmpty)
+        XCTAssertTrue(detail.label.contains("cumulativeCPUTime"))
+        XCTAssertTrue(detail.label.contains("1 sec"))
     }
 
     func testEventsGroupStagesWithoutLosingTheirTimeline() {
@@ -106,6 +107,7 @@ final class NativeRefactorUITests: XCTestCase {
         open("Recorded stages", app: app)
         XCTAssertTrue(app.staticTexts["Manual sync recovering"].waitForExistence(timeout: 3))
         capture("native-event-timeline", app: app)
+        assertDiagnosticExportActions(app, copyEntry: true)
     }
 
     func testHistoryAndSettingsTextFollowsSystemSize() {
@@ -282,9 +284,9 @@ final class NativeRefactorUITests: XCTestCase {
         open("DeveloperLink", app: app)
     }
 
-    private func assertDiagnosticExportActions(_ app: XCUIApplication) {
+    private func assertDiagnosticExportActions(_ app: XCUIApplication, copyEntry: Bool = false) {
         let copy = app.buttons["CopyDiagnosticEntry"]
-        var openedOverflow = false
+        var menu: XCUIElement?
         if !copy.isHittable {
             let fallback = app.buttons["DiagnosticExportActions"]
             let nativeOverflow = app.navigationBars.buttons["More"].firstMatch
@@ -294,12 +296,20 @@ final class NativeRefactorUITests: XCTestCase {
             }
             XCTAssertTrue(overflow.isHittable, "Native toolbar export actions must remain reachable")
             overflow.tap()
-            openedOverflow = true
+            menu = overflow
         }
         XCTAssertTrue(copy.waitForExistence(timeout: 3))
-        XCTAssertTrue(copy.isEnabled)
+        XCTAssertTrue(copy.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         XCTAssertTrue(app.buttons["Share entry"].exists)
-        if openedOverflow { app.tap() }
+        if copyEntry {
+            copy.tap()
+            if let menu {
+                XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 3))
+                menu.tap()
+            }
+            XCTAssertTrue(copy.wait(for: \.label, toEqual: "Entry copied", timeout: 5))
+        }
+        if menu != nil { app.tap() }
     }
 
     private func back(_ app: XCUIApplication) {

@@ -92,6 +92,35 @@ final class DiagnosticPresentationTests: XCTestCase {
     for value in ["privateMarker", "12345", "secret-marker", "password", "rawHealthData"] { XCTAssertFalse(report.json.contains(value), value) }
   }
 
+  @MainActor
+  func testReportStorageStaysCompactWhileDetailsAndExportsFilterLegacyData() async throws {
+    let payload: [String: Any] = [
+      "hangDiagnostics": [["duration": "2.5 sec", "callStackTree": [
+        "callStacks": [["callStackRootFrames": [["address": 100, "subFrames": [["address": 101]]]]]]
+      ], "account": "private-marker"]],
+      "rawHealthData": ["insulin": 12]
+    ]
+    let stored = NativeDiagnosticReport.make(from: payload)
+    XCTAssertFalse(stored.json.contains("\n"), "Indentation grows with every stack frame")
+    let legacy = NativeDiagnosticReport(windowStart: nil, windowEnd: nil, measurements: [:],
+      json: String(decoding: try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted]), as: UTF8.self))
+    let entry = NativeDiagnosticEntry(kind: .hang, title: "Hang", summary: "Sample",
+      appVersion: "1", buildNumber: "1", report: legacy)
+    let snapshot = DiagnosticLogSnapshot.performance([entry])
+    let prepared = try await snapshot.text()
+    XCTAssertEqual(prepared.ids, [entry.id])
+    let text = prepared.value
+    XCTAssertEqual(text, DiagnosticPresentation.export(entry))
+    XCTAssertTrue(text.contains("2.5 sec"))
+    XCTAssertFalse(text.contains("private-marker"))
+    XCTAssertFalse(text.contains("rawHealthData"))
+    let start = try XCTUnwrap(text.firstIndex(of: "{"))
+    let json = text[start...]
+    XCTAssertTrue(json.contains("\n"), "The readable report should still be indented")
+    let exported = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? NSDictionary)
+    XCTAssertEqual(exported, try JSONSerialization.jsonObject(with: Data(stored.json.utf8)) as? NSDictionary)
+  }
+
   func testOnlySingleLineUnitsAndCompleteDiagnosticIdentifiersSurvive() throws {
     let id = "11111111-1111-1111-1111-111111111111"
     let invalid = ["3 sec\n", "4\nms", "1\t\nMB", "SIGABRT\r\n", id + "\u{0}private", "23 sec private"]

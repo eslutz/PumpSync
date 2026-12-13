@@ -4,15 +4,14 @@ import Accessibility
 struct DiagnosticDetailView: View {
   @Environment(AppServices.self) private var services
   let entry: NativeDiagnosticEntry
-  @State private var copied = false
 
   var body: some View {
     let share = DiagnosticsLogExport(snapshot: .performance([entry]), services: services)
     if share.isAvailable {
-      let text = DiagnosticPresentation.export(entry)
-      PerformanceReportContent(title: entry.title, text: text, report: entry.report,
-                               appVersion: "\(entry.appVersion) (\(entry.buildNumber))", timestamp: entry.timestamp)
-        .toolbar { DiagnosticExportActions(text: text, share: share, copied: $copied) }
+      DiagnosticExportView(share: share) { text in
+        PerformanceReportContent(title: entry.title, text: text, report: entry.report,
+                                 appVersion: "\(entry.appVersion) (\(entry.buildNumber))", timestamp: entry.timestamp)
+      }
     } else {
       Form {
         UnavailableMessage(title: "Report unavailable", systemImage: "waveform.path.ecg",
@@ -27,7 +26,7 @@ struct DiagnosticDetailView: View {
 
 private struct PerformanceReportContent: View {
   let title: String
-  let text: String
+  let text: String?
   var report: NativeDiagnosticReport? = nil
   var appVersion: String? = nil
   var timestamp: Date? = nil
@@ -77,8 +76,7 @@ private struct PerformanceReportContent: View {
             .foregroundStyle(Color.secondaryText)
         }
         DisclosureGroup("Report data") {
-          Text(DiagnosticsRedactor.redacted(text)).font(.body.monospaced()).textSelection(.enabled)
-            .accessibilityIdentifier("DiagnosticRecordDetail")
+          DiagnosticRecordText(text: text)
         }
       } header: {
         Text("Measurements")
@@ -98,12 +96,11 @@ private struct PerformanceReportContent: View {
 struct DiagnosticEventDetailView: View {
   @Environment(AppServices.self) private var services
   let group: DiagnosticEventGroup
-  @State private var copied = false
 
   var body: some View {
     let share = DiagnosticsLogExport(snapshot: .events(group.entries), services: services)
     if share.isAvailable {
-      eventDetail(share: share)
+      DiagnosticExportView(share: share) { text in eventDetail(text: text) }
     } else {
       Form {
         UnavailableMessage(title: "Event unavailable", systemImage: "person.crop.circle.badge.questionmark",
@@ -115,9 +112,8 @@ struct DiagnosticEventDetailView: View {
     }
   }
 
-  private func eventDetail(share: DiagnosticsLogExport) -> some View {
-    let export = group.entries.map(DiagnosticPresentation.export).joined(separator: "\n\n")
-    return Form {
+  private func eventDetail(text: String?) -> some View {
+    Form {
       Section("Summary") {
         Text(group.title).font(.headline)
         if let attempt = group.latest.syncAttempt {
@@ -179,12 +175,11 @@ struct DiagnosticEventDetailView: View {
       }
       Section {
         DisclosureGroup("Log details") {
-          Text(export).font(.body.monospaced()).textSelection(.enabled).accessibilityIdentifier("DiagnosticRecordDetail")
+          DiagnosticRecordText(text: text)
         }
       }
     }
     .navigationTitle("App event").navigationBarTitleDisplayMode(.inline)
-    .toolbar { DiagnosticExportActions(text: export, share: share, copied: $copied) }
   }
 
   private func fullDate(_ date: Date) -> String {
@@ -192,8 +187,43 @@ struct DiagnosticEventDetailView: View {
   }
 }
 
+private struct DiagnosticRecordText: View {
+  let text: String?
+
+  var body: some View {
+    if let text {
+      Text(verbatim: text).font(.body.monospaced()).textSelection(.enabled)
+        .accessibilityIdentifier("DiagnosticRecordDetail")
+    } else {
+      ProgressView("Preparing entry…")
+    }
+  }
+}
+
+/// Render the summary immediately. Prepare the redacted text off the main
+/// actor once per selection, and never show or copy a previous selection.
+private struct DiagnosticExportView<Content: View>: View {
+  let share: DiagnosticsLogExport
+  @ViewBuilder let content: (String?) -> Content
+  @State private var prepared: DiagnosticLogSnapshot.PreparedText?
+  @State private var copied = false
+
+  var body: some View {
+    let ids = share.snapshot.ids
+    let current = prepared?.ids == ids ? prepared : nil
+    content(current?.value)
+      .toolbar { DiagnosticExportActions(text: current, share: share, copied: $copied) }
+      .task(id: ids) {
+        guard current == nil else { return }
+        copied = false
+        guard let text = try? await share.snapshot.text(), !Task.isCancelled, share.isAvailable else { return }
+        prepared = text
+      }
+  }
+}
+
 private struct DiagnosticExportActions: ToolbarContent {
-  let text: String
+  let text: DiagnosticLogSnapshot.PreparedText?
   let share: DiagnosticsLogExport
   @Binding var copied: Bool
 
@@ -216,11 +246,12 @@ private struct DiagnosticExportActions: ToolbarContent {
 
   private var copyAction: some View {
     Button(copied ? "Entry copied" : "Copy entry", systemImage: copied ? "checkmark" : "doc.on.doc") {
-      guard share.isAvailable else { return }
+      guard let text, share.isAvailable else { return }
       DiagnosticsClipboard.copy(text)
       copied = true
       AccessibilityNotification.Announcement(String(localized: "Entry copied")).post()
     }
+    .disabled(text == nil)
     .accessibilityIdentifier("CopyDiagnosticEntry")
     .accessibilityValue(copied ? "Copied" : "")
   }
