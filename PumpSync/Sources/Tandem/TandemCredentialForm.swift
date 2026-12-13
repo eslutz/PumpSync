@@ -280,6 +280,8 @@ struct TandemCredentialForm: View {
     .disabled(!canUsePrimaryAction)
     .accessibilityHint(primaryActionHint)
     .accessibilityIdentifier("ConnectTandemButton")
+    // Keep the full editor above the scroll edge when iOS reveals the caret.
+    .padding(.top, focusedField == nil ? 0 : 4)
   }
 
   private var currentCredentials: TandemCredentials {

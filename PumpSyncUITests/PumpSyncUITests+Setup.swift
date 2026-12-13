@@ -400,10 +400,6 @@ extension PumpSyncUITests {
     }
 
     func testLeavingTheAppDismissesConcentrationConfirmationsWithoutChangingTheChoice() {
-        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
-        if settings.state == .notRunning {
-            addTeardownBlock { @MainActor in settings.terminate() }
-        }
         for setup in [false, true] {
             let arguments = setup ? ["--pumpsync-screenshot-concentration-setup", "--pumpsync-screenshot-initial-sync"] : []
             let app = launchScreenshotFixture(launchArguments: arguments)
@@ -418,15 +414,7 @@ extension PumpSyncUITests {
             proposed.tap()
             let use = app.buttons["Use U-200"].firstMatch
             XCTAssertTrue(use.waitForExistence(timeout: 5))
-            // The simulated Home button can leave the app foregrounded on
-            // a second display. Switch apps and require a real background state.
-            settings.activate()
-            XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 5))
-            XCTAssertTrue(
-                app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended,
-                "PumpSync must leave the foreground with the confirmation open. State \(app.state.rawValue)")
-            app.activate()
-            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+            backgroundAndReactivate(app)
             XCTAssertTrue(use.waitForNonExistence(timeout: 5))
             revealFormControl(standard, in: app, above: primary, searchingUp: true)
             XCTAssertTrue(standard.isSelected)

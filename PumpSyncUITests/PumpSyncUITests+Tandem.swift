@@ -154,6 +154,85 @@ extension PumpSyncUITests {
         XCTAssertFalse(save.isEnabled)
     }
 
+    func testRevealedPasswordResetsWhenEmptiedAndClearsInBackground() throws {
+        let app = launchScreenshotFixture()
+        navigate(to: "Settings", in: app)
+        tapNavigationLink("Tandem account", in: app)
+        let email = try XCTUnwrap(savedTandemEmail(in: app).value as? String)
+        tapEditTandemAccount(in: app)
+        let password = app.secureTextFields["Tandem password"]
+        let revealed = app.staticTexts["TandemPasswordPreview"]
+        let show = app.buttons["Show password"]
+        let save = app.buttons["ConnectTandemButton"]
+        revealFormControl(password, in: app, above: save)
+        XCTAssertFalse(show.isEnabled)
+        password.tap()
+        // typeText sends hardware events, which can hide a docked keyboard.
+        let key = app.keyboards.firstMatch.keys["x"].firstMatch
+        let softwareKey = key.wait(for: \.isHittable, toEqual: true, timeout: 3)
+        if softwareKey { key.tap() } else { password.typeText("x") }
+        show.tap()
+        XCTAssertTrue(revealed.waitForExistence(timeout: 5))
+        XCTAssertEqual(revealed.value as? String, "x")
+        XCTAssertTrue(password.exists)
+        XCTAssertFalse(app.textFields["Tandem password"].exists)
+        assertPasswordPreview(revealed, in: app, withKeyboard: softwareKey)
+        password.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertTrue(revealed.waitForNonExistence(timeout: 5), "Clearing a visible entry must secure the next one")
+        XCTAssertFalse(show.isEnabled)
+        XCTAssertFalse(save.isEnabled)
+
+        // Switching visibility must not require another tap to resume typing.
+        password.typeText("y")
+        XCTAssertFalse(revealed.exists)
+        show.tap()
+        XCTAssertTrue(revealed.waitForExistence(timeout: 5))
+        password.typeText("z")
+        XCTAssertEqual(revealed.value as? String, "yz")
+        let hide = app.buttons["Hide password"]
+        XCTAssertTrue(hide.isHittable)
+        XCTAssertTrue(hide.isEnabled)
+        hide.tap()
+        XCTAssertTrue(revealed.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(password.exists)
+        XCTAssertTrue(save.isEnabled)
+        password.typeText("w")
+        show.tap()
+        XCTAssertTrue(revealed.waitForExistence(timeout: 5))
+        XCTAssertEqual(revealed.value as? String, "yzw")
+        password.typeText("0123456789")
+        XCTAssertEqual(revealed.value as? String, "yzw0123456789")
+        attachScreenshot(named: "password-scroll-preview", from: app)
+
+        backgroundAndReactivate(app)
+        revealFormControl(password, in: app, dismissingPasswordPrompt: true, above: save)
+        XCTAssertFalse(revealed.exists)
+        assertEmptyField(password)
+        XCTAssertFalse(show.isEnabled)
+        XCTAssertFalse(save.isEnabled)
+        XCTAssertEqual(savedTandemEmail(in: app).value as? String, email)
+        attachScreenshot(named: "password-after-background", from: app)
+    }
+
+    private func assertPasswordPreview(_ revealed: XCUIElement, in app: XCUIApplication, withKeyboard: Bool) {
+        let keyboard = app.keyboards.firstMatch
+        let window = app.windowFrame
+        let keyboardTop = keyboard.exists ? min(window.maxY, keyboard.frame.minY) : window.maxY
+        let save = app.buttons["ConnectTandemButton"].frame
+        let field = app.secureTextFields["Tandem password"]
+        print("PASSWORD_PREVIEW key=\(withKeyboard) field=\(field.frame) preview=\(revealed.frame) action=\(save) keyboardY=\(keyboardTop)")
+        attachScreenshot(named: "password-preview-typing", from: app)
+        XCTAssertTrue(field.value(forKey: "hasKeyboardFocus") as? Bool ?? false)
+        let hide = app.buttons["Hide password"]
+        XCTAssertTrue(hide.isHittable)
+        let top = app.visibleContentFrame().minY
+        let bottom = min(save.setupContentMaxY, keyboardTop)
+        for element in [revealed, field, hide] {
+            XCTAssertGreaterThanOrEqual(element.frame.minY, top)
+            XCTAssertLessThanOrEqual(element.frame.maxY, bottom)
+        }
+    }
+
     func testTandemSignInFieldsAndRegionalDisclosureAreReachable() throws {
         let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-new-account"])
         let start = app.buttons["GetStartedButton"]

@@ -13,6 +13,22 @@ final class PumpSyncUITests: XCTestCase {
         return category.isAccessibilityCategory || category == .extraExtraLarge || category == .extraExtraExtraLarge
     }
 
+    /// The simulated Home button can leave the app foregrounded on a second display.
+    /// Require a real background transition before testing what survives it.
+    func backgroundAndReactivate(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        if settings.state == .notRunning {
+            addTeardownBlock { @MainActor in settings.terminate() }
+        }
+        settings.activate()
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 5), file: file, line: line)
+        XCTAssertTrue(
+            app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended,
+            "PumpSync must leave the foreground. State \(app.state.rawValue)", file: file, line: line)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5), file: file, line: line)
+    }
+
     func testAppLaunches() {
         let app = launchScreenshotFixture()
         XCTAssertTrue(app.syncNowAction.waitForExistence(timeout: 5))
