@@ -34,6 +34,35 @@ final class DiagnosticsLogStoreTests: XCTestCase {
     }
   }
 
+  func testStructuredSyncLogKeepsOneCopyAndExportsTheSameDetailsAfterUpgrade() throws {
+    let suite = "StructuredSyncLog.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let diagnostics = DiagnosticsLogStore(defaults: defaults)
+    let attempts = SyncAttemptStore(defaults: defaults, diagnostics: diagnostics)
+    let operationID = UUID()
+    attempts.begin(operationID: operationID, trigger: .manual)
+    attempts.recordCounts(operationID: operationID, returned: 5, imported: 4, permissionSkipped: 1)
+    attempts.finish(operationID: operationID, result: .completed)
+    let current = try XCTUnwrap(diagnostics.entries.first)
+    XCTAssertNil(current.message)
+    let attempt = try XCTUnwrap(current.syncAttempt)
+    let expected = DiagnosticPresentation.export(current)
+    XCTAssertTrue(expected.contains("operation=\(operationID)"))
+    XCTAssertTrue(expected.contains("returned=5 imported=4 permissionSkipped=1"))
+
+    let original = try XCTUnwrap(defaults.data(forKey: "diagnostics-log"))
+    var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: original) as? [[String: Any]])
+    legacy[0]["message"] = SyncAttemptStore.description(attempt) + " residual-private-text"
+    defaults.set(try JSONSerialization.data(withJSONObject: legacy), forKey: "diagnostics-log")
+    let loaded = DiagnosticsLogStore(defaults: defaults)
+    XCTAssertEqual(loaded.entries, diagnostics.entries)
+    XCTAssertEqual(DiagnosticPresentation.export(try XCTUnwrap(loaded.entries.first)), expected)
+    let saved = try XCTUnwrap(defaults.data(forKey: "diagnostics-log"))
+    XCTAssertEqual(saved, original)
+    XCTAssertFalse(String(decoding: saved, as: UTF8.self).contains("residual-private-text"))
+  }
+
   func testLegacySyncAndPreviewCountsDoNotAcquireTheNextAccountsScope() {
     let linked = SyncMetadata(lastAttemptAt: nil, lastSuccessfulSyncAt: nil, lastSampleCount: 0,
                               lastImportedCount: 0, lastErrorMessage: nil, owner: TandemSyncOwner(accountId: UUID()))

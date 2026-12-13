@@ -210,7 +210,7 @@ final class SyncAttemptStore {
   }
 
   private func log(_ attempt: SyncAttempt) {
-    diagnostics?.record(source: .sync, title: "Owned sync attempt", message: Self.description(attempt), syncAttempt: attempt)
+    diagnostics?.record(source: .sync, title: "Owned sync attempt", syncAttempt: attempt)
   }
 
   nonisolated static func description(_ attempt: SyncAttempt) -> String {
