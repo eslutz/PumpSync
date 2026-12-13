@@ -33,6 +33,6 @@ final class InitialImportRangeTests: XCTestCase {
     XCTAssertEqual(InitialImportRange.startFromNow.detail, "Records ending now or later")
     XCTAssertNil(InitialImportRange.pastTwoDays.detail)
     XCTAssertNil(InitialImportRange.pastWeek.detail)
-    XCTAssertEqual(InitialImportRange.pastTwoWeeks.detail, "The most Tandem history PumpSync imports")
+    XCTAssertEqual(InitialImportRange.pastTwoWeeks.detail, "Maximum for the first import")
   }
 }

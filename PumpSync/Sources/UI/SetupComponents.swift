@@ -194,6 +194,44 @@ struct SetupNotice: View {
   private var color: Color { tone == .warning ? .statusWarning : .statusNegative }
 }
 
+/// A single-select option shared by setup and Settings. Keep a selected
+/// trait for VoiceOver, even when an app-specific confirmation is required.
+struct ImportChoiceRow: View {
+  let title: String
+  let detail: String?
+  let isSelected: Bool
+  let select: () -> Void
+
+  var body: some View {
+    Button(action: select) {
+      HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(title)
+            .fontWeight(isSelected ? .semibold : .regular)
+            .foregroundStyle(Color.primary)
+          if let detail {
+            Text(detail)
+              .font(.subheadline)
+              .foregroundStyle(Color.secondaryText)
+          }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 8)
+        if isSelected {
+          Image(systemName: "checkmark")
+            .fontWeight(.semibold)
+            .foregroundStyle(.tint)
+            .accessibilityHidden(true)
+        }
+      }
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+    .listRowInsets(.vertical, 6)
+    .accessibilityAddTraits(isSelected ? .isSelected : [])
+  }
+}
+
 /// The full-width action pinned to the bottom of a setup screen.
 struct SetupPrimaryButton: View {
   let title: String

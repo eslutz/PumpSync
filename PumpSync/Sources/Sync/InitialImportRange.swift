@@ -27,7 +27,7 @@ enum InitialImportRange: String, CaseIterable, Codable, Identifiable {
   var detail: String? {
     switch self {
     case .startFromNow: return String(localized: "Records ending now or later")
-    case .pastTwoWeeks: return String(localized: "The most Tandem history PumpSync imports")
+    case .pastTwoWeeks: return String(localized: "Maximum for the first import")
     case .pastTwoDays, .pastWeek: return nil
     }
   }

@@ -87,31 +87,9 @@ struct InsulinConcentrationRow: View {
   let select: () -> Void
 
   var body: some View {
-    Button(action: select) {
-      HStack(spacing: 10) {
-        VStack(alignment: .leading, spacing: 2) {
-          Text(concentration.title)
-            .fontWeight(isSelected ? .semibold : .regular)
-            .foregroundStyle(Color.primary)
-          Text(InsulinConcentrationPresentation.optionDetail(for: concentration))
-            .font(.subheadline)
-            .foregroundStyle(Color.secondaryText)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        Spacer(minLength: 8)
-        if isSelected {
-          Image(systemName: "checkmark")
-            .fontWeight(.semibold)
-            .foregroundStyle(.tint)
-            .accessibilityHidden(true)
-        }
-      }
-      .frame(minHeight: 44)
-      .contentShape(Rectangle())
-    }
-    .listRowInsets(.vertical, 6)
-    .accessibilityAddTraits(isSelected ? .isSelected : [])
-    .accessibilityIdentifier("Concentration-\(concentration.title)")
+    ImportChoiceRow(title: concentration.title, detail: InsulinConcentrationPresentation.optionDetail(for: concentration),
+                    isSelected: isSelected, select: select)
+      .accessibilityIdentifier("Concentration-\(concentration.title)")
   }
 }
 
