@@ -1,0 +1,476 @@
+import UIKit
+import XCTest
+
+extension PumpSyncUITests {
+    func testFirstImportFailureNamesTheVisibleRetryAction() {
+        let app = launchScreenshotFixture(launchArguments: [
+            "--pumpsync-screenshot-initial-sync", "--pumpsync-screenshot-sync-failure"
+        ])
+        let action = app.buttons["SyncNowButton"]
+        XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(action.label, "Start first import")
+        XCTAssertTrue(action.isEnabled)
+        let detail = app.staticTexts["SyncProgressDetail"]
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        XCTAssertTrue(detail.label.contains(action.label), detail.label)
+        attachScreenshot(named: "first-import-retry", from: app)
+    }
+
+    func testInitialImportRangeControlsTheActionAndLocksWhileRunning() {
+        let ready = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
+        let fromNow = ready.buttons["HistoryRange-startFromNow"]
+        let week = ready.buttons["HistoryRange-pastWeek"]
+        let action = ready.buttons["SyncNowButton"]
+        XCTAssertTrue(fromNow.waitForExistence(timeout: 5))
+        XCTAssertTrue(fromNow.isSelected, "Start from now is the default")
+        XCTAssertEqual(action.label, "Start first import")
+        revealFormControl(week, in: ready, above: action)
+        week.tap()
+        XCTAssertTrue(week.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertFalse(fromNow.isSelected)
+        XCTAssertEqual(action.label, "Start first import")
+        ready.terminate()
+        let running = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync", "--pumpsync-screenshot-syncing"])
+        let title = running.staticTexts["SyncProgressTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "Running your first sync")
+        XCTAssertFalse(running.buttons["HistoryRange-pastWeek"].exists)
+        XCTAssertFalse(running.buttons["SyncNowButton"].isEnabled)
+        if contentWidth(in: running) < 856 {
+            XCTAssertFalse(
+                running.descendants(matching: .any)["EmptyHistory"].firstMatch.exists,
+                "One column shows no History until the first sync finishes")
+        }
+        attachScreenshot(named: "first-import-in-progress", from: running)
+    }
+
+    func testFirstImportButtonFinishesOneDemoAttemptAndEnablesTheNextSync() {
+        let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync", "--pumpsync-app-preview"])
+        let start = app.buttons["SyncNowButton"]
+        XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertEqual(start.label, "Start first import")
+        XCTAssertFalse(app.buttons["RecentSyncRow0"].exists)
+        start.tap()
+        let first = app.buttons["RecentSyncRow0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 20))
+        XCTAssertTrue(first.label.contains("6 records saved"), first.label)
+        XCTAssertFalse(app.buttons["RecentSyncRow1"].exists)
+        let again = app.buttons["SyncNowButton"]
+        XCTAssertTrue(again.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertEqual(again.label, "Sync now")
+        again.tap()
+        XCTAssertTrue(app.buttons["RecentSyncRow1"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["RecentSyncRow2"].exists)
+        XCTAssertTrue(again.isEnabled)
+        attachScreenshot(named: "two-manual-imports", from: app)
+    }
+
+    func testWelcomeShowsRecordTypesAndKeepsThePrivacyNoteReachable() {
+        let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-new-account"])
+        let action = app.buttons["GetStartedButton"]
+        XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        attachScreenshot(named: "welcome-first-view", from: app)
+        let window = app.windows.firstMatch.frame
+        for name in ["WelcomeInsulin", "WelcomeCarbohydrates", "WelcomePrivacy"] {
+            let element = app.descendants(matching: .any)[name].firstMatch
+            if UIApplication.shared.preferredContentSizeCategory == .large, window.height >= 667, window.width >= 375 {
+                XCTAssertTrue(element.isHittable, name)
+            } else {
+                revealFormControl(element, in: app, above: action)
+            }
+            XCTAssertTrue(element.exists, name)
+            if name == "WelcomePrivacy" {
+                XCTAssertTrue(element.label.contains("Keychain"), element.debugDescription)
+            } else if UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory {
+                attachScreenshot(named: "welcome-\(name)", from: app)
+            }
+            XCTAssertLessThanOrEqual(element.frame.maxY, action.frame.minY - 8, "\(name) should end above Get started")
+        }
+        XCTAssertTrue(action.isHittable)
+        attachScreenshot(named: "welcome-privacy", from: app)
+    }
+
+    func testSettingsCanConfirmTheStandardChoiceBeforeTheFirstImport() {
+        let app = launchScreenshotFixture(launchArguments: [
+            "--pumpsync-screenshot-concentration-setup",
+            "--pumpsync-screenshot-initial-sync"
+        ])
+        let confirm = app.buttons["ConfirmConcentrationButton"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        navigate(to: "Settings", in: app)
+        let link = app.buttons["InsulinConcentrationLink"]
+        revealFormControl(link, in: app)
+        attachScreenshot(named: "settings-before-confirmation", from: app)
+        let summary = [link.label, link.value as? String].compactMap { $0 }.joined(separator: " ")
+        XCTAssertTrue(summary.contains("Not set"), summary)
+        link.tap()
+        let standard = app.buttons["Concentration-U-100"]
+        revealFormControl(standard, in: app)
+        XCTAssertFalse(standard.isSelected, "The setup suggestion is not a saved choice")
+        attachScreenshot(named: "settings-no-saved-concentration", from: app)
+        let originalCenter = standard.frame.midY
+        standard.tap()
+        XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertTrue(standard.isHittable)
+        XCTAssertEqual(standard.frame.midY, originalCenter, accuracy: 2)
+        XCTAssertTrue(unobscuredContent(in: app).contains(CGPoint(x: standard.frame.midX, y: standard.frame.midY)))
+        attachScreenshot(named: "settings-standard-selected", from: app)
+        navigate(to: "Sync", in: app)
+        XCTAssertTrue(app.buttons["Start first import"].waitForExistence(timeout: 5))
+        XCTAssertFalse(confirm.exists)
+        XCTAssertFalse(app.buttons["RecentSyncRow0"].exists)
+        attachScreenshot(named: "settings-confirmed-before-import", from: app)
+    }
+
+    func testUnreadableConcentrationNeedsAChoiceBeforeAnExistingAccountCanSync() {
+        let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-invalid-concentration"])
+        let sync = app.buttons["SyncNowButton"]
+        XCTAssertTrue(sync.waitForExistence(timeout: 5))
+        XCTAssertFalse(sync.isEnabled)
+        let attention = NSPredicate(format: "value CONTAINS %@ OR value CONTAINS %@", "Needs attention", "!")
+        XCTAssertTrue(attention.evaluate(with: app.tabDestination("Sync")))
+        navigate(to: "Settings", in: app)
+        tapNavigationLink("Support and diagnostics", in: app)
+        let inspect = app.buttons["Inspect source data"]
+        let reason = app.staticTexts["InspectSourceDataUnavailableReason"]
+        XCTAssertTrue(inspect.waitForExistence(timeout: 5))
+        XCTAssertFalse(inspect.isEnabled)
+        XCTAssertTrue(reason.waitForExistence(timeout: 5))
+        XCTAssertTrue(reason.label.contains("insulin concentration"))
+
+        navigate(to: "Sync", in: app)
+        let review = app.buttons["ReviewConcentration"]
+        revealFormControl(review, in: app)
+        attachScreenshot(named: "unreadable-concentration", from: app)
+        review.tap()
+        let standard = app.buttons["Concentration-U-100"]
+        revealFormControl(standard, in: app)
+        XCTAssertFalse(standard.isSelected, "An unreadable setting is not a U-100 selection")
+        standard.tap()
+        XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        tapNavigationLink("How insulin conversion works", in: app)
+        tapBack(in: app)
+        tapBack(in: app)
+        XCTAssertTrue(sync.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertFalse(review.exists)
+        XCTAssertFalse(attention.evaluate(with: app.tabDestination("Sync")))
+        XCTAssertFalse(app.buttons["Start first import"].exists)
+        navigate(to: "Settings", in: app)
+        XCTAssertTrue(inspect.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertFalse(reason.exists)
+    }
+
+    func testUnboundConcentrationRequiresAnExplicitChoiceBeforeTheFirstImport() {
+        let app = launchScreenshotFixture(launchArguments: [
+            "--pumpsync-screenshot-unbound-concentration",
+            "--pumpsync-screenshot-initial-sync"
+        ])
+        let confirm = app.buttons["ConfirmConcentrationButton"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertFalse(confirm.isEnabled)
+        XCTAssertFalse(app.buttons["Start first import"].exists)
+        for value in ["U-100", "U-200", "U-500"] {
+            let choice = app.buttons["Concentration-\(value)"]
+            revealFormControl(choice, in: app, above: confirm)
+            XCTAssertFalse(choice.isSelected)
+        }
+        attachScreenshot(named: "unbound-concentration-review", from: app)
+        let standard = app.buttons["Concentration-U-100"]
+        revealFormControl(standard, in: app, above: confirm, searchingUp: true)
+        standard.tap()
+        XCTAssertTrue(confirm.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.buttons["Start first import"].waitForExistence(timeout: 5))
+    }
+
+    func testSetupConfirmsANonStandardConcentrationBeforeHistory() {
+        let app = launchScreenshotFixture(launchArguments: [
+            "--pumpsync-screenshot-concentration-setup",
+            "--pumpsync-screenshot-initial-sync"
+        ])
+        let progress = app.descendants(matching: .any)["SetupProgress"].firstMatch
+        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        XCTAssertEqual(progress.label, "Step 3 of 4, Confirm insulin")
+        let standard = app.buttons["Concentration-U-100"]
+        let concentrated = app.buttons["Concentration-U-500"]
+        let continueButton = app.buttons["ConfirmConcentrationButton"]
+        // At the largest text sizes the header fills the screen and the rows load only when scrolled to.
+        revealFormControl(standard, in: app, above: continueButton)
+        XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5), "U-100 is the standard choice")
+        attachScreenshot(named: "setup-concentration", from: app)
+        // On compact screens the link sits below the fold, under the pinned Continue.
+        let conversion = app.buttons["InsulinConversionLink"]
+        revealFormControl(conversion, in: app, above: continueButton)
+        XCTAssertTrue(conversion.isHittable)
+        revealFormControl(concentrated, in: app, above: continueButton, searchingUp: true)
+        concentrated.tap()
+        let confirmation = app.alerts["Use U-500?"]
+        let use = confirmation.buttons["Use U-500"]
+        XCTAssertTrue(use.waitForExistence(timeout: 5), "A non-standard concentration asks for confirmation")
+        XCTAssertTrue(app.staticTexts["Use U-500?"].exists, "Setup asks without mentioning future imports")
+        XCTAssertFalse(app.staticTexts["Use U-500 for future imports?"].exists)
+        attachScreenshot(named: "setup-concentration-confirm", from: app)
+        confirmation.buttons["Cancel"].tap()
+        XCTAssertTrue(use.waitForNonExistence(timeout: 5))
+        revealFormControl(standard, in: app, above: continueButton, searchingUp: true)
+        XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5), "Cancel keeps the standard choice")
+        revealFormControl(concentrated, in: app, above: continueButton)
+        concentrated.tap()
+        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        use.tap()
+        XCTAssertTrue(concentrated.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        continueButton.tap()
+        XCTAssertTrue(app.buttons["Start first import"].waitForExistence(timeout: 5))
+        XCTAssertEqual(progress.label, "Step 4 of 4, Choose history")
+        navigate(to: "Settings", in: app)
+        tapNavigationLink("Insulin concentration", in: app)
+        let savedChoice = app.buttons["Concentration-U-500"]
+        revealFormControl(savedChoice, in: app)
+        XCTAssertTrue(
+            savedChoice.wait(for: \.isSelected, toEqual: true, timeout: 5),
+            "The setup choice is the saved concentration")
+    }
+
+    func testUnavailableHealthAfterSetupCanBeRecheckedFromTheDashboard() {
+        let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-health-unavailable"])
+        let title = app.staticTexts["SyncProgressTitle"]
+        XCTAssertTrue(title.wait(for: \.label, toEqual: "Apple Health is unavailable", timeout: 5))
+        XCTAssertFalse(app.buttons["SyncNowButton"].isEnabled)
+        let review = app.buttons["SyncStatusAction"]
+        revealFormControl(review, in: app)
+        review.tap()
+        let retry = app.buttons["CheckHealthAccessAgain"]
+        revealFormControl(retry, in: app)
+        retry.tap()
+        XCTAssertTrue(app.staticTexts["HealthUnavailable"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["OpenHealthApp"].exists)
+    }
+
+    func testUnavailableHealthOffersRecheckWithoutSendingPeopleToHealth() {
+        let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync", "--pumpsync-screenshot-health-unavailable"])
+        let retry = app.buttons["CheckHealthAccessAgain"]
+        XCTAssertTrue(retry.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        retry.tap()
+        let notice = app.descendants(matching: .any)["SetupNotice"].firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        XCTAssertTrue(notice.label.contains("Apple Health is unavailable"))
+        XCTAssertFalse(app.buttons["OpenHealthApp"].exists)
+        XCTAssertFalse(app.buttons["AllowHealthAccessButton"].exists)
+        navigate(to: "Settings", in: app)
+        tapNavigationLink("Apple Health", in: app)
+        XCTAssertTrue(app.staticTexts["HealthUnavailable"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["OpenHealthApp"].exists)
+        XCTAssertFalse(app.staticTexts["Change access in the Health app"].exists)
+    }
+
+    func testFailedHealthRequestExplainsRetryAndCanContinue() {
+        let app = launchScreenshotFixture(launchArguments: [
+            "--pumpsync-screenshot-health-setup", "--pumpsync-screenshot-initial-sync",
+            "--pumpsync-screenshot-health-error"
+        ])
+        let request = app.buttons["AllowHealthAccessButton"]
+        XCTAssertTrue(request.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        request.tap()
+        let notice = app.descendants(matching: .any)["SetupNotice"].firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        XCTAssertTrue(notice.label.contains("Try again"))
+        XCTAssertTrue(request.isEnabled)
+        request.tap()
+        XCTAssertTrue(app.buttons["ConfirmConcentrationButton"].waitForExistence(timeout: 5))
+        XCTAssertFalse(notice.exists)
+    }
+
+    func testSetupExplainsHealthAccessThatIsOff() {
+        let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-health-off", "--pumpsync-screenshot-initial-sync"])
+        let notice = app.descendants(matching: .any)["SetupNotice"].firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        XCTAssertTrue(notice.label.contains("Apple Health access is off"))
+        XCTAssertEqual(app.descendants(matching: .any)["SetupProgress"].firstMatch.label, "Step 2 of 4, Apple Health")
+        let openHealth = app.buttons["OpenHealthApp"]
+        XCTAssertTrue(openHealth.exists)
+        // On compact screens the Health app steps push Check again below the fold.
+        let checkAgain = app.buttons["CheckHealthAccessAgain"]
+        revealFormControl(checkAgain, in: app, above: openHealth)
+        XCTAssertTrue(checkAgain.isHittable)
+        XCTAssertFalse(app.buttons["AllowHealthAccessButton"].exists, "iOS asks only once")
+        attachScreenshot(named: "setup-health-off", from: app)
+    }
+
+    func testSetupProgressRevisitsReachedStepsAndKeepsHistoryChoice() {
+        let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
+        let progress = app.descendants(matching: .any)["SetupProgress"].firstMatch
+        let lastRange = app.buttons["HistoryRange-pastTwoWeeks"]
+        revealFormControl(lastRange, in: app, above: app.buttons["SyncNowButton"])
+        lastRange.tap()
+
+        func revisit(_ number: Int, _ description: String) {
+            if usesCompactSetupMenu {
+                let menu = app.buttons["SetupProgress"]
+                revealFormControl(menu, in: app, searchingUp: true)
+                menu.tap()
+                let option = app.descendants(matching: .any)["SetupStep-\(number)"].firstMatch
+                XCTAssertTrue(option.wait(for: \.isHittable, toEqual: true, timeout: 5))
+                if number == 3 { attachScreenshot(named: "review-setup-menu", from: app) }
+                option.tap()
+            } else {
+                let step = app.buttons["SetupStep-\(number)"]
+                revealFormControl(step, in: app, searchingUp: true)
+                if number < 4 { XCTAssertEqual(step.value as? String, "Completed") }
+                step.tap()
+            }
+            XCTAssertTrue(progress.wait(for: \.label, toEqual: "Step \(number) of 4, \(description)", timeout: 5))
+        }
+        revisit(3, "Confirm insulin")
+        revisit(2, "Apple Health")
+        revisit(1, "Connect Tandem")
+        // The saved account action can be below the fold on compact screens.
+        let edit = app.buttons["EditSavedTandemAccount"]
+        revealFormControl(edit, in: app, above: app.buttons["ContinueFromTandemButton"])
+        XCTAssertTrue(edit.isHittable)
+
+        revisit(4, "Choose history")
+        revealFormControl(lastRange, in: app, above: app.buttons["SyncNowButton"])
+        XCTAssertTrue(lastRange.isSelected)
+    }
+
+    func testLeavingTheAppDismissesConcentrationConfirmationsWithoutChangingTheChoice() {
+        for setup in [false, true] {
+            let arguments = setup ? ["--pumpsync-screenshot-concentration-setup", "--pumpsync-screenshot-initial-sync"] : []
+            let app = launchScreenshotFixture(launchArguments: arguments)
+            if !setup {
+                navigate(to: "Settings", in: app)
+                tapNavigationLink("Insulin concentration", in: app)
+            }
+            let standard = app.buttons["Concentration-U-100"]
+            let proposed = app.buttons["Concentration-U-200"]
+            let primary = setup ? app.buttons["ConfirmConcentrationButton"] : nil
+            revealFormControl(proposed, in: app, above: primary)
+            proposed.tap()
+            let use = app.buttons["Use U-200"].firstMatch
+            XCTAssertTrue(use.waitForExistence(timeout: 5))
+            XCUIDevice.shared.press(.home)
+            XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+            app.activate()
+            XCTAssertTrue(use.waitForNonExistence(timeout: 5))
+            revealFormControl(standard, in: app, above: primary, searchingUp: true)
+            XCTAssertTrue(standard.isSelected)
+            if let primary { XCTAssertTrue(primary.isEnabled) }
+            attachScreenshot(named: setup ? "resumed-setup-selection" : "resumed-settings-selection", from: app)
+            app.terminate()
+        }
+    }
+
+    func testConcentrationChoicesHaveNativeSelectionAndAccessibleTargets() {
+        let app = launchScreenshotFixture()
+        navigate(to: "Settings", in: app)
+        tapNavigationLink("Insulin concentration", in: app)
+        XCTAssertTrue(app.navigationBars["Insulin concentration"].exists)
+        let standard = app.buttons["Concentration-U-100"]
+        XCTAssertTrue(standard.waitForExistence(timeout: 5))
+        XCTAssertTrue(standard.isSelected)
+        for title in ["U-200", "U-500"] {
+            let choice = app.buttons["Concentration-\(title)"]
+            scrollTo(choice, in: app)
+            XCTAssertTrue(
+                meetsMinimumHitTargetDimension(choice.frame.height),
+                "Choice target must be at least 44 points: \(choice.frame)")
+            choice.tap()
+            let confirm = app.buttons["Use \(title)"].firstMatch
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5), "A non-standard concentration asks for confirmation")
+            if title == "U-500" { attachScreenshot(named: "concentration-u500-confirmation", from: app) }
+            dismissConfirmation(in: app)
+            XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5), "Cancel keeps the current setting")
+            XCTAssertFalse(choice.isSelected)
+        }
+        let double = app.buttons["Concentration-U-200"]
+        double.tap()
+        let useDouble = app.buttons["Use U-200"].firstMatch
+        XCTAssertTrue(useDouble.waitForExistence(timeout: 5))
+        useDouble.tap()
+        XCTAssertTrue(double.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertFalse(standard.isSelected, "Only one concentration may be selected")
+        attachScreenshot(named: "concentration-native-inline-selection", from: app)
+        standard.tap()
+        XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5), "U-100 needs no confirmation")
+        tapNavigationLink("How insulin conversion works", in: app)
+        XCTAssertTrue(app.navigationBars["Insulin conversion"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Current Selection"].exists)
+        attachScreenshot(named: "review-insulin-conversion-overview", from: app)
+        for (concentration, multiplier) in [("U-100", "1"), ("U-200", "2"), ("U-500", "5")] {
+            let factor = app.descendants(matching: .any).matching(
+                NSPredicate(
+                    format: "label == %@ AND value == %@", concentration, "Multiply by \(multiplier)")
+            ).firstMatch
+            revealFormControl(factor, in: app)
+            XCTAssertTrue(factor.isHittable, "Each conversion factor must be readable and accessible")
+        }
+        attachScreenshot(named: "review-insulin-conversion-factors", from: app)
+        let finalGuidance = app.descendants(matching: .any).matching(
+            NSPredicate(
+                format: "label CONTAINS %@", "Confirm your concentration against your insulin prescription")
+        ).firstMatch
+        revealFormControl(finalGuidance, in: app)
+        XCTAssertTrue(finalGuidance.isHittable)
+        attachScreenshot(named: "review-insulin-conversion-final-guidance", from: app)
+    }
+
+    func testInitialImportPickerRemainsReachable() {
+        let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
+        let action = app.buttons["SyncNowButton"]
+        XCTAssertTrue(action.waitForExistence(timeout: 5))
+        let last = app.buttons["HistoryRange-pastTwoWeeks"]
+        if UIApplication.shared.preferredContentSizeCategory == .large, !UIAccessibility.isBoldTextEnabled,
+            app.frame.width >= 375, app.frame.height >= 667, app.frame.width < app.frame.height
+        {
+            // Before scrolling, a standard-size portrait window can show all four choices.
+            for item in ["startFromNow", "pastTwoDays", "pastWeek", "pastTwoWeeks"] {
+                let row = app.buttons["HistoryRange-" + item]
+                XCTAssertTrue(row.waitForExistence(timeout: 5))
+                XCTAssertTrue(meetsMinimumHitTargetDimension(row.frame.height), "Small hit area for \(item)")
+                XCTAssertLessThanOrEqual(row.frame.maxY, action.frame.minY - 8, "\(item) starts behind the pinned bar")
+                XCTAssertTrue(row.isHittable, item)
+            }
+            attachScreenshot(named: "initial-import-all-choices", from: app)
+        }
+        revealFormControl(last, in: app, above: action)
+        XCTAssertTrue(last.isHittable)
+        XCTAssertGreaterThanOrEqual(last.frame.minX, 0)
+        XCTAssertLessThanOrEqual(last.frame.maxX, app.windows.firstMatch.frame.maxX)
+        XCTAssertTrue(last.label.contains("14 days"))
+        attachScreenshot(named: "initial-import-picker-reachable", from: app)
+        last.tap()
+        XCTAssertTrue(last.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    }
+
+    /// Scrolled to the end, the last range and its footer stay above the pinned bar instead of behind the button.
+    func testSetupActionBarKeepsScrolledContentAboveButton() {
+        let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-initial-sync"])
+        let action = app.buttons["SyncNowButton"]
+        XCTAssertTrue(action.waitForExistence(timeout: 5))
+        let last = app.buttons["HistoryRange-pastTwoWeeks"]
+        revealFormControl(last, in: app, above: action)
+        XCTAssertTrue(last.isHittable)
+        XCTAssertTrue(last.label.contains("Past 14 days"))
+        XCTAssertLessThanOrEqual(last.frame.maxY, action.frame.minY - 8, "The last range must end above the action bar")
+        let footer = app.staticTexts["SetupHistoryFooter"]
+        revealFormControl(footer, in: app, above: action)
+        XCTAssertTrue(footer.exists, "The last line must be reachable")
+        XCTAssertTrue(footer.isHittable)
+        XCTAssertLessThanOrEqual(footer.frame.maxY, action.frame.minY - 8, "The footer ends above the action bar")
+        attachScreenshot(named: "setup-action-bar-scrolled-to-end", from: app)
+    }
+
+    /// Confirmation dialogs present as popovers on current iOS: a phone may show no Cancel button.
+    private func dismissConfirmation(in app: XCUIApplication) {
+        let cancel = app.buttons["Cancel"].firstMatch
+        let outside = app.otherElements["PopoverDismissRegion"].firstMatch
+        if cancel.exists && cancel.isHittable {
+            cancel.tap()
+        } else if outside.exists {
+            outside.tap()
+        } else {
+            app.navigationBars.firstMatch.staticTexts.firstMatch.tap()
+        }
+    }
+}
