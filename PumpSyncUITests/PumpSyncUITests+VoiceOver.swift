@@ -136,16 +136,11 @@ extension PumpSyncUITests {
         defer { try? voiceOver.disable() }
         let app = launchScreenshotFixture()
         navigate(to: "Settings", in: app)
-        tapNavigationLink("Tandem account", in: app)
-        tapEditTandemAccount(in: app)
-        XCTAssertFalse(app.buttons["TandemRegionPicker"].exists, "The region is detected at sign-in")
-        cancelTandemEditing(in: app)
-        tapBack(in: app)
         tapNavigationLink("Insulin concentration", in: app)
-        try enableVoiceOver()
         let standard = app.buttons["Concentration-U-100"]
         let choice = app.buttons["Concentration-U-200"]
         XCTAssertTrue(standard.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        try enableVoiceOver()
         try focusVoiceOver("U-200", alsoContaining: "Button")
         XCTAssertTrue(choice.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertFalse(choice.isSelected)
@@ -165,6 +160,14 @@ extension PumpSyncUITests {
         confirm.doubleTap()
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
         XCTAssertTrue(choice.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        // Dismissal and the VoiceOver focus change can finish in different turns.
+        // Verify focus left the dialog before navigating the underlying form.
+        let after = try waitForSpeech { !$0.hasPrefix("Use U-200") }
+        print("VOICEOVER after concentration confirmation: \(after)")
+        guard !after.isEmpty, !after.hasPrefix("Use U-200") else {
+            recordUIState(named: "voiceover-dismissed-concentration-focus", in: app)
+            return XCTFail("VoiceOver did not return to the form after confirmation. Last speech: \(after)")
+        }
         try focusVoiceOver("U-200", alsoContaining: "Selected")
         let concentrationSpeech = try voiceOver.currentSpeech().utterance
         print("VOICEOVER concentration-selected: \(concentrationSpeech)")
@@ -475,16 +478,28 @@ extension PumpSyncUITests {
         try assertVoiceOverOnPageTitle("Support and diagnostics")
     }
 
+    /// Observe a system focus transition without moving focus or repeating the action.
+    @available(iOS 27.0, *)
+    private func waitForSpeech(matching ready: (String) -> Bool) throws -> String {
+        let voiceOver = XCUIDevice.shared.voiceOverService
+        let deadline = ContinuousClock.now + .seconds(5)
+        var speech = ""
+        repeat {
+            do {
+                speech = try voiceOver.currentSpeech().utterance
+                if !speech.isEmpty, ready(speech) { return speech }
+            } catch let error as XCUIVoiceOverService.Error where error.code == .noSpeech {
+                speech = ""
+            }
+            RunLoop.current.run(until: Date.now.addingTimeInterval(0.2))
+        } while ContinuousClock.now < deadline
+        return speech
+    }
+
     /// Waits for VoiceOver to reach a Settings page's title after the page is chosen.
     @available(iOS 27.0, *)
     private func assertVoiceOverOnPageTitle(_ title: String, file: StaticString = #filePath, line: UInt = #line) throws {
-        let voiceOver = XCUIDevice.shared.voiceOverService
-        var speech = ""
-        for _ in 0..<12 {
-            speech = try voiceOver.currentSpeech().utterance
-            if speech.hasPrefix(title) && speech.contains("Heading") { break }
-            Thread.sleep(forTimeInterval: 0.25)
-        }
+        let speech = try waitForSpeech { $0.hasPrefix(title) && $0.contains("Heading") }
         print("VOICEOVER settings-split-choice: \(speech)")
         XCTAssertTrue(
             speech.hasPrefix(title) && speech.contains("Heading"),

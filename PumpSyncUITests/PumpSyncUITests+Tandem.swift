@@ -120,6 +120,7 @@ extension PumpSyncUITests {
         tapEditTandemAccount(in: app)
         let password = app.secureTextFields["Tandem password"]
         XCTAssertTrue(password.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["TandemRegionPicker"].exists, "The region is detected at sign-in")
         XCTAssertEqual(password.value as? String, "Required")
         password.tap()
         password.typeText("unsaved-password\n")
