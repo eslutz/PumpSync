@@ -17,6 +17,7 @@ const { execFileSync, spawnSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { pathToFileURL } = require("node:url");
 
 const here = __dirname;
 const repo = path.resolve(here, "../../../..");
@@ -222,9 +223,23 @@ function ffmpeg(argv) {
   if (r.status !== 0) throw new Error("ffmpeg failed");
 }
 
+// Keep the last verified MP4 through both encoding and verification.
+// The final rename stays on the destination filesystem.
+function encodePreview(out, args) {
+  const staging = fs.mkdtempSync(path.join(path.dirname(out), ".encode-"));
+  const movie = path.join(staging, "preview.mp4");
+  try {
+    ffmpeg([...args, movie]);
+    execFileSync("bash", [path.join(repo, "Scripts/ios/verify-app-preview-media.sh"), movie], { stdio: "inherit" });
+    fs.renameSync(movie, out);
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+}
+
 async function renderOverlay(browser, config, frames, dir) {
   const page = await browser.newPage({ viewport: { width: config.width, height: config.height }, deviceScaleFactor: 1 });
-  await page.goto("file://" + path.join(here, "overlay.html"));
+  await page.goto(pathToFileURL(path.join(here, "overlay.html")).href);
   await page.waitForFunction(() => window.__ready === true);
   await page.evaluate(c => window.setup(c), config);
   await page.evaluate(() => document.fonts.ready);
@@ -311,7 +326,7 @@ async function main() {
 
       // 3. Composite and encode to Apple's preview spec.
       const out = path.join(opts.out, `${video.name}.mp4`);
-      ffmpeg(["-i", base, "-framerate", String(FPS), "-i", path.join(overlayDir, "%05d.png"),
+      encodePreview(out, ["-i", base, "-framerate", String(FPS), "-i", path.join(overlayDir, "%05d.png"),
         // A -90 dBFS noise floor, inaudible, keeps AAC at the 256 kbps Apple asks for;
         // digital silence encodes to a few kbps.
         "-f", "lavfi", "-i", "anoisesrc=color=white:amplitude=0.00003:sample_rate=48000,aformat=channel_layouts=stereo",
@@ -321,8 +336,7 @@ async function main() {
         "-r", String(FPS), "-b:v", "11M", "-minrate", "11M", "-maxrate", "11M", "-bufsize", "22M",
         "-x264-params", "nal-hrd=cbr:force-cfr=1",
         "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2",
-        "-movflags", "+faststart", out]);
-      execFileSync("bash", [path.join(repo, "Scripts/ios/verify-app-preview-media.sh"), out], { stdio: "inherit" });
+        "-movflags", "+faststart"]);
       if (opts.sheet) {
         ffmpeg(["-i", out, "-vf", `fps=1,scale=${display.width > display.height ? 480 : 222}:-2,tile=${display.width > display.height ? "5x6" : "10x3"}`,
           "-frames:v", "1", path.join(opts.out, `sheet-${video.name}.png`)]);

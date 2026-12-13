@@ -3,8 +3,8 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DEVICE_NAME="${DEVICE_NAME:-iPhone 18 Pro}"
-RESULT_BUNDLE="${RESULT_BUNDLE:-/tmp/PumpSync-iPhone-App-Store-Screenshots.xcresult}"
-ATTACHMENTS_DIR="${ATTACHMENTS_DIR:-/tmp/PumpSync-iPhone-App-Store-Screenshots-Attachments}"
+# shellcheck source=Scripts/ios/capture-session.sh
+source "${ROOT_DIR}/Scripts/ios/capture-session.sh"
 OUTPUT_DIR="${OUTPUT_DIR:-${ROOT_DIR}/Documentation/app-store/listing-screenshots}"
 
 SCREENSHOTS=(
@@ -60,19 +60,19 @@ archive_existing_screenshots() {
   echo "Archived and removed ${#existing[@]} existing iPhone App Store screenshots to ${archive_dir}/${archive_name}"
 }
 
-# All listing capture scripts select, boot and style simulators the same way.
+mkdir -p -- "${OUTPUT_DIR}"
+OUTPUT_DIR="$(cd "${OUTPUT_DIR}" && pwd)"
+prepare_listing_outputs
 UDID="$(bash "${ROOT_DIR}/Scripts/ios/select-listing-simulator.sh" "${DEVICE_NAME}")"
-xcrun simctl ui "${UDID}" appearance light
+trap finish_listing EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 # A fixed status bar keeps every listing image at 9:41 with full indicators.
 # An ISO time also fixes the date that iPad shows beside the clock. simctl takes it in
 # UTC and shows it in the Mac's time zone, so convert local 9:41 to UTC.
 status_time="$(date -u -r "$(date -j -f "%Y-%m-%d %H:%M:%S" "2007-01-09 09:41:00" +%s)" +"%Y-%m-%dT%H:%M:%S.000Z")"
-xcrun simctl status_bar "${UDID}" override --time "${status_time}" --batteryState charged --batteryLevel 100 \
-  --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4
-trap 'xcrun simctl status_bar "${UDID}" clear >/dev/null 2>&1 || true' EXIT
+begin_capture_display "${UDID}" "${status_time}"
 
-rm -rf "${RESULT_BUNDLE}" "${ATTACHMENTS_DIR}"
-mkdir -p "${ATTACHMENTS_DIR}" "${OUTPUT_DIR}"
 xcodebuild test \
   -project "${ROOT_DIR}/PumpSync.xcodeproj" \
   -scheme PumpSync \

@@ -31,7 +31,9 @@ Set `SCREENSHOT_SET=additional` on any capture command to export just the three 
 - `02a-sync-result-details.png` shows records received and saved from a successful sync.
 - `10-source-data.png` shows the source-data inspector populated with fixture records.
 
-All three scripts find their simulator the same way, through `Scripts/ios/select-listing-simulator.sh`. Set `SIMULATOR_UDID` to use a specific simulator. Otherwise the helper picks the newest installed iOS runtime that supports the device, reuses a simulator of that device and runtime (the stock name first, then a renamed one), and creates one with the stock name only when no eligible match exists. The dedicated multitasking preview iPad requires an explicit `SIMULATOR_UDID`. The helper boots the simulator, and the capture script switches it to light appearance.
+All three scripts find their simulator the same way, through `Scripts/ios/select-listing-simulator.sh`. Set `SIMULATOR_UDID` to use a specific simulator. Otherwise the helper picks the newest installed iOS runtime that supports the device, reuses a simulator of that device and runtime (the stock name first, then a renamed one), and creates one with the stock name only when no eligible match exists. The dedicated multitasking preview iPad requires an explicit `SIMULATOR_UDID`. The helper boots the simulator. The capture script uses light appearance and sets the clock to 9:41 unless the simulator already has custom status bar overrides. It restores the previous appearance and any iPad windowing changes on exit.
+
+Each run writes its result bundle and attachments to a new temporary directory. To choose paths on iPhone or iPad, set `RESULT_BUNDLE` to an unused path and `ATTACHMENTS_DIR` to an empty or new directory. On Duo, `WORK_DIR` holds separate run directories and reusable build data. Set `OUTPUT_DIR` to a separate folder to review captures without changing the listing assets.
 
 The iPhone screenshots for App Store Connect's iPhone with Dynamic Island (medium display) group, named `iphone-dynamic-island-medium-…`, are captured from the iPhone 18 Pro simulator at its native `1206 × 2622` resolution.
 
@@ -47,7 +49,7 @@ Scripts/ios/capture-iphone-app-store-screenshots.sh
 - `iphone-dynamic-island-medium-app-store-listing-08-data-handling.png`: App Store listing screenshot for data handling.
 - `iphone-dynamic-island-medium-app-store-listing-09-developer.png`: App Store listing screenshot for diagnostics and support export.
 
-The iPad screenshots are captured from the iPad Pro 13-inch simulator using the screenshot UI-test fixture. Choose **Full Screen Apps** in Settings under **Multitasking & Gestures**. The default captures portrait at `2064 × 2752`. The landscape run captures `2752 × 2064` and adds `-landscape` to the filename prefix.
+The iPad screenshots are captured from the iPad Pro 13-inch simulator using the screenshot UI-test fixture. The script temporarily selects **Full Screen Apps** and reboots the simulator if the setting changes. The default captures portrait at `2064 × 2752`. The landscape run captures `2752 × 2064` and adds `-landscape` to the filename prefix.
 
 ```sh
 Scripts/ios/capture-ipad-app-store-screenshots.sh

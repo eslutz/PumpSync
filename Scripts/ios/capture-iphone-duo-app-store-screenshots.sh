@@ -15,6 +15,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DEVICE_NAME="${DEVICE_NAME:-iPhone Duo}"
 WORK_DIR="${WORK_DIR:-/tmp/PumpSync-iPhone-Duo-App-Store-Screenshots}"
+# shellcheck source=Scripts/ios/capture-session.sh
+source "${ROOT_DIR}/Scripts/ios/capture-session.sh"
 DERIVED_DATA="${WORK_DIR}/DerivedData"
 OUTPUT_DIR="${OUTPUT_DIR:-${ROOT_DIR}/Documentation/app-store/listing-screenshots}"
 DUO_DISPLAY="${DUO_DISPLAY:-}"
@@ -122,19 +124,20 @@ pixel_size() {
   '
 }
 
-# All listing capture scripts select, boot and style simulators the same way.
+mkdir -p -- "${OUTPUT_DIR}"
+OUTPUT_DIR="$(cd "${OUTPUT_DIR}" && pwd)"
+mkdir -p -- "${WORK_DIR}"
+run_dir="$(mktemp -d "${WORK_DIR}/screenshots-XXXXXXXX")"
+echo "Screenshot results in ${run_dir}"
 UDID="$(bash "${ROOT_DIR}/Scripts/ios/select-listing-simulator.sh" "${DEVICE_NAME}")"
-xcrun simctl ui "${UDID}" appearance light
-# Both displays are captured minutes apart; a fixed status bar keeps their clocks and indicators identical.
-xcrun simctl status_bar "${UDID}" override --time "9:41" --batteryState charged --batteryLevel 100 \
-  --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4
-trap 'xcrun simctl status_bar "${UDID}" clear >/dev/null 2>&1 || true' EXIT
-xcode_developer_dir="$(xcode-select -p)"
-device_hub_app="${xcode_developer_dir}/../Applications/DeviceHub.app"
-open -a "${device_hub_app}" --args -CurrentDeviceUDID "${UDID}"
+trap finish_listing EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+begin_capture_display "${UDID}" "9:41"
+if [[ -z "${DUO_DISPLAY}" ]]; then
+  open -a "$(xcode-select -p)/../Applications/DeviceHub.app" --args -CurrentDeviceUDID "${UDID}"
+fi
 
-rm -rf "${WORK_DIR}"
-mkdir -p "${WORK_DIR}" "${OUTPUT_DIR}"
 xcodebuild build-for-testing \
   -project "${ROOT_DIR}/PumpSync.xcodeproj" \
   -scheme PumpSync \
@@ -143,8 +146,8 @@ xcodebuild build-for-testing \
 
 for entry in "${DISPLAYS[@]}"; do
   IFS='|' read -r display fold_state expected_size output_prefix <<<"${entry}"
-  result_bundle="${WORK_DIR}/${display}.xcresult"
-  attachments_dir="${WORK_DIR}/${display}-attachments"
+  result_bundle="${run_dir}/${display}.xcresult"
+  attachments_dir="${run_dir}/${display}-attachments"
 
   if [[ -z "${DUO_DISPLAY}" ]]; then
     echo

@@ -6,13 +6,13 @@ import XCTest
 @MainActor
 final class AppPreviewRecordingTests: XCTestCase {
   private var events: [[String: Any]] = []
-  private var app: XCUIApplication!
+  private lazy var app = XCUIApplication()
   /// The landscape screen, logged in place of the app window when the window is resizable.
   private var landscapeScreen: CGRect?
 
   override func setUpWithError() throws {
     continueAfterFailure = false
-    try XCTSkipUnless(eventsPath != nil, "Runs only from Scripts/ios/record-app-previews.sh")
+    try XCTSkipUnless(eventsPath?.isEmpty == false, "Runs only from Scripts/ios/record-app-previews.sh")
   }
 
   nonisolated private var eventsPath: String? {
@@ -30,7 +30,6 @@ final class AppPreviewRecordingTests: XCTestCase {
 
   func testRecordAppPreviewStory() throws {
     XCUIDevice.shared.orientation = orientation
-    app = XCUIApplication()
     // health-setup leaves Apple Health access undetermined, so setup shows its Health step.
     // Allowing it there grants synthetic access; the system sheet never opens.
     app.launchArguments = ["--pumpsync-screenshot-mode", "--pumpsync-app-preview", "--pumpsync-screenshot-new-account",
@@ -154,7 +153,6 @@ final class AppPreviewRecordingTests: XCTestCase {
   /// Left is left out: in a single-window take it sent the window into Slide Over, not the left half.
   func testRecordMultitaskingStory() throws {
     XCUIDevice.shared.orientation = .landscapeLeft
-    app = XCUIApplication()
     app.launchArguments = ["--pumpsync-screenshot-mode", "--pumpsync-screenshot-recent-syncs"]
     app.launchEnvironment["PUMPSYNC_SCREENSHOT_MODE"] = "1"
     app.launch()
@@ -310,7 +308,7 @@ final class AppPreviewRecordingTests: XCTestCase {
   /// over the keyboard that takes focus from the field, so dismiss it and tap again.
   private func type(_ text: String, into field: XCUIElement) {
     for _ in 0..<3 {
-      for surface in [app!, XCUIApplication(bundleIdentifier: "com.apple.springboard")] {
+      for surface in [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")] {
         let tip = surface.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "sliding your finger across the letters")).firstMatch
         if tip.exists, surface.buttons["Continue"].exists { surface.buttons["Continue"].tap() }
       }
@@ -366,7 +364,11 @@ final class AppPreviewRecordingTests: XCTestCase {
       "window": [window.width, window.height],
       "events": events
     ]
-    guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) else { return }
-    try? data.write(to: URL(fileURLWithPath: eventsPath))
+    do {
+      let data = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+      try data.write(to: URL(fileURLWithPath: eventsPath), options: .atomic)
+    } catch {
+      XCTFail("Could not save the preview event log. \(error.localizedDescription)")
+    }
   }
 }
