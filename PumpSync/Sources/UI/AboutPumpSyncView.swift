@@ -6,7 +6,7 @@ struct AboutPumpSyncView: View {
             Section("Imports") {
                 AboutGuideRow(
                     title: "Insulin and carbohydrates",
-                    detail: "Imports available basal insulin, bolus insulin, and carbohydrate records into Apple Health once permissions are granted.",
+                    detail: "You can let PumpSync save insulin, carbohydrates, or both to Apple Health. Insulin includes basal and bolus records.",
                     systemImage: "heart"
                 )
             }
@@ -14,12 +14,12 @@ struct AboutPumpSyncView: View {
             Section("How sync works") {
                 AboutGuideRow(
                     title: "Manual sync",
-                    detail: "Start an import from the Sync tab. For your first import, choose how much history to include.",
+                    detail: "On the Sync tab, choose a history range and tap Start first import. For later imports, tap Sync now.",
                     systemImage: "arrow.triangle.2.circlepath"
                 )
                 AboutGuideRow(
                     title: "Automatic updates",
-                    detail: "When you open PumpSync, it checks for new records. iOS decides when background updates run.",
+                    detail: "After your first import, opening PumpSync starts a check if at least an hour has passed since your last successful sync. iOS decides when background checks run.",
                     systemImage: "clock"
                 )
                 AboutGuideRow(
