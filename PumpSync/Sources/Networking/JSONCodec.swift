@@ -26,6 +26,11 @@ enum JSONCodec {
   private static let wholeDate = Date.ISO8601FormatStyle()
 
   static func parseDate(_ value: String) -> Date? {
+    // FormatStyle can parse just the prefix of a string. A retained diagnostic
+    // timestamp must be a complete date, with no trailing free-form text.
+    guard value.wholeMatch(of: /[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:?[0-9]{2})/) != nil else {
+      return nil
+    }
     // The existing wire decoder truncates fractions beyond milliseconds.
     // Preserve sample boundaries while replacing its unsafe shared formatter.
     let milliseconds = value.replacingOccurrences(

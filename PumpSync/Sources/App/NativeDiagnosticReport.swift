@@ -36,8 +36,9 @@ struct NativeDiagnosticReport: Codable, Equatable, Sendable {
                  "cumulativeGPUTime": "GPU time", "peakMemoryUsage": "Peak memory",
                  "cumulativeCellularDownload": "Cellular data downloaded", "cumulativeCellularUpload": "Cellular data uploaded",
                  "cumulativeHangTime": "Hang time"]
+    let ordered = flattened.sorted { $0.key < $1.key }
     for (key, label) in names {
-      if let value = flattened.sorted(by: { $0.key < $1.key }).first(where: { $0.key.split(separator: ".").last.map(String.init) == key })?.value {
+      if let value = ordered.first(where: { $0.key.split(separator: ".").last.map(String.init) == key })?.value {
         measurements[label] = value
       }
     }

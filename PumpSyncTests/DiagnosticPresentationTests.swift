@@ -63,6 +63,16 @@ final class DiagnosticPresentationTests: XCTestCase {
     for value in ["privateMarker", "12345", "secret-marker", "password", "rawHealthData"] { XCTAssertFalse(report.json.contains(value), value) }
   }
 
+  func testReportDoesNotEchoStringsWithTimestampPrefixes() {
+    let report = NativeDiagnosticReport.make(from: [
+      "timeStampBegin": "2026-11-05T00:00:00Zprivate-marker",
+      "cpuMetrics": ["cumulativeCPUTime": "2026-11-05T00:00:00.123+02:00 private-marker"]
+    ])
+    XCTAssertNil(report.windowStart)
+    XCTAssertFalse(report.json.contains("private-marker"))
+    XCTAssertTrue(report.measurements.isEmpty)
+  }
+
   func testTimestampOnlyReportDoesNotInventZeroMeasurements() {
     let report = NativeDiagnosticReport.make(from: ["timeStampBegin": "2026-11-05T00:00:00Z", "timeStampEnd": "2026-11-06T00:00:00Z"])
     XCTAssertTrue(report.measurements.isEmpty)

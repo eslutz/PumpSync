@@ -5,7 +5,11 @@ import XCTest
 final class FailingTandemPersistence: TandemCredentialPersistence {
   let keychain = SecureKeychainStore(service: "TandemPersistence.\(UUID().uuidString)")
   var failWriteAccount: String?
-  func readData(account: String) throws -> Data? { try keychain.readData(account: account) }
+  var failReads = false
+  func readData(account: String) throws -> Data? {
+    if failReads { throw KeychainStoreError.invalidData }
+    return try keychain.readData(account: account)
+  }
   func writeData(_ data: Data, account: String) throws {
     if account == failWriteAccount { throw KeychainStoreError.invalidData }
     try keychain.writeData(data, account: account)
@@ -65,6 +69,54 @@ final class CredentialRevisionTests: XCTestCase {
     try restarted.delete()
     try restarted.saveValidated(.init(username: credentials.username, password: "two", region: "eu"))
     XCTAssertNotEqual(try record()["accountId"] as? String, regionalID)
+  }
+
+  func testAReadFailureImmediatelyRevokesTheSnapshotUntilKeychainRecovers() throws {
+    let persistence = FailingTandemPersistence()
+    defer { try? persistence.keychain.deleteAll() }
+    let store = TandemCredentialStore(keychain: persistence)
+    try store.saveValidated(.init(username: "fixture", password: "synthetic", region: "us"))
+    let previous = try XCTUnwrap(store.currentImportSnapshot)
+    persistence.failReads = true
+    XCTAssertThrowsError(try store.load())
+    XCTAssertNil(store.currentImportSnapshot)
+    XCTAssertFalse(store.ownershipAvailable)
+    XCTAssertNil(store.redactedUsername)
+    persistence.failReads = false
+    store.refreshStatus()
+    let recovered = try XCTUnwrap(store.currentImportSnapshot)
+    XCTAssertEqual(recovered.accountId, previous.accountId)
+    XCTAssertNotEqual(recovered.credentialRevision, previous.credentialRevision)
+  }
+
+  func testLateInvalidationCannotRestoreDeletedOrReplacedCredentials() throws {
+    let persistence = FailingTandemPersistence()
+    defer { try? persistence.keychain.deleteAll() }
+    let first = TandemCredentialStore(keychain: persistence)
+    try first.saveValidated(.init(username: "first", password: "synthetic", region: "us"))
+    let second = TandemCredentialStore(keychain: persistence)
+    let replacement = TandemCredentials(username: "next", password: "synthetic", region: "eu")
+    try second.saveValidated(replacement)
+
+    first.invalidateValidation()
+    XCTAssertEqual(try second.load(), replacement)
+    XCTAssertTrue(second.hasValidatedCredentials)
+    try second.delete()
+    first.invalidateValidation()
+    XCTAssertNil(try second.load())
+  }
+
+  func testARejectedSignInStaysInvalidIfKeychainDoesNotAcceptTheUpdate() throws {
+    let persistence = FailingTandemPersistence()
+    defer { try? persistence.keychain.deleteAll() }
+    let store = TandemCredentialStore(keychain: persistence)
+    try store.saveValidated(.init(username: "fixture", password: "synthetic", region: "us"))
+    persistence.failWriteAccount = "tandem-source-credentials"
+    store.invalidateValidation()
+    store.refreshStatus()
+    XCTAssertNil(store.currentImportSnapshot)
+    XCTAssertFalse(store.hasValidatedCredentials)
+    XCTAssertTrue(store.hasStoredCredentials)
   }
 
   func testReadsDoNotInvalidateButEditValidationAndDeletionDo() throws {

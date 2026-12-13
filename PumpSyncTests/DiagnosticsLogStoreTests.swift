@@ -38,6 +38,42 @@ final class DiagnosticsLogStoreTests: XCTestCase {
     XCTAssertNil(loading.recordCount)
   }
 
+  func testProviderSecretsAndReportURLsAreRedactedBeforeStorageAndExport() throws {
+    let suite = "ProviderRedaction.\(UUID())"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = DiagnosticsLogStore(defaults: defaults)
+    let message = #"""
+    {"access_token":"access-marker","id_token":"identity-marker","refresh_token":"refresh-marker"}
+    Authorization: Basic YWJjOmRlZg==
+    {"Set-Cookie": "name=private-header; Secure"}
+    password=part&private-tail:more
+    Cookie: session=private-cookie; another=private-second
+    code_verifier=private-verifier&client_secret=client-marker
+    https://source.eu.tandemdiabetes.com/api/reports/bff/pump-logs/device-marker?pumperId=person-marker
+    """#
+    store.record(source: .auth, title: "Connection", message: message)
+    let entry = try XCTUnwrap(DiagnosticsLogStore(defaults: defaults).entries.first)
+    let persisted = String(decoding: try XCTUnwrap(defaults.data(forKey: "diagnostics-log")), as: UTF8.self)
+    for value in [entry.message ?? "", DiagnosticPresentation.export(entry), persisted] {
+      for marker in ["access-marker", "identity-marker", "refresh-marker", "YWJjOmRlZg", "private-cookie",
+                     "private-second", "private-verifier", "client-marker", "device-marker", "person-marker",
+                     "private-header", "private-tail"] {
+        XCTAssertFalse(value.contains(marker), marker)
+      }
+    }
+    XCTAssertEqual(entry.message.map(DiagnosticsLogStore.redacted), entry.message)
+  }
+
+  func testFrameworkErrorsExcludeArbitraryDescriptions() throws {
+    let store = makeStore()
+    let error = NSError(domain: "test", code: 42, userInfo: [NSLocalizedDescriptionKey: "private-pump-record"])
+    store.record(error: error, source: .health, title: "Authorization failed")
+    let message = try XCTUnwrap(store.entries.first?.message)
+    XCTAssertFalse(message.contains("private-pump-record"))
+    XCTAssertTrue(message.contains("42"))
+  }
+
   func testSecretRedactionIsIdempotentAcrossRepeatedExportBoundaries() {
     let value = #"password="a multiword secret" accessToken=unquoted-token user@example.com"#
     let once = DiagnosticsLogStore.redacted(value)

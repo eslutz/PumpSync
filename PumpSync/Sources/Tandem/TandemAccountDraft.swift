@@ -52,8 +52,7 @@ final class TandemAccountDraft {
       baselineUsername = credentials.username
       baselineRegion = TandemRegion(rawValue: credentials.region) ?? .us
     } catch {
-      diagnostics.record(source: .credential, severity: .error, title: "Credentials unavailable",
-                         message: error.localizedDescription)
+      diagnostics.record(error: error, source: .credential, title: "Credentials unavailable")
     }
   }
 }

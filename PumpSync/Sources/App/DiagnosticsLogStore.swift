@@ -17,28 +17,33 @@ enum DiagnosticSeverity: String, Codable {
 }
 
 enum DiagnosticsRedactor {
-  static func redacted(_ message: String) -> String {
-    var result = message
-    let replacements: [(String, String)] = [
-      (#"(?i)(password|passwd|accessToken|refreshToken|authorization|signedTransactionInfo|attestationObject|assertion|challengeToken|clientSecret)[\"\']?\s*[:=]\s*"(?:\\.|[^"\\])*""#, "$1=[redacted-secret]"),
-      (#"(?i)(password|passwd|accessToken|refreshToken|authorization|signedTransactionInfo|attestationObject|assertion|challengeToken|clientSecret)[\"\']?\s*[:=]\s*'(?:\\.|[^'\\])*'"#, "$1=[redacted-secret]"),
-      (#"(?i)\b(authorization)\s*[:=]\s*(?:Bearer|Basic)\s+[^\s,;]+"#, "$1=[redacted-secret]"),
-      (#"(?i)(password|passwd|accessToken|refreshToken|authorization|signedTransactionInfo|attestationObject|assertion|challengeToken|clientSecret)\s*[\"\']?\s*[:=]\s*[\"\']?[^\s,;\"\'}]+"#, "$1=[redacted-secret]"),
+  // Apply the same rules to newly recorded messages, legacy entries and
+  // exports. Compile once instead of compiling every pattern for every field.
+  private static let rules: [(NSRegularExpression, String)]? = {
+    let secret = #"\b(password|passwd|username|access[_-]?token|refresh[_-]?token|id[_-]?token|authorization|signedTransactionInfo|attestationObject|assertion|challengeToken|client[_-]?secret|code_verifier|pumper[_-]?id|assignment[_-]?id)"#
+    let patterns: [(String, String)] = [
+      (#"\b(?:set-cookie|cookie)["']?\s*[:=][^\r\n]*"#, "Cookie: [redacted-secret]"),
+      (#"https?://[^\s"'<>]+"#, "[redacted URL]"),
+      (#"\b(authorization)["']?\s*[:=]\s*(?:Bearer|Basic)\s+[^\s,;]+"#, "$1=[redacted-secret]"),
+      (secret + #"["']?\s*[:=]\s*"(?:\\.|[^"\\])*""#, "$1=[redacted-secret]"),
+      (secret + #"["']?\s*[:=]\s*'(?:\\.|[^'\\])*'"#, "$1=[redacted-secret]"),
+      (secret + #"\s*["']?\s*[:=]\s*["']?\S+"#, "$1=[redacted-secret]"),
       (#"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}"#, "[redacted email]"),
-      (#"Bearer\s+[A-Za-z0-9._\-]+"#, "Bearer [redacted token]"),
+      (#"Bearer\s+[A-Za-z0-9._~+/=-]+"#, "Bearer [redacted token]"),
       (#"\beyJ[A-Za-z0-9._\-]{20,}\b"#, "[redacted token]"),
       (#"\bps(?:rt|c)1\.[A-Za-z0-9_\-\.]{20,}\b"#, "[redacted renewable credential]"),
       (#"\b[A-Za-z0-9_\-]{32,}\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{16,}\b"#, "[redacted token]")
     ]
+    return try? patterns.map { (try NSRegularExpression(pattern: $0.0, options: .caseInsensitive), $0.1) }
+  }()
 
-    for (pattern, replacement) in replacements {
-      result = result.replacingOccurrences(
-        of: pattern,
-        with: replacement,
-        options: [.regularExpression, .caseInsensitive]
-      )
+  static func redacted(_ message: String) -> String {
+    guard let rules else { return "[redacted]" }
+    var result = message
+    for (pattern, replacement) in rules {
+      result = pattern.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result),
+                                                withTemplate: replacement)
     }
-
     return result
   }
 }
@@ -138,15 +143,12 @@ final class DiagnosticsLogStore {
     syncAttempt: SyncAttempt? = nil,
     importPreview: ImportPreviewDiagnostic? = nil
   ) {
-    // message is redacted here, before the entry is ever constructed, so the
-    // persisted copy below carries the exact same redaction as what's held
-    // in memory — there's no separate persistence-time redaction step to
-    // keep in sync.
+    // DiagnosticEntry sanitizes both the title and the message at construction.
     let entry = DiagnosticEntry(
       source: source,
       severity: severity,
       title: title,
-      message: message.map(Self.redacted),
+      message: message,
       syncAttempt: syncAttempt,
       importPreview: importPreview
     )
@@ -160,7 +162,15 @@ final class DiagnosticsLogStore {
   }
 
   func record(error: Error, source: DiagnosticSource, title: String) {
-    record(source: source, severity: .error, title: title, message: error.localizedDescription)
+    // Framework descriptions may contain URLs, patient identifiers or HealthKit
+    // sample descriptions. Record only the operation title and numeric code.
+    let message: String
+    if let error = error as? KeychainStoreError {
+      message = error.localizedDescription
+    } else {
+      message = "System error \((error as NSError).code)."
+    }
+    record(source: source, severity: .error, title: title, message: message)
   }
 
   func clear() {
@@ -186,10 +196,12 @@ final class DiagnosticsLogStore {
       return []
     }
 
-    let sanitized = entries.prefix(maxEntries).map {
-      DiagnosticEntry(id: $0.id, timestamp: $0.timestamp, source: $0.source, severity: $0.severity, title: $0.title, message: $0.message, syncAttempt: $0.syncAttempt, importPreview: $0.importPreview)
+    // Decoding uses the same sanitizing initializer as new entries. Rewrite
+    // legacy data only when redaction or the retention limit changes it.
+    let sanitized = Array(entries.prefix(maxEntries))
+    if let cleaned = try? JSONEncoder().encode(sanitized), cleaned != data {
+      defaults.set(cleaned, forKey: defaultsKey)
     }
-    if let data = try? JSONEncoder().encode(sanitized) { defaults.set(data, forKey: defaultsKey) }
     return sanitized
   }
 }
