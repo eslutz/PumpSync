@@ -149,7 +149,7 @@ private struct DiagnosticEventRow: View {
       if let reason = group.latest.syncAttempt.flatMap(DiagnosticPresentation.reason) {
         Text(reason).font(.subheadline)
       } else if let summary = group.summary {
-        Text(summary).font(.subheadline).lineLimit(2)
+        Text(summary).font(.subheadline).fixedSize(horizontal: false, vertical: true)
       }
       Text("\(group.timestamp.formatted(date: .omitted, time: .shortened)) · \(group.latest.source.title)")
         .font(.caption).foregroundStyle(Color.secondaryText)

@@ -74,6 +74,14 @@ final class NativeRefactorUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts.matching(identifier: "Manual sync completed").count, 1)
         XCTAssertFalse(app.staticTexts["Manual sync recovering"].exists)
         capture("native-events", app: app)
+        let summary = "48 records received · 4 samples saved"
+        let lineHeight = UIFont.preferredFont(forTextStyle: .subheadline).lineHeight
+        assertReadableText(summary, app: app, bodyLineHeight: lineHeight, evidenceName: "native-event-counts")
+        if UIApplication.shared.preferredContentSizeCategory == .accessibilityExtraExtraExtraLarge,
+           app.frame.width <= 430 {
+            // These counts cannot fit in two lines on a compact phone at AX5.
+            XCTAssertGreaterThan(app.staticTexts[summary].firstMatch.frame.height, 2 * lineHeight)
+        }
         open("Manual sync completed", app: app)
         XCTAssertTrue(app.staticTexts["Records received"].waitForExistence(timeout: 5))
         open("Recorded stages", app: app)
