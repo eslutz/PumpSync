@@ -23,11 +23,7 @@ struct SetupWelcomeScreen: View {
       }
       .fixedSize(horizontal: false, vertical: true)
     } content: {
-      if dynamicTypeSize >= .accessibility3 {
-        records.labelStyle(.titleOnly)
-      } else {
-        records
-      }
+      records
     } actions: {
       SetupPrimaryButton(title: String(localized: "Get started"), action: getStarted)
         .accessibilityIdentifier("GetStartedButton")
@@ -48,6 +44,7 @@ struct SetupWelcomeScreen: View {
       } icon: {
         Image(systemName: "lock").accessibilityHidden(true)
       }
+      .modifier(AdaptiveRowLabel())
       .foregroundStyle(Color.secondaryText)
       .fixedSize(horizontal: false, vertical: true)
       .accessibilityElement(children: .combine)
@@ -67,6 +64,7 @@ struct SetupWelcomeScreen: View {
         .foregroundStyle(.tint)
         .accessibilityHidden(true)
     }
+    .modifier(AdaptiveRowLabel())
     .accessibilityElement(children: .combine)
   }
 }

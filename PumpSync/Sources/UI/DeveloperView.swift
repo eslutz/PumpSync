@@ -8,6 +8,7 @@ struct DeveloperView: View {
       Section {
         NavigationLink(value: SettingsStackItem.route(.sourceData)) {
           Label("Inspect source data", systemImage: "doc.text.magnifyingglass")
+            .modifier(AdaptiveRowLabel())
         }
         .disabled(inspectUnavailableReason != nil)
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
@@ -21,6 +22,7 @@ struct DeveloperView: View {
         logLink(.devicePerformance)
         ShareLink(item: SupportBundleExport(services: services), preview: SharePreview("PumpSync support bundle")) {
           Label("Share support bundle", systemImage: "square.and.arrow.up")
+            .modifier(AdaptiveRowLabel())
         }
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
@@ -61,6 +63,7 @@ struct DeveloperView: View {
   private func logLink(_ destination: DiagnosticsLogDestination) -> some View {
     NavigationLink(value: SettingsStackItem.route(.log(destination))) {
       Label(destination.title, systemImage: destination.systemImage)
+        .modifier(AdaptiveRowLabel())
     }
     .accessibilityIdentifier(destination.rawValue + "LogLink")
     .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }

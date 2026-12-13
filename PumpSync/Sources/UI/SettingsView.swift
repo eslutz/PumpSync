@@ -193,6 +193,7 @@ private struct SettingsList: View {
           }
         } label: {
           Label("Show history for", systemImage: "clock.arrow.circlepath")
+            .modifier(AdaptiveRowLabel())
             .fixedSize(horizontal: false, vertical: true)
         }
         .pickerStyle(.menu)
@@ -287,5 +288,6 @@ private struct SettingsRow: View {
     } icon: {
       Image(systemName: systemImage)
     }
+    .modifier(AdaptiveRowLabel())
   }
 }

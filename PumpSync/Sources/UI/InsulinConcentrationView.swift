@@ -59,6 +59,7 @@ private struct InsulinConcentrationForm<Route: Hashable>: View {
           } icon: {
             Image(systemName: "info.circle")
           }
+          .modifier(AdaptiveRowLabel())
         }
       }
     }
@@ -133,17 +134,8 @@ struct InsulinConversionExplanation: View {
   }
 
   private func explanation(_ title: LocalizedStringKey, systemImage: String, detail: LocalizedStringKey) -> some View {
-    Label {
-      VStack(alignment: .leading, spacing: 4) {
-        Text(title).font(.headline)
-        Text(detail).fixedSize(horizontal: false, vertical: true)
-      }
-    } icon: {
-      Image(systemName: systemImage)
-        .foregroundStyle(Color.accentColor)
-        .accessibilityHidden(true)
-    }
-    .accessibilityElement(children: .combine)
+    GuideRow(title: title, detail: detail, systemImage: systemImage)
+      .accessibilityElement(children: .combine)
   }
 }
 

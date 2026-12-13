@@ -48,6 +48,7 @@ private struct HealthAccessContent: View {
               Image(systemName: permission.kind == .insulinDelivery ? "syringe" : "fork.knife")
                 .foregroundStyle(.tint)
             }
+            .modifier(AdaptiveRowLabel())
           }
         }
       } header: {

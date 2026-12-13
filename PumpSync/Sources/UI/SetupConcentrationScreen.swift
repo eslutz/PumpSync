@@ -39,6 +39,7 @@ struct SetupConcentrationScreen: View {
           } icon: {
             Image(systemName: "info.circle")
           }
+          .modifier(AdaptiveRowLabel())
           .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         }
         .setupBareRow()
