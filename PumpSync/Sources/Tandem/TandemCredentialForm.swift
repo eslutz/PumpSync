@@ -114,8 +114,13 @@ struct TandemCredentialForm: View {
             progress.onSelect(step)
             dismiss()
           }
-          SetupHeader(systemImage: "person", title: String(localized: "Connect your Tandem account"),
-                      subtitle: String(localized: "Sign in with the account you use for Tandem Source."))
+          SetupHeader(
+            systemImage: "person",
+            title: showsSavedAccount ? String(localized: "Tandem account") : String(localized: "Connect to Tandem"),
+            subtitle: showsSavedAccount
+              ? String(localized: "Check which account you want to sync.")
+              : nil
+          )
         }
       } content: {
         if showsSavedAccount {

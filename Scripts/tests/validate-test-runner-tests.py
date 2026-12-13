@@ -192,7 +192,9 @@ elif args == ['simctl', 'ui', 'stock', 'content_size']:
         print(f'PASS: focused rerun typography check, {name}')
     matrix = scripts / 'validate-design-accessibility.sh'
     shutil.copyfile(source.with_name(matrix.name), matrix)
-    for output in ('Tests passed', 'DESIGN_ACCESSIBILITY category=UICTContentSizeCategoryL'):
+    sizes_xs = 'DESIGN_ACCESSIBILITY category=UICTContentSizeCategoryXS\nCORE_TYPOGRAPHY category=UICTContentSizeCategoryXS body=14'
+    for output in ('Tests passed', 'DESIGN_ACCESSIBILITY category=UICTContentSizeCategoryL',
+                   sizes_xs, sizes_xs + '\nSIGNIN_TEST category=UICTContentSizeCategoryL note=fixture'):
         calls_file.write_text('')
         result = subprocess.run(['/bin/bash', str(matrix), 'stock'], env={
             **env, 'PUMPSYNC_DESIGN_RESULTS_DIR': str(root / 'matrix'), 'FAKE_OUTPUT': output

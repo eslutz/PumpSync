@@ -1336,6 +1336,57 @@ final class PumpSyncUITests: XCTestCase {
     XCTAssertLessThan(disclosure, connect)
   }
 
+  func testTandemSignInFieldsAndRegionalDisclosureAreReachable() throws {
+    let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-new-account"])
+    let start = app.buttons["GetStartedButton"]
+    XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    start.tap()
+    let connect = app.buttons["ConnectTandemButton"]
+    XCTAssertTrue(connect.waitForExistence(timeout: 5))
+    XCTAssertFalse(connect.isEnabled)
+    let disclosure = app.staticTexts["TandemRegionDisclosure"]
+    let category = UIApplication.shared.preferredContentSizeCategory
+    let window = app.windows.firstMatch.frame
+    if category == .large, !UIAccessibility.isBoldTextEnabled, window.width >= 375, window.height >= 667 {
+      XCTAssertTrue(disclosure.exists)
+      XCTAssertLessThanOrEqual(disclosure.frame.maxY, connect.frame.minY - 8,
+                               "At standard text the entire note should appear above Connect without scrolling")
+    }
+    attachScreenshot(named: "sign-in-initial", from: app)
+    try app.performAccessibilityAudit(for: [.hitRegion, .trait, .textClipped, .sufficientElementDescription])
+
+    // Changing size in place can move fields under the native action bar.
+    // Verify each real system size and measure contrast after revealing the text.
+    let body = UIFont.preferredFont(forTextStyle: .body).lineHeight
+    let footnote = UIFont.preferredFont(forTextStyle: .footnote).lineHeight
+    let email = app.textFields["TandemSourceEmailField"]
+    let password = app.secureTextFields["Tandem password"]
+    for field in [email, password] {
+      revealFormControl(field, in: app, above: connect)
+      XCTAssertTrue(field.isHittable)
+      XCTAssertEqual(field.placeholderValue, "Required")
+      XCTAssertGreaterThanOrEqual(field.frame.height, 0.85 * body)
+      XCTAssertLessThanOrEqual(field.frame.maxY, connect.frame.minY - 8)
+    }
+    XCTAssertEqual(email.label, "Tandem Source email")
+    attachScreenshot(named: "sign-in-fields", from: app)
+
+    revealFormControl(disclosure, in: app, above: connect)
+    XCTAssertTrue(disclosure.isHittable)
+    for phrase in ["Tandem’s US and EU servers", "email and password", "Keychain"] {
+      XCTAssertTrue(disclosure.label.contains(phrase))
+    }
+    XCTAssertGreaterThanOrEqual(disclosure.frame.height, 0.85 * footnote)
+    XCTAssertGreaterThanOrEqual(disclosure.frame.maxY, app.navigationBars.firstMatch.frame.maxY + footnote)
+    XCTAssertLessThanOrEqual(disclosure.frame.maxY, connect.frame.minY - 8)
+    let buttonRatio = try XCTUnwrap(renderedTextContrast(connect, centeredButtonTitle: true))
+    let noteRatio = try XCTUnwrap(renderedTextContrast(disclosure))
+    print("SIGNIN_TEST category=\(category.rawValue) note=\(disclosure.frame) contrast=\(noteRatio) button=\(buttonRatio)")
+    XCTAssertGreaterThanOrEqual(buttonRatio, 4.5)
+    XCTAssertGreaterThanOrEqual(noteRatio, 4.5)
+    attachScreenshot(named: "sign-in-disclosure", from: app)
+  }
+
   func testFreshInstallConnectsDirectlyFromSync() {
     let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-new-account"])
     let account = app.buttons["GetStartedButton"]
@@ -1365,9 +1416,6 @@ final class PumpSyncUITests: XCTestCase {
     revealFormControl(username, in: app, above: save)
     XCTAssertEqual(username.label, "Tandem Source email")
     XCTAssertEqual(username.placeholderValue, "Required")
-    let disclosure = app.staticTexts["TandemRegionDisclosure"]
-    XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
-    XCTAssertTrue(disclosure.label.contains("US and EU servers"))
     attachScreenshot(named: "setup-before-sign-in", from: app)
     username.tap()
     username.typeText("fixture@example.invalid\n")
@@ -1759,14 +1807,19 @@ final class PumpSyncUITests: XCTestCase {
       navigate(to: "Settings", in: app)
       tapNavigationLink("Tandem account", in: app)
       let savedUsername = savedTandemEmail(in: app).value as? String
+      let switchAccount = app.buttons["SwitchTandemAccount"]
+      let connect = app.buttons["ConnectTandemButton"]
       openManageTandemConnection(in: app)
-      app.buttons["SwitchTandemAccount"].tap()
+      revealFormControl(switchAccount, in: app)
+      switchAccount.tap()
       let username = app.textFields["TandemSourceEmailField"]
       let password = app.secureTextFields["Tandem password"]
+      revealFormControl(app.staticTexts["TandemRegionDisclosure"], in: app, above: connect)
+      revealFormControl(username, in: app, above: connect, searchingUp: true)
       assertEmptyField(username)
       XCTAssertEqual(username.label, "Tandem Source email")
-      XCTAssertTrue(app.staticTexts["TandemRegionDisclosure"].exists)
-      replaceText(in: username, with: "unsaved@pumpsync.example", app: app)
+      replaceText(in: username, with: "unsaved@pumpsync.example\n", app: app)
+      revealFormControl(password, in: app, above: connect)
       password.tap()
       password.typeText("unsaved-password\n")
       _ = dismissSyntheticPasswordPrompt(in: app)
@@ -1784,11 +1837,14 @@ final class PumpSyncUITests: XCTestCase {
       XCTAssertEqual(savedTandemEmail(in: app).value as? String, savedUsername)
       XCTAssertFalse(password.exists)
       openManageTandemConnection(in: app)
-      app.buttons["SwitchTandemAccount"].tap()
-      assertEmptyField(username)
-      assertEmptyField(password)
-      revealFormControl(app.buttons["ConnectTandemButton"], in: app)
-      XCTAssertFalse(app.buttons["ConnectTandemButton"].isEnabled)
+      revealFormControl(switchAccount, in: app)
+      switchAccount.tap()
+      for field in [username, password] {
+        revealFormControl(field, in: app, above: connect)
+        assertEmptyField(field)
+      }
+      XCTAssertTrue(connect.isHittable)
+      XCTAssertFalse(connect.isEnabled)
       app.terminate()
     }
   }

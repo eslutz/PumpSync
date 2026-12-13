@@ -48,6 +48,6 @@ Run `bash Scripts/ios/run-full-tests.sh` for the full suite on iPhone SE. Run th
 - Dark appearance on core screens, and iPad screen coverage.
 - Unique accessible names for diagnostics actions, and concentration choices with native selection and adequate targets.
 
-Set `device_id` to the UDID of the booted simulator. Run `bash Scripts/ios/validate-design-accessibility.sh "$device_id"` to test all 12 Dynamic Type sizes. The two tests check the account controls, conversion help, history range and results, Health action, privacy link, version footer and diagnostics. They scroll to the final line and measure the text against the current system fonts. The script checks the UIKit category reported by both tests at each size and restores the previous setting.
+Set `device_id` to the UDID of the booted simulator. Run `bash Scripts/ios/validate-design-accessibility.sh "$device_id"` to test all 12 Dynamic Type sizes. The three tests check the sign-in fields and regional disclosure, account controls, conversion help, history range and results, Health action, privacy link, version footer and diagnostics. They scroll to the final line and measure the text against the current system fonts. The sign-in test also measures the rendered contrast of the disabled Connect button and the visible sign-in note. The script checks the UIKit category reported by each test at each size and restores the previous setting.
 
 Complete the manual checks above before confirming the App Store labels.

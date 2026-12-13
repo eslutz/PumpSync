@@ -159,7 +159,7 @@ private enum SetupStepState { case done, current, upcoming }
 struct SetupHeader: View {
   let systemImage: String
   let title: String
-  let subtitle: String
+  let subtitle: String?
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
@@ -176,8 +176,10 @@ struct SetupHeader: View {
           .accessibilityAddTraits(.isHeader)
           .accessibilityIdentifier("SetupTitle")
       }
-      Text(subtitle)
-        .foregroundStyle(Color.secondaryText)
+      if let subtitle {
+        Text(subtitle)
+          .foregroundStyle(Color.secondaryText)
+      }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .fixedSize(horizontal: false, vertical: true)
@@ -261,6 +263,7 @@ struct ImportChoiceRow: View {
 
 /// The full-width action pinned to the bottom of a setup screen.
 struct SetupPrimaryButton: View {
+  @Environment(\.isEnabled) private var isEnabled
   let title: String
   var isWorking = false
   let action: () -> Void
@@ -268,13 +271,13 @@ struct SetupPrimaryButton: View {
   var body: some View {
     Button(action: action) {
       HStack(spacing: 8) {
-        if isWorking { ProgressView().tint(.white) }
+        if isWorking { ProgressView().tint(isEnabled ? .white : .primary) }
         Text(title)
           .fontWeight(.semibold)
           .multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
       }
-      .foregroundStyle(.white)
+      .foregroundStyle(isEnabled ? Color.white : Color.primary)
       .frame(maxWidth: .infinity)
     }
     .buttonStyle(.glassProminent)

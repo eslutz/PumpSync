@@ -24,6 +24,7 @@ struct TandemCredentialFields: View {
           Text("Password")
             .font(.footnote)
             .foregroundStyle(fieldCaptionColor)
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityHidden(true)
           Group {
             if draft.isShowingPassword {
@@ -91,6 +92,7 @@ struct TandemCredentialFields: View {
       label
         .font(.footnote)
         .foregroundStyle(fieldCaptionColor)
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityHidden(true)
       TextField(text: $draft.username, prompt: Text("Required")) { label }
         .textContentType(.username)
