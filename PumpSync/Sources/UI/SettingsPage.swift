@@ -39,11 +39,13 @@ enum SettingsPage: String, Hashable, CaseIterable, Identifiable {
 
 /// A page opened from inside a Settings page.
 ///
-/// Routes are held in `AppView` with the selection, so they survive Settings switching between its stack and split
-/// view. Deeper pages, such as a log entry, use ordinary links and close on a switch.
+/// Keep the entire path when resizing or changing text size replaces the navigation container.
+/// Hold only identifiers for diagnostic details so a restored path cannot expose a cleared entry.
 enum SettingsRoute: Hashable {
   case sourceData
   case log(DiagnosticsLogDestination)
+  case appEvent(DiagnosticEventGroup.ID)
+  case performanceReport(NativeDiagnosticEntry.ID)
   case insulinConversion
   case manageTandemConnection
 
@@ -52,6 +54,8 @@ enum SettingsRoute: Hashable {
     switch self {
     case .sourceData: SourceDataRoute()
     case .log(let destination): DiagnosticsLogView(destination: destination)
+    case .appEvent(let id): DiagnosticEventDetailView(groupID: id)
+    case .performanceReport(let id): DiagnosticDetailView(entryID: id)
     case .insulinConversion: InsulinConversionExplanation()
     case .manageTandemConnection: TandemCredentialForm(screen: .manageConnection)
     }

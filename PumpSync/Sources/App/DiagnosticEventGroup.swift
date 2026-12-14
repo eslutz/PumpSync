@@ -3,7 +3,20 @@ import Foundation
 /// A single visible operation with its retained snapshots available in details.
 /// Events without an operation ID remain independent, including legacy records.
 struct DiagnosticEventGroup: Identifiable {
-    let id: String
+    enum ID: Hashable {
+        case operation(UUID, scope: UUID?)
+        case event(UUID)
+
+        init(_ entry: DiagnosticEntry) {
+            if let attempt = entry.syncAttempt {
+                self = .operation(attempt.operationID, scope: entry.historyScopeID)
+            } else {
+                self = .event(entry.id)
+            }
+        }
+    }
+
+    let id: ID
     let entries: [DiagnosticEntry]
 
     var latest: DiagnosticEntry { entries[0] }
@@ -11,11 +24,15 @@ struct DiagnosticEventGroup: Identifiable {
     var title: String { DiagnosticPresentation.title(for: latest) }
     var summary: String? { DiagnosticPresentation.summary(for: latest) }
 
+    static func selected(_ id: ID, from visibleEntries: [DiagnosticEntry]) -> Self? {
+        make(from: visibleEntries.filter { ID($0) == id }).first
+    }
+
     static func make(from entries: [DiagnosticEntry]) -> [DiagnosticEventGroup] {
-        var keys: [String] = []
-        var grouped: [String: [DiagnosticEntry]] = [:]
+        var keys: [ID] = []
+        var grouped: [ID: [DiagnosticEntry]] = [:]
         for entry in entries.sorted(by: { $0.timestamp > $1.timestamp }) {
-            let key = entry.syncAttempt.map { "operation:\($0.operationID)" } ?? "event:\(entry.id)"
+            let key = ID(entry)
             if grouped[key] == nil { keys.append(key) }
             grouped[key, default: []].append(entry)
         }

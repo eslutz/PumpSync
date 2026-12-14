@@ -3,11 +3,11 @@ import Accessibility
 
 struct DiagnosticDetailView: View {
   @Environment(AppServices.self) private var services
-  let entry: NativeDiagnosticEntry
+  let entryID: NativeDiagnosticEntry.ID
 
   var body: some View {
-    let share = DiagnosticsLogExport(snapshot: .performance([entry]), services: services)
-    if share.isAvailable {
+    if let entry = services.nativeDiagnosticsStore.visibleEntries.first(where: { $0.id == entryID }) {
+      let share = DiagnosticsLogExport(snapshot: .performance([entry]), services: services)
       DiagnosticExportView(share: share) { text in
         PerformanceReportContent(title: entry.title, text: text, report: entry.report,
                                  appVersion: "\(entry.appVersion) (\(entry.buildNumber))", timestamp: entry.timestamp)
@@ -95,12 +95,12 @@ private struct PerformanceReportContent: View {
 
 struct DiagnosticEventDetailView: View {
   @Environment(AppServices.self) private var services
-  let group: DiagnosticEventGroup
+  let groupID: DiagnosticEventGroup.ID
 
   var body: some View {
-    let share = DiagnosticsLogExport(snapshot: .events(group.entries), services: services)
-    if share.isAvailable {
-      DiagnosticExportView(share: share) { text in eventDetail(text: text) }
+    if let group = DiagnosticEventGroup.selected(groupID, from: services.visibleDiagnosticEvents) {
+      let share = DiagnosticsLogExport(snapshot: .events(group.entries), services: services)
+      DiagnosticExportView(share: share) { text in eventDetail(group: group, text: text) }
     } else {
       Form {
         UnavailableMessage(title: "Event unavailable", systemImage: "person.crop.circle.badge.questionmark",
@@ -112,7 +112,7 @@ struct DiagnosticEventDetailView: View {
     }
   }
 
-  private func eventDetail(text: String?) -> some View {
+  private func eventDetail(group: DiagnosticEventGroup, text: String?) -> some View {
     Form {
       Section("Summary") {
         Text(group.title).font(.headline)

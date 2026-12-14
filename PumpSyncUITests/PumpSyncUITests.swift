@@ -373,13 +373,6 @@ final class PumpSyncUITests: XCTestCase {
         }
     }
 
-    func attachScreenshot(named name: String, from app: XCUIApplication) {
-        let attachment = XCTAttachment(screenshot: app.visibleScreenshot())
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
-
     func recordUIState(named name: String, in app: XCUIApplication) {
         attachScreenshot(named: name, from: app)
         let attachment = XCTAttachment(string: app.debugDescription)

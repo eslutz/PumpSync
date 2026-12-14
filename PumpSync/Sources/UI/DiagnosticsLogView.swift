@@ -53,7 +53,7 @@ struct DiagnosticsLogView: View {
         ForEach(DiagnosticEventDay.days(from: entries, calendar: calendar)) { day in
           Section(day.id.formatted(date: .abbreviated, time: .omitted)) {
             ForEach(day.groups) { group in
-              NavigationLink { DiagnosticEventDetailView(group: group) } label: {
+              NavigationLink(value: SettingsStackItem.route(.appEvent(group.id))) {
                 DiagnosticEventRow(group: group)
               }
             }
@@ -61,9 +61,7 @@ struct DiagnosticsLogView: View {
         }
       } else if case .performance(let entries) = log {
         ForEach(entries) { entry in
-          NavigationLink {
-            DiagnosticDetailView(entry: entry)
-          } label: {
+          NavigationLink(value: SettingsStackItem.route(.performanceReport(entry.id))) {
             PerformanceReportRow(entry: entry)
           }
         }

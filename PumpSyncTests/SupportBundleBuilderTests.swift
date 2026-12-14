@@ -118,6 +118,8 @@ extension SupportBundleBuilderTests {
         let services = try await exportFixture()
         let selected = services.visibleDiagnosticEvents
         let entry = try XCTUnwrap(selected.first { $0.source == .sync })
+        let selection = DiagnosticEventGroup.ID(entry)
+        XCTAssertNotNil(DiagnosticEventGroup.selected(selection, from: services.visibleDiagnosticEvents))
         let detail = DiagnosticsLogExport(snapshot: .events([entry]), services: services)
         let log = DiagnosticsLogExport(snapshot: .events(selected), services: services)
         let bundle = SupportBundleExport(services: services)
@@ -131,6 +133,7 @@ extension SupportBundleBuilderTests {
         XCTAssertTrue(detail.isAvailable)
 
         try await services.credentialStore.delete()
+        XCTAssertNil(DiagnosticEventGroup.selected(selection, from: services.visibleDiagnosticEvents))
         XCTAssertFalse(detail.isAvailable)
         await assertCancelled { try await detail.data() }
         await assertCancelled { try await log.data() }

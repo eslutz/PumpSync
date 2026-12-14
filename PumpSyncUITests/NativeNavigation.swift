@@ -87,3 +87,63 @@ extension XCUIApplication {
     return buttons["Sync now"].firstMatch
   }
 }
+
+@MainActor
+extension XCTestCase {
+    func attachScreenshot(named name: String, from app: XCUIApplication) {
+        let attachment = XCTAttachment(screenshot: app.visibleScreenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func revealEnd(of element: XCUIElement, in app: XCUIApplication, minimumVisibleHeight: CGFloat,
+                   above pinnedAction: XCUIElement? = nil, scrolling list: XCUIElement? = nil) {
+        if let pinnedAction { XCTAssertTrue(pinnedAction.waitForExistence(timeout: 5)) }
+        // A paragraph can be taller than a compact screen at maximum text size.
+        // Verify its final line is reachable rather than requiring the entire
+        // paragraph to fit onscreen or treating native wrapping as clipping.
+        for _ in 0..<20 {
+            // The last line of a Form footer can end exactly at the tab bar.
+            let content = app.visibleContentFrame(bottomMargin: 8)
+            let top = content.minY
+            let bottom = pinnedAction.map { min(content.maxY, $0.frame.setupContentMaxY) } ?? content.maxY
+            if element.exists {
+                let frame = element.frame
+                let finalLineHeight = min(minimumVisibleHeight, frame.height)
+                if frame.width > 0, frame.height > 0, frame.maxY <= bottom,
+                    frame.maxY - finalLineHeight >= top,
+                    frame.minX >= content.minX, frame.maxX <= content.maxX {
+                    print("NATIVE_TEXT_VISIBILITY frame=\(frame) top=\(top) bottom=\(bottom) finalLineHeight=\(finalLineHeight)")
+                    return
+                }
+                // A long paragraph's center can remain outside the viewport
+                // even when its final line is visible. Use line geometry here;
+                // interactive controls are separately required to be hittable.
+                let desiredEndY = bottom - finalLineHeight * 0.5
+                let distanceToEnd = frame.maxY - desiredEndY
+                let identity = element.identifier.isEmpty ? element.label : element.identifier
+                // The identifier overload rejects long paragraph labels.
+                let descendant = NSPredicate(format: "identifier == %@ OR label == %@", identity, identity)
+                let containingScroll = app.scrollViews.containing(descendant).firstMatch
+                let containingList = app.collectionViews.containing(descendant).firstMatch
+                let scroll = containingList.exists ? containingList
+                    : containingScroll.exists ? containingScroll
+                    : app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch
+                    : app.scrollViews.firstMatch.exists ? app.scrollViews.firstMatch : app
+                let distance = min(0.4, max(0.08, abs(distanceToEnd) / max(1, scroll.frame.height)))
+                let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                let finish = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5,
+                    dy: 0.5 + (distanceToEnd < 0 ? distance : -distance)))
+                start.press(forDuration: 0.05, thenDragTo: finish, withVelocity: .slow, thenHoldForDuration: 0.1)
+            } else {
+                // A footer can be absent from the tree until its own list scrolls.
+                // A swipe at the window center moves the detail in split Settings.
+                (list ?? app).swipeUp()
+            }
+        }
+        attachText(app.debugDescription, named: "unreachable-final-line-hierarchy")
+        attachScreenshot(named: "unreachable-final-line", from: app)
+        XCTFail("Could not reveal the final line of \(element)")
+    }
+}

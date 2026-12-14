@@ -247,6 +247,43 @@ extension PumpSyncUITests {
             "Back returns to the page it was opened from")
     }
 
+    func testIPadSettingsRetainsDiagnosticDetailsAcrossLayouts() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Settings splits into columns on iPad") }
+        defer { restorePortraitIfNeeded() }
+        let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-diagnostics"])
+        waitForWindowShape(landscape: false, in: app)
+        navigate(to: "Settings", in: app)
+        tapNavigationLink("Support and diagnostics", in: app)
+
+        for (log, list, row, title, expected) in [
+            ("devicePerformanceLogLink", "Performance", "Performance metrics", "Report", "CPU time, 1 sec"),
+            ("appEventsLogLink", "App event log", "Manual sync completed", "App event", "Records received, 48")
+        ] {
+            tapNavigationLink(log, in: app)
+            tapNavigationLink(row, in: app)
+            let detail = app.navigationBars[title]
+            XCTAssertTrue(detail.waitForExistence(timeout: 5))
+            for landscape in [true, false] {
+                XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
+                waitForWindowShape(landscape: landscape, in: app)
+                let name = log + (landscape ? "-landscape" : "-portrait")
+                if !detail.waitForExistence(timeout: 5) { recordUIState(named: name + "-lost", in: app) }
+                XCTAssertTrue(detail.exists, "Changing the Settings layout must keep the selected entry open")
+                // LabeledContent exposes one combined value and separate, noninteractive text nodes.
+                let measurement = app.staticTexts.matching(NSPredicate(format: "label == %@", expected)).firstMatch
+                let height = UIFont.preferredFont(forTextStyle: .body).lineHeight
+                revealEnd(of: measurement, in: app, minimumVisibleHeight: height)
+                XCTAssertEqual(measurement.label, expected)
+                XCTAssertGreaterThanOrEqual(measurement.frame.height, height * 0.85)
+                attachScreenshot(named: name, from: app)
+            }
+            tapBack(in: app)
+            XCTAssertTrue(app.navigationBars[list].waitForExistence(timeout: 5))
+            tapBack(in: app)
+            XCTAssertTrue(app.buttons[log].waitForExistence(timeout: 5))
+        }
+    }
+
     /// The docked keyboard must not make a portrait window look landscape and swap the setup step being typed into.
     func testIPadKeyboardKeepsSetupInOneColumn() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Only a wide iPad can reach two panes") }
