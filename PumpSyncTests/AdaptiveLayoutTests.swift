@@ -18,6 +18,7 @@ final class AdaptiveLayoutTests: XCTestCase {
     ]
     for (name, width, height, arrangement, split) in cases {
       let layout = AdaptiveLayout.make(width: width, height: height)
+      XCTAssertEqual(layout.height, height, name)
       XCTAssertEqual(layout.arrangement, arrangement, name)
       XCTAssertEqual(layout.showsSettingsSplit, split, name)
     }

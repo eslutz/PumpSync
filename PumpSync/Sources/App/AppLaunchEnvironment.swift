@@ -7,6 +7,10 @@ enum AppLaunchEnvironment {
       || ProcessInfo.processInfo.environment["PUMPSYNC_SCREENSHOT_MODE"] == "1"
   }
 
+  static var isDarkScreenshot: Bool {
+    isScreenshotMode && ProcessInfo.processInfo.arguments.contains("--pumpsync-screenshot-dark")
+  }
+
   static var isScreenshotSyncing: Bool {
     ProcessInfo.processInfo.arguments.contains("--pumpsync-screenshot-syncing")
   }

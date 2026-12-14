@@ -277,8 +277,7 @@ extension PumpSyncUITests {
     }
 
     func testDarkModeCoreScreensRenderInScreenshotMode() async throws {
-        useDarkAppearance()
-        let app = launchScreenshotFixture()
+        let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-dark"])
 
         XCTAssertTrue(app.staticTexts["Sync"].waitForExistence(timeout: 5))
         try await verifyDarkAppearance(named: "appearance-sync", in: app)
