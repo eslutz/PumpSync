@@ -79,7 +79,7 @@ struct SetupHealthScreen: View {
             SetupHeader(systemImage: "heart", title: String(localized: "Apple Health is unavailable"), subtitle: nil)
         case .allowed:
             SetupHeader(systemImage: "heart", title: String(localized: "Apple Health access"),
-                        subtitle: String(localized: "You can change these choices in the Health app."))
+                        subtitle: String(localized: "You can change these choices in Apple Health."))
         case .request:
             SetupHeader(systemImage: "heart", title: String(localized: "Apple Health access"),
                         subtitle: String(localized: "On the next screen, choose which records PumpSync can save to Apple Health."))
@@ -129,7 +129,7 @@ struct SetupHealthScreen: View {
             HealthInstructionRows(purpose: .setup)
                 .listRowSeparator(.hidden)
         } header: {
-            SectionHeader("Turn it on in the Health app")
+            SectionHeader("Turn it on in Apple Health")
         }
         Section {
             Button("Check again", action: recheckAccess)

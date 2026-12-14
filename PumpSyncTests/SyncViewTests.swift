@@ -203,6 +203,8 @@ final class SyncViewTests: XCTestCase {
 
   func testHealthSummaryNamesWhatIsOff() {
     XCTAssertEqual(HealthAccessSummary.allowed.statusTitle, "Apple Health")
+    XCTAssertEqual(HealthAccessSummary.notSetUp.statusTitle, "Apple Health not set up")
+    XCTAssertEqual(HealthAccessSummary.unavailable.statusTitle, "Apple Health unavailable")
     XCTAssertEqual(HealthAccessSummary.allowed.settingsValue, "Insulin and carbs allowed")
     let carbsOff = HealthAccessSummary.carbohydratesOff
     XCTAssertEqual(carbsOff.statusTitle, "Carbs off")

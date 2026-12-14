@@ -4,7 +4,7 @@ import XCTest
 final class DeviceCopyTests: XCTestCase {
   func testIPhoneKeepsItsExistingWording() {
     XCTAssertEqual(DeviceCopy.healthConfirmation(.iPhone),
-                   "iPhone will ask you to confirm. You can change this later in the Health app.")
+                   "iPhone will ask you to confirm. You can change this later in Apple Health.")
     XCTAssertTrue(DeviceCopy.accountKeychainNote(.iPhone).contains("This iPhone saves both in Keychain"))
   }
 
@@ -22,6 +22,7 @@ final class DeviceCopyTests: XCTestCase {
       DeviceCopy.healthConfirmation(.iPad),
       DeviceCopy.accountKeychainNote(.iPad)
     ]
+    XCTAssertTrue(DeviceCopy.healthConfirmation(.iPad).contains("in Apple Health"))
     for sentence in sentences {
       XCTAssertFalse(sentence.contains("iPhone"), sentence)
       XCTAssertTrue(sentence.contains("iPad"), sentence)

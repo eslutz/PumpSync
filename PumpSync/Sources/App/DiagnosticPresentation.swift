@@ -55,7 +55,7 @@ enum DiagnosticPresentation {
       $0 == 1 ? String(localized: "1 sample saved") : String(localized: "\($0, format: .number) samples saved")
     } ?? String(localized: "Saved count unavailable")
     var parts = [received, saved]
-    if let skipped, skipped > 0 { parts.append(String(localized: "\(skipped, format: .number) awaiting Health access")) }
+    if let skipped, skipped > 0 { parts.append(String(localized: "\(skipped, format: .number) awaiting Apple Health access")) }
     return parts.joined(separator: " · ")
   }
 

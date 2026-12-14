@@ -152,12 +152,14 @@ final class HealthAccessTests: XCTestCase {
 
     XCTAssertEqual(permissions.map(\.title), ["Insulin delivery", "Carbohydrates"])
     XCTAssertEqual(permissions.map(\.statusDescription), ["Allowed", "Off"])
+    XCTAssertEqual(HealthAccessCopy.footer(for: permissions),
+                   "Carbohydrate records are skipped while this is off. PumpSync never reads Apple Health data.")
   }
 
   func testHealthAccessInstructionsAreReadableSteps() {
     for (device, profile) in [
-      (DeviceCopy.Device.iPhone, "In Health, tap Summary, then your picture or initials."),
-      (.iPad, "In Health, tap Summary in the sidebar, then Profile.")
+      (DeviceCopy.Device.iPhone, "In Apple Health, tap Summary, then your picture or initials."),
+      (.iPad, "In Apple Health, tap Summary in the sidebar, then Profile.")
     ] {
       let steps = [profile, "Tap Apps under Privacy, then PumpSync."]
       XCTAssertEqual(DeviceCopy.healthAppInstructions(device, for: .settings), steps + ["Turn each permission on or off."])
@@ -320,7 +322,8 @@ extension HealthAccessTests {
       let entry = try XCTUnwrap(log.entries.first)
       XCTAssertEqual(service.hasAnyWritePermission, insulin || carbs)
       XCTAssertEqual(entry.severity, insulin || carbs ? .info : .warning)
-      XCTAssertEqual(entry.title, insulin || carbs ? "Health write access authorized" : "No Health write access granted")
+      let expected = insulin || carbs ? "Apple Health write access granted" : "No Apple Health write access granted"
+      XCTAssertEqual(entry.title, expected)
     }
     XCTAssertEqual(log.entries.count, 4)
     XCTAssertTrue(store.saved.isEmpty)

@@ -266,7 +266,7 @@ extension PumpSyncUITests {
         XCTAssertTrue(status.isHittable)
         XCTAssertFalse(app.staticTexts["PumpSync can write"].exists)
         XCTAssertFalse(app.buttons["OpenHealthApp"].exists)
-        XCTAssertFalse(app.staticTexts["Change access in the Health app"].exists)
+        XCTAssertFalse(app.staticTexts["Change access in Apple Health"].exists)
         revealFormControl(retry, in: app)
         attachScreenshot(named: "settings-health-unavailable", from: app)
     }
@@ -307,7 +307,7 @@ extension PumpSyncUITests {
         let choice = app.descendants(matching: .any)["HealthAccessStep3"].firstMatch
         revealFormControl(choice, in: app, above: openHealth)
         XCTAssertTrue(choice.label.contains("Insulin Delivery, Carbohydrates, or both"), choice.label)
-        // On compact screens the Health app steps push Check again below the fold.
+        // On compact screens the Apple Health steps push Check again below the fold.
         let checkAgain = app.buttons["CheckHealthAccessAgain"]
         revealFormControl(checkAgain, in: app, above: openHealth)
         XCTAssertTrue(checkAgain.isHittable)

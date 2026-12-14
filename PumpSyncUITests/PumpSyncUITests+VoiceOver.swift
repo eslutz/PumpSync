@@ -15,7 +15,7 @@ extension PumpSyncUITests {
         let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-preview", "populated"])
         navigate(to: "Settings", in: app)
         tapNavigationLink("Apple Health", in: app)
-        let help = app.staticTexts["Change access in the Health app"]
+        let help = app.staticTexts["Change access in Apple Health"]
         revealFormControl(help, in: app)
         let profile = app.descendants(matching: .any)["HealthAccessStep1"].firstMatch
         revealFormControl(profile, in: app)
@@ -25,7 +25,7 @@ extension PumpSyncUITests {
         try enableVoiceOver()
         let healthSpeech = try recordVoiceOverScreen("health-updated-instructions", maximum: 24)
         XCTAssertTrue(healthSpeech.contains {
-            $0.contains("In Health") && $0.contains("Summary") && $0.contains(destination)
+            $0.contains("In Apple Health") && $0.contains("Summary") && $0.contains(destination)
         })
         try voiceOver.disable()
         tapBack(in: app)
@@ -54,7 +54,7 @@ extension PumpSyncUITests {
         let heading = try XCTUnwrap(speech.firstIndex { $0.contains("Apple Health access is off") && $0.contains("Heading") })
         let instructions = try XCTUnwrap(speech.firstIndex { $0.contains("Insulin Delivery, Carbohydrates, or both") })
         let retry = try XCTUnwrap(speech.firstIndex { $0.contains("Check again") && $0.contains("Button") })
-        let open = try XCTUnwrap(speech.firstIndex { $0.contains("Open Health app") && $0.contains("Button") })
+        let open = try XCTUnwrap(speech.firstIndex { $0.contains("Open Apple Health") && $0.contains("Button") })
         XCTAssertLessThan(heading, instructions)
         XCTAssertLessThan(instructions, retry)
         XCTAssertLessThan(retry, open)

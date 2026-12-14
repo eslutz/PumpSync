@@ -63,6 +63,6 @@ enum HealthAccessCopy {
     case []: nil
     default: String(localized: "Records are skipped while these are off.")
     }
-    return [skipped, String(localized: "PumpSync never reads Health data.")].compactMap { $0 }.joined(separator: " ")
+    return [skipped, String(localized: "PumpSync never reads Apple Health data.")].compactMap { $0 }.joined(separator: " ")
   }
 }

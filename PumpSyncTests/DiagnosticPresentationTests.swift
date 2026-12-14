@@ -194,7 +194,7 @@ final class DiagnosticPresentationTests: XCTestCase {
     let blocked = SyncHistoryPresentation(metadata: partial, attempts: [current])
     XCTAssertEqual(blocked.permissionSkipped, 1)
     XCTAssertEqual(DiagnosticPresentation.counts(returned: blocked.returned, imported: blocked.imported, skipped: blocked.permissionSkipped),
-      "4 records received · 3 samples saved · 1 awaiting Health access")
+      "4 records received · 3 samples saved · 1 awaiting Apple Health access")
   }
 }
 

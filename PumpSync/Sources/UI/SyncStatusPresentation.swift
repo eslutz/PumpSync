@@ -45,8 +45,8 @@ enum HealthAccessSummary: Equatable {
     case .carbohydratesOff: String(localized: "Carbs off")
     case .insulinOff: String(localized: "Insulin off")
     case .denied: String(localized: "Apple Health off")
-    case .notSetUp: String(localized: "Health not set up")
-    case .unavailable: String(localized: "Health unavailable")
+    case .notSetUp: String(localized: "Apple Health not set up")
+    case .unavailable: String(localized: "Apple Health unavailable")
     }
   }
 

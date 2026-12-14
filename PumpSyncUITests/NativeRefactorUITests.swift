@@ -215,7 +215,7 @@ final class NativeRefactorUITests: XCTestCase {
         back(app)
 
         open("AppleHealthLink", app: app)
-        assertReadableText("PumpSync never reads Health data.",
+        assertReadableText("PumpSync never reads Apple Health data.",
             app: app, bodyLineHeight: bodyLineHeight, evidenceName: "native-typography-health-explanation")
         let finalStep = app.descendants(matching: .any)["HealthAccessStep3"].firstMatch
         revealEnd(of: finalStep, in: app, minimumVisibleHeight: bodyLineHeight)

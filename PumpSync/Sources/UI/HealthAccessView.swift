@@ -100,7 +100,7 @@ private struct HealthAccessContent: View {
           HealthInstructionRows(purpose: .settings)
           OpenHealthButton()
         } header: {
-          SectionHeader("Change access in the Health app")
+          SectionHeader("Change access in Apple Health")
         }
       }
     }
@@ -138,16 +138,16 @@ struct OpenHealthButton: View {
   var body: some View {
     Group {
       if prominent {
-        SetupPrimaryButton(title: String(localized: "Open Health app"), action: open)
+        SetupPrimaryButton(title: String(localized: "Open Apple Health"), action: open)
       } else {
-        Button("Open Health app", action: open)
+        Button("Open Apple Health", action: open)
       }
     }
     .accessibilityIdentifier("OpenHealthApp")
-    .alert("Couldn’t open Health", isPresented: $failedToOpen) {
+    .alert("Couldn’t open Apple Health", isPresented: $failedToOpen) {
       Button("OK", role: .cancel) {}
     } message: {
-      Text("Open the Health app from your Home Screen or App Library to change access.")
+      Text("Open Apple Health from your Home Screen or App Library to change access.")
     }
   }
 
@@ -157,7 +157,7 @@ struct OpenHealthButton: View {
 }
 
 #if DEBUG
-#Preview("Partial Health access") {
+#Preview("Partial Apple Health access") {
   NavigationStack {
     HealthAccessContent(
       permissions: HealthWritePermission.defaultWritePermissions(statuses: [

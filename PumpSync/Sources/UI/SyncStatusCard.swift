@@ -102,7 +102,7 @@ private struct SyncStageBar: View {
   let phase: SyncPhase
 
   private static let stages: [(SyncPhase, LocalizedStringKey)] = [
-    (.preparing, "Prepare"), (.downloading, "Download"), (.updatingHealth, "Save to Health")
+    (.preparing, "Prepare"), (.downloading, "Download"), (.updatingHealth, "Save")
   ]
 
   private var currentIndex: Int { Self.stages.firstIndex { $0.0 == phase } ?? 0 }

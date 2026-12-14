@@ -125,7 +125,7 @@ struct DiagnosticEventDetailView: View {
             LabeledContent("Samples saved") { Text(saved.formatted()).foregroundStyle(Color.primary) }
           }
           if let skipped = attempt.permissionSkippedCount, skipped > 0 {
-            LabeledContent("Awaiting Health access") { Text(skipped.formatted()).foregroundStyle(Color.primary) }
+            LabeledContent("Awaiting Apple Health access") { Text(skipped.formatted()).foregroundStyle(Color.primary) }
           }
           LabeledContent("Started") { Text(fullDate(attempt.startedAt)).foregroundStyle(Color.primary) }
           if let completed = attempt.completedAt {

@@ -67,16 +67,16 @@ final class HealthKitService {
       refreshAuthorizationStatus()
       // Choosing either type is sufficient. Keep the individual choices out of diagnostics.
       if hasAnyWritePermission {
-        diagnostics?.record(source: .health, title: "Health write access authorized")
+        diagnostics?.record(source: .health, title: "Apple Health write access granted")
       } else {
-        diagnostics?.record(source: .health, severity: .warning, title: "No Health write access granted")
+        diagnostics?.record(source: .health, severity: .warning, title: "No Apple Health write access granted")
       }
     } catch {
       refreshAuthorizationStatus()
       if canRequestAccess {
         errorMessage = String(localized: "PumpSync couldn’t request Apple Health access. Try again.")
       }
-      diagnostics?.record(error: error, source: .health, title: "Health authorization request failed")
+      diagnostics?.record(error: error, source: .health, title: "Apple Health authorization request failed")
     }
   }
 
