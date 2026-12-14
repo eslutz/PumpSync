@@ -90,12 +90,41 @@ final class DiagnosticsLogStoreTests: XCTestCase {
     XCTAssertFalse(earlyFailure.isVisible(in: nil))
   }
 
-  func testStructuredPreviewMetadataSurvivesRelaunch() throws {
+  func testStructuredPreviewMetadataSurvivesRelaunch() async throws {
     let defaults = try isolatedDefaults()
-    let store = DiagnosticsLogStore(defaults: defaults)
+    let metadata = SyncMetadataStore(defaults: defaults)
+    metadata.reconcileOwner(TandemSyncOwner(accountId: UUID()))
+    let store = DiagnosticsLogStore(defaults: defaults) { metadata.metadata.historyScopeID }
     let preview = ImportPreviewDiagnostic(status: .ready, source: .tandemSource, recordCount: 233)
-    store.record(source: .sync, title: "Import preview", message: "purpose=real state=ready source=tandemSource count=233", importPreview: preview)
-    XCTAssertEqual(DiagnosticsLogStore(defaults: defaults).entries.first?.importPreview, preview)
+    let expected = "purpose=real state=ready source=tandemSource count=233"
+    store.record(source: .sync, title: "Import preview", message: expected, importPreview: preview)
+    let entry = try XCTUnwrap(store.entries.first)
+    XCTAssertNil(entry.message)
+    let original = DiagnosticPresentation.export(entry)
+    XCTAssertTrue(original.hasSuffix(expected))
+
+    // Earlier versions kept a second, unstructured copy of the same fields.
+    let data = try XCTUnwrap(defaults.data(forKey: "diagnostics-log"))
+    var old = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+    old[0]["message"] = "purpose=real state=ready source=tandemSource count=999 residual-preview-text"
+    defaults.set(try JSONSerialization.data(withJSONObject: old), forKey: "diagnostics-log")
+    let loaded = try XCTUnwrap(DiagnosticsLogStore(defaults: defaults).entries.first)
+    XCTAssertEqual(loaded.importPreview, preview)
+    XCTAssertNil(loaded.message)
+    XCTAssertEqual(DiagnosticPresentation.summary(for: loaded), "Preview ready · 233 records available")
+    let copy = try await DiagnosticLogSnapshot.events([loaded]).text()
+    XCTAssertEqual(copy.value, original)
+
+    let context = SupportBundleContext(bundleInfo: AppBundleInfo(version: "1", build: "1"),
+      systemVersion: "27", deviceModel: "iPad", syncMetadata: metadata.metadata,
+      appDiagnostics: [loaded], nativeDiagnostics: [])
+    let bundle = SupportBundleBuilder.build(context: context)
+    XCTAssertTrue(bundle.contains(original))
+    let sanitized = try XCTUnwrap(defaults.data(forKey: "diagnostics-log"))
+    for output in [String(decoding: sanitized, as: UTF8.self), copy.value, bundle] {
+      XCTAssertFalse(output.contains("count=999"))
+      XCTAssertFalse(output.contains("residual-preview-text"))
+    }
   }
 
   func testLegacyAndFuturePreviewMetadataDoNotDiscardRetainedEntries() throws {

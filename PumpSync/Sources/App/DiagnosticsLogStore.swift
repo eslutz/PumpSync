@@ -92,7 +92,7 @@ struct DiagnosticEntry: Identifiable, Equatable, Codable {
     self.title = DiagnosticsRedactor.redacted(title)
     // Structured operations already supply the UI and export fields. Discard
     // older copies of the same information stored as free text on each stage.
-    self.message = syncAttempt == nil ? message.map(DiagnosticsRedactor.redacted) : nil
+    self.message = syncAttempt == nil && importPreview == nil ? message.map(DiagnosticsRedactor.redacted) : nil
   }
 
   private enum CodingKeys: String, CodingKey {

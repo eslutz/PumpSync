@@ -67,6 +67,16 @@ final class DiagnosticPresentationTests: XCTestCase {
     XCTAssertEqual(DiagnosticPresentation.summary(for: entry), "Preview ready · 0 records available")
     XCTAssertFalse(DiagnosticPresentation.export(entry).contains("private-marker"))
     XCTAssertFalse(DiagnosticPresentation.export(entry).contains("user@example.com"))
+    XCTAssertTrue(DiagnosticPresentation.export(entry).hasSuffix("purpose=real state=ready source=tandemSource count=0"))
+    let states: [(ImportPreviewDiagnostic.Status, String)] = [
+      (.idle, "state=idle"), (.loading, "state=loading"), (.ready, "state=ready"),
+      (.failed, "state=failed reason=previewUnavailable")
+    ]
+    for (status, expected) in states {
+      let event = DiagnosticEntry(source: .sync, severity: .info, title: "Import preview", message: nil,
+                                  importPreview: ImportPreviewDiagnostic(status: status))
+      XCTAssertTrue(DiagnosticPresentation.export(event).hasSuffix("purpose=real " + expected))
+    }
     let loading = DiagnosticEntry(source: .sync, severity: .info, title: "Import preview",
       message: "purpose=real state=loading")
     XCTAssertEqual(DiagnosticPresentation.summary(for: loading), "Loading source records for inspection.")

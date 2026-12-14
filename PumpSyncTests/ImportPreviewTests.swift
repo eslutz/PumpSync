@@ -94,6 +94,12 @@ final class ImportPreviewTests: XCTestCase {
         XCTAssertEqual(plan.samples.map(\.original.externalId), ["old", "middle-a", "middle-z", "latest"])
         XCTAssertEqual(controller.recordsNewestFirst.first?.original.value, 1)
         XCTAssertEqual(controller.recordsNewestFirst.first?.convertedValue, 2)
+        XCTAssertEqual(controller.state.diagnostic, ImportPreviewDiagnostic(status: .ready, source: .tandemSource, recordCount: 4))
+        XCTAssertEqual(ImportPreviewController.State.loading.diagnostic, ImportPreviewDiagnostic(status: .loading))
+        controller.fail("Private test detail")
+        XCTAssertEqual(controller.state.diagnostic, ImportPreviewDiagnostic(status: .failed))
+        controller.cancel()
+        XCTAssertEqual(controller.state.diagnostic, ImportPreviewDiagnostic(status: .idle))
     }
 
     func testRepeatedHourShowsTheOffsetForBothEndsAndForIndividualEvents() throws {

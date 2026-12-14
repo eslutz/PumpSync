@@ -9,26 +9,21 @@ final class ImportPreviewController {
         // A retained preview has one timestamp and one interpretation of
         // the pump clock, even if the device changes zones before a retry.
         case ready(ImportPlan, loadedAt: Date, timeZone: TimeZone)
+
+        var diagnostic: ImportPreviewDiagnostic {
+            switch self {
+            case .idle: .init(status: .idle)
+            case .loading: .init(status: .loading)
+            case .ready(let plan, _, _):
+                .init(status: .ready, source: plan.context.dataSourceMode, recordCount: plan.downloadedRecordCount)
+            case .failed: .init(status: .failed)
+            }
+        }
     }
+
     private(set) var state: State = .idle {
         didSet {
-            let summary: String
-            let preview: ImportPreviewDiagnostic
-            switch state {
-            case .idle:
-                summary = "state=idle"
-                preview = ImportPreviewDiagnostic(status: .idle)
-            case .loading:
-                summary = "state=loading"
-                preview = ImportPreviewDiagnostic(status: .loading)
-            case .ready(let plan, _, _):
-                summary = "state=ready source=\(plan.context.dataSourceMode.rawValue) count=\(plan.downloadedRecordCount)"
-                preview = ImportPreviewDiagnostic(status: .ready, source: plan.context.dataSourceMode, recordCount: plan.downloadedRecordCount)
-            case .failed:
-                summary = "state=failed reason=previewUnavailable"
-                preview = ImportPreviewDiagnostic(status: .failed)
-            }
-            diagnostics?.record(source: .sync, title: "Import preview", message: "purpose=real \(summary)", importPreview: preview)
+            diagnostics?.record(source: .sync, title: "Import preview", importPreview: state.diagnostic)
         }
     }
     private let diagnostics: DiagnosticsLogStore?

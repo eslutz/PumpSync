@@ -119,11 +119,23 @@ enum DiagnosticPresentation {
     date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
   }
 
+  /// Rebuild the existing support format from the same fields the detail screen shows.
+  /// A text-only event from an older installation still exports its redacted message.
+  private static func exportDetails(for entry: DiagnosticEntry) -> String {
+    if let attempt = entry.syncAttempt { return SyncAttemptStore.description(attempt) }
+    guard let preview = entry.importPreview else { return entry.message ?? "" }
+    var details = "purpose=real state=\(preview.status.rawValue)"
+    if let source = preview.source { details += " source=\(source.rawValue)" }
+    if let count = preview.recordCount { details += " count=\(count)" }
+    if preview.status == .failed { details += " reason=previewUnavailable" }
+    return details
+  }
+
   static func export(_ entry: DiagnosticEntry) -> String {
     DiagnosticsRedactor.redacted([
       exactTime(entry.timestamp), entry.source.rawValue, entry.severity.rawValue,
       title(for: entry),
-      entry.syncAttempt.map(SyncAttemptStore.description) ?? entry.message ?? ""
+      exportDetails(for: entry)
     ].filter { !$0.isEmpty }.joined(separator: " | "))
   }
 
