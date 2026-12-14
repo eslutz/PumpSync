@@ -53,13 +53,14 @@ struct SyncStatusCard: View {
       headingLayout {
         Group {
           if status.tone == .progress && !reduceMotion {
-            ProgressView().frame(width: 28, height: 28)
+            ProgressView()
           } else {
             Image(systemName: status.systemImage)
               .font(.title2)
               .foregroundStyle(status.tone.color)
           }
         }
+        .frame(minWidth: 28, minHeight: 28)
         .accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 3) {
           // The card keeps the standard background; only the icon and title carry status.
@@ -68,6 +69,7 @@ struct SyncStatusCard: View {
             .foregroundStyle(status.tone.color)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("SyncProgressTitle")
+            .accessibilityValue(SyncStageBar.step(for: status.stage), isEnabled: !dependencies.isEmpty && status.stage != nil)
           ForEach(status.lines.enumerated(), id: \.offset) { index, line in
             Text(line)
               .font(.subheadline)
@@ -84,10 +86,10 @@ struct SyncStatusCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
       }
-      if let stage = status.stage {
-        SyncStageBar(phase: stage)
-      } else if !dependencies.isEmpty {
+      if !dependencies.isEmpty {
         SyncDependencyLabels(dependencies: dependencies)
+      } else if let stage = status.stage {
+        SyncStageBar(phase: stage)
       }
     }
     .fixedSize(horizontal: false, vertical: true)
@@ -105,11 +107,14 @@ private struct SyncStageBar: View {
     (.preparing, "Prepare"), (.downloading, "Download"), (.updatingHealth, "Save")
   ]
 
-  private var currentIndex: Int { Self.stages.firstIndex { $0.0 == phase } ?? 0 }
+  static func step(for phase: SyncPhase?) -> Text {
+    guard let index = stages.firstIndex(where: { $0.0 == phase }) else { return Text("") }
+    return Text("Step \(index + 1) of \(stages.count)")
+  }
 
   var body: some View {
-    let current = currentIndex
-    let step = Text("Step \(current + 1) of \(Self.stages.count)")
+    let current = Self.stages.firstIndex { $0.0 == phase } ?? 0
+    let step = Self.step(for: phase)
     ViewThatFits(in: .horizontal) {
       HStack(spacing: 12) {
         ForEach(Self.stages.enumerated(), id: \.offset) { index, stage in
@@ -151,6 +156,7 @@ private struct SyncDependencyLabels: View {
       VStack(alignment: .leading, spacing: 8) { labels }
     }
     .font(.footnote)
+    .accessibilityElement(children: .contain)
     .accessibilityIdentifier("SyncDependencyChips")
   }
 
@@ -164,6 +170,7 @@ private struct SyncDependencyLabels: View {
           .foregroundStyle(Color.secondaryText)
       }
       .accessibilityElement(children: .combine)
+      .accessibilityIdentifier("SyncCheck-\(dependency.id)")
       .accessibilityValue(Text("Needs attention"), isEnabled: dependency.needsAttention)
     }
   }

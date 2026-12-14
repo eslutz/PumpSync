@@ -151,7 +151,7 @@ final class NativeRefactorUITests: XCTestCase {
         XCTAssertTrue(privacy.isHittable)
         back(app)
         open("DeveloperLink", app: app)
-        assertReadableText("Share app and sync diagnostics for troubleshooting. Pump records and sign-in details are excluded.",
+        assertReadableText("This text file helps support troubleshoot sync issues. It includes device details, app events, sync counts and performance reports. It excludes pump records and sign-in details.",
             app: app, bodyLineHeight: footnote, evidenceName: "native-type-privacy-note")
         back(app)
         verify(app.staticTexts["AppVersionFooter"], "version", minimumLine: footnote, scrolling: app.settingsList)

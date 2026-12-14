@@ -20,6 +20,12 @@ struct DeveloperView: View {
         }
         logLink(.appEvents)
         logLink(.devicePerformance)
+      } header: {
+        SectionHeader("Diagnostics")
+      }
+      .headerProminence(.increased)
+
+      Section {
         ShareLink(item: SupportBundleExport(services: services), preview: SharePreview("PumpSync support bundle")) {
           Label("Share support bundle", systemImage: "square.and.arrow.up")
             .modifier(AdaptiveRowLabel())
@@ -27,9 +33,9 @@ struct DeveloperView: View {
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
       } header: {
-        Text("Diagnostics")
+        SectionHeader("Support bundle")
       } footer: {
-        Text("Share app and sync diagnostics for troubleshooting. Pump records and sign-in details are excluded.")
+        Text("This text file helps support troubleshoot sync issues. It includes device details, app events, sync counts and performance reports. It excludes pump records and sign-in details.")
           .foregroundStyle(Color.primary)
           .fixedSize(horizontal: false, vertical: true)
       }

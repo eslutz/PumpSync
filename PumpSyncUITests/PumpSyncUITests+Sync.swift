@@ -47,7 +47,7 @@ extension PumpSyncUITests {
         XCTAssertEqual(syncingButton.label, "Sync now")
         XCTAssertFalse(syncingButton.isEnabled)
         XCTAssertEqual(app.staticTexts["SyncProgressTitle"].label, "Syncing")
-        XCTAssertEqual(app.otherElements["SyncStageBar"].value as? String, "Step 1 of 3")
+        XCTAssertEqual(app.staticTexts["SyncProgressTitle"].value as? String, "Step 1 of 3")
     }
 
     func testRoutineProgressPersistsInStatusCardAcrossTabNavigation() {
@@ -252,6 +252,16 @@ extension PumpSyncUITests {
         let ready = app.buttons["SyncNowButton"]
         XCTAssertTrue(ready.waitForExistence(timeout: 5))
         let readyFrame = ready.frame
+        let checks = ["tandem", "health", "concentration"].map {
+            app.descendants(matching: .any)["SyncCheck-\($0)"].firstMatch
+        }
+        let positions = checks.map { $0.frame.minX }
+        func assertChecksStayAligned() {
+            for (check, position) in zip(checks, positions) {
+                XCTAssertTrue(check.exists)
+                XCTAssertEqual(check.frame.minX, position, accuracy: 1)
+            }
+        }
         for (step, phase) in [(1, "Preparing sync…"), (2, "Downloading pump data…"), (3, "Updating Apple Health…")] {
             advanceFeedback(to: step, in: app)
             let detail = app.staticTexts["SyncProgressDetail"]
@@ -261,12 +271,15 @@ extension PumpSyncUITests {
             XCTAssertEqual(ready.label, "Sync now")
             assertStableButton(ready.frame, readyFrame)
             XCTAssertEqual(app.staticTexts["SyncProgressTitle"].label, "Syncing")
+            assertChecksStayAligned()
             if step == 2 { attachScreenshot(named: "sync-button-downloading", from: app) }
         }
         advanceFeedback(to: 4, in: app)
         XCTAssertTrue(ready.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         XCTAssertEqual(ready.label, "Sync now")
         assertStableButton(ready.frame, readyFrame)
+        assertChecksStayAligned()
+        attachScreenshot(named: "sync-complete-checks", from: app)
         advanceFeedback(to: 5, in: app)
         let title = app.staticTexts["SyncProgressTitle"]
         XCTAssertTrue(title.wait(for: \.label, toEqual: "Couldn’t reach Tandem", timeout: 5))

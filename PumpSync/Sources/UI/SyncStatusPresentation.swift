@@ -134,7 +134,7 @@ struct SyncHomeStatus: Equatable {
         return Self(title: String(localized: "Running your first sync"),
                     lines: [progress.phase.message,
                             String(localized: "Keep PumpSync open until this finishes. You can switch tabs.")],
-                    tone: .progress, stage: progress.phase)
+                    tone: .progress, stage: progress.phase, showsDependencies: false)
       }
       return Self(title: String(localized: "Syncing"), lines: [progress.phase.message, lastSynced(lastSuccess)],
                   tone: .progress, stage: progress.phase)

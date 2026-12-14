@@ -5,7 +5,7 @@ final class DeviceCopyTests: XCTestCase {
   func testIPhoneKeepsItsExistingWording() {
     XCTAssertEqual(DeviceCopy.healthConfirmation(.iPhone),
                    "iPhone will ask you to confirm. You can change this later in Apple Health.")
-    XCTAssertTrue(DeviceCopy.accountKeychainNote(.iPhone).contains("This iPhone saves both in Keychain"))
+    XCTAssertTrue(DeviceCopy.accountKeychainNote(.iPhone).contains("This iPhone saves your email and password in Keychain"))
   }
 
   func testRegionalSignInDisclosureCoversBothServersAndStorage() {
@@ -13,7 +13,7 @@ final class DeviceCopyTests: XCTestCase {
       let disclosure = DeviceCopy.accountKeychainNote(device)
       XCTAssertTrue(disclosure.contains("email and password"))
       XCTAssertTrue(disclosure.contains("Tandem’s US and EU servers"))
-      XCTAssertTrue(disclosure.contains("saves both in Keychain"))
+      XCTAssertTrue(disclosure.contains("saves your email and password in Keychain"))
     }
   }
 

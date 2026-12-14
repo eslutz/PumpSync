@@ -26,6 +26,7 @@ struct TandemCredentialForm: View {
 
   var body: some View {
     accountScreen
+      .modifier(BackgroundPrivacyCover())
       .scrollDismissesKeyboard(.interactively)
       .navigationTitle(navigationTitle)
       .navigationBarTitleDisplayMode(.inline)
