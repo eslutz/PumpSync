@@ -260,7 +260,7 @@ private actor CredentialVault {
 enum CredentialSaveError: Error { case changed }
 
 /// Credentials, validation and ownership share one atomic Keychain item.
-private struct TandemStoredCredentialRecord: Codable {
+private struct TandemStoredCredentialRecord: Codable, RedactedValue {
   enum Status: String, Codable { case validated, unvalidated }
 
   let username: String

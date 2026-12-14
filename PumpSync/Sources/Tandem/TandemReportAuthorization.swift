@@ -3,11 +3,11 @@ import Foundation
 /// Used only for the response to the regional token exchange over authenticated
 /// HTTPS. The access token authorizes the reports. The ID payload supplies the
 /// report identifier and is never accepted from a caller or persisted.
-struct TandemReportAuthorization: Sendable {
+struct TandemReportAuthorization: Sendable, RedactedValue {
     let token: String
     let pumperId: String
 
-    private struct Tokens: Decodable {
+    private struct Tokens: Decodable, RedactedValue {
         let accessToken: String
         let idToken: String
         let tokenType: String?

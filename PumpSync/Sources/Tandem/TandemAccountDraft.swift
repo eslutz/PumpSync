@@ -5,7 +5,7 @@ import SwiftUI
 /// Settings keeps one draft for its account page, so resizing across the split-view breakpoint, which rebuilds the
 /// page in another container, keeps an edit in progress. Settings discards it when the page is left.
 @MainActor @Observable
-final class TandemAccountDraft {
+final class TandemAccountDraft: RedactedValue {
   enum Edit {
     case updatePassword, reconnect, switchAccount, setup
 

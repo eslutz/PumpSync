@@ -2,6 +2,36 @@ import XCTest
 @testable import PumpSync
 
 final class JSONCodecTests: XCTestCase {
+  @MainActor
+  func testSignInAndPumpValuesStayOutOfDescriptionsDumpsAndGenericEncoders() throws {
+    let marker = UUID().uuidString
+    let credentials = TandemCredentials(username: marker, password: marker, region: "us")
+    let draft = TandemAccountDraft()
+    draft.username = marker
+    draft.password = marker
+    let request = TandemSyncRequest(tandem: credentials, minDate: nil, maxDate: nil, timeZoneIdentifier: "UTC")
+    let payload = Data(#"{"pumperId":"42"}"#.utf8).base64EncodedString().replacingOccurrences(of: "=", with: "")
+    let body = try JSONEncoder().encode(["access_token": marker, "id_token": "fixture.\(payload).fixture"])
+    let session = try TandemReportAuthorization(response: body, clientID: "fixture", now: .now)
+    let source = SourceDTO(deviceId: marker, eventIds: [marker])
+    let sample = SampleDTO(externalId: marker, type: "fixture", value: 1, unit: "fixture", startAt: .now,
+                           endAt: .now, metadata: ["id": marker], source: source)
+    let response = TandemSyncResponse(samples: [sample], effectiveMinDate: .now, effectiveMaxDate: .now,
+                                      dataSourceMode: .syntheticDemo)
+
+    let values: [Any] = [credentials, draft, request, session, source, sample, response]
+    for value in values {
+      let name = String(describing: type(of: value))
+      XCTAssertEqual(String(describing: value), "\(name)([redacted])")
+      XCTAssertEqual(String(reflecting: value), "\(name)([redacted])")
+      var output = ""
+      dump(value, to: &output)
+      XCTAssertFalse(output.contains(marker), name)
+      XCTAssertTrue(Mirror(reflecting: value).children.isEmpty, name)
+      XCTAssertFalse(value is any Encodable, name)
+    }
+  }
+
   func testDecodesFractionalSecondDates() throws {
     let data = Data("""
     {
