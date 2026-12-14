@@ -17,6 +17,12 @@ The GitHub iOS Unit Tests job selects the newest stable Xcode on the runner (27.
 
 Before starting either distribution workflow, run the [full local preflight](../AGENTS.md#build-test-and-development-commands) on the exact release revision, including the iOS 27.0 compact-device accessibility checks. Verify the GitHub PR Checks and, for code changes, iOS Tests results. After a distribution run, verify the archive and processed build in App Store Connect. For an internal candidate, verify linkage to **Internal Testers**. For a release candidate, select the processed build in App Store Connect when you are ready to add it to external TestFlight or submit it for App Review. The workflow has no distribution post-action.
 
+## Shortcut metadata in Debug
+
+On Xcode 27.2, the app and SwiftUI preview libraries can write the same linker dependency file. When `__preview.dylib` writes last, Xcode can skip App Intents extraction and leave **Open PumpSync** out of the build. The app target sets `LM_FORCE_LINK_GENERATION` in Debug to run the extractor even in that case. SwiftUI previews, diagnostics, Beta and Release keep their default behavior.
+
+After changing Xcode versions, test Debug builds with coverage both on and off. Check the build log for App Intents extraction and run `AppStartupTests/testShortcutRequiresLocalUnlockBeforeOpeningPumpSync` to check that the app contains shortcut metadata and requires local authentication. Retire the workaround when normal extraction works for both linker orders.
+
 ## Local command-line release (alternative to Xcode Cloud)
 
 ### What it is

@@ -6,6 +6,10 @@ import XCTest
 @MainActor
 final class AppStartupTests: XCTestCase {
     func testShortcutRequiresLocalUnlockBeforeOpeningPumpSync() {
+        XCTAssertNotNil(
+            Bundle.main.url(forResource: "Metadata", withExtension: "appintents"),
+            "PumpSync must include the metadata that makes its shortcut discoverable."
+        )
         XCTAssertEqual(OpenPumpSyncIntent.authenticationPolicy, IntentAuthenticationPolicy.requiresLocalDeviceAuthentication)
         XCTAssertEqual(OpenPumpSyncIntent.supportedModes, .foreground(.immediate))
     }

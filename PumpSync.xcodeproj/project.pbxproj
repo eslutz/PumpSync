@@ -1186,6 +1186,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				LM_FORCE_LINK_GENERATION = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.ericslutz.PumpSync;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
