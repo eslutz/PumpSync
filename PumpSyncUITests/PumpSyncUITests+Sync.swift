@@ -189,13 +189,10 @@ extension PumpSyncUITests {
 
     func testRecentSyncsInLandscapeWithDarkAppearance() async throws {
         guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("Compact iPhone landscape") }
-        useDarkAppearance()
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         let app = launchScreenshotFixture(
             orientation: .landscapeLeft,
-            launchArguments: [
-                "--pumpsync-screenshot-recent-syncs"
-            ])
+            launchArguments: ["--pumpsync-screenshot-recent-syncs", "--pumpsync-screenshot-dark"])
         let syncTab = app.tabDestination("Sync")
         let settingsTab = app.tabDestination("Settings")
         let hasSideRail =

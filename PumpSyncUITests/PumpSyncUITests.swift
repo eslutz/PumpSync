@@ -56,16 +56,7 @@ final class PumpSyncUITests: XCTestCase {
         dimension >= 44 - 1e-9
     }
 
-    /// Register cleanup with XCTest so a stop-on-failure assertion cannot
-    /// leave the next test or the simulator in a different appearance.
-    func useDarkAppearance() {
-        let previous = XCUIDevice.shared.appearance
-        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = previous }
-        print("APPEARANCE_BEFORE rawValue=\(previous.rawValue)")
-        XCUIDevice.shared.appearance = .dark
-    }
-
-    /// Check the system setting and wait for the actual grouped surfaces to change.
+    /// Check the rendered surfaces. The simulator setting alone can disagree with the app.
     func verifyDarkAppearance(
         named name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
     ) async throws {
@@ -83,7 +74,6 @@ final class PumpSyncUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         print("DARK_APPEARANCE screen=\(name) darkPixels=\(darkPixels) total=\(side * side)")
-        XCTAssertEqual(XCUIDevice.shared.appearance, .dark, file: file, line: line)
         XCTAssertGreaterThan(darkPixels, side * side / 2, "Expected dark grouped surfaces on \(name)", file: file, line: line)
     }
 
@@ -392,6 +382,9 @@ extension XCUIApplication {
         let screens = XCUIScreen.screens
         if screens.count > 1 {
             let crop = screenshot()
+            // On 27.3 the screen list can include the inactive display after rotation.
+            // Requesting a screenshot of it fails the test even if the app crop is valid.
+            if #available(iOS 27.3, *) { return crop }
             guard let target = crop.image.cgImage else { return crop }
             for screen in screens {
                 let capture = screen.screenshot()

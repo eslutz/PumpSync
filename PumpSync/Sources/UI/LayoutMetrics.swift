@@ -65,7 +65,7 @@ struct AdaptiveLayout: Equatable {
   enum Arrangement: Equatable { case compact, column, twoPane }
 
   /// One full-width column, as on iPhone. Used until the first measurement arrives.
-  static let compact = AdaptiveLayout(arrangement: .compact, showsSettingsSplit: false, width: 390,
+  static let compact = AdaptiveLayout(arrangement: .compact, showsSettingsSplit: false, width: 390, height: 0,
                                       columnWidth: 390, paneWidth: 390, paneGap: 32)
 
   let arrangement: Arrangement
@@ -74,6 +74,7 @@ struct AdaptiveLayout: Equatable {
   let showsSettingsSplit: Bool
   /// The app's content width, W.
   let width: CGFloat
+  let height: CGFloat
   /// The width of the single column: the full width in Compact, centred and capped in Column and Two-pane.
   let columnWidth: CGFloat
   /// The width of each pane in Two-pane.
@@ -120,7 +121,7 @@ struct AdaptiveLayout: Equatable {
     let columnWidth = arrangement == .compact ? width : min(columnMax, max(0, width - 2 * LayoutMetrics.gutter))
     let paneWidth = min(paneMax, max(0, (width - 2 * LayoutMetrics.outerMin - gap) / 2))
     return AdaptiveLayout(arrangement: arrangement, showsSettingsSplit: width >= LayoutMetrics.splitMin && !isAccessibilitySize,
-                          width: width, columnWidth: columnWidth, paneWidth: paneWidth, paneGap: gap)
+                          width: width, height: height, columnWidth: columnWidth, paneWidth: paneWidth, paneGap: gap)
   }
 }
 

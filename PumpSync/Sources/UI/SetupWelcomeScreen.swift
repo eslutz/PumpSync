@@ -2,12 +2,14 @@ import SwiftUI
 
 struct SetupWelcomeScreen: View {
     let getStarted: () -> Void
+    @Environment(\.adaptiveLayout) private var layout
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         SetupStepLayout {
             VStack(alignment: .leading, spacing: 10) {
-                if !dynamicTypeSize.isAccessibilitySize {
+                // On short windows the decorative symbol pushes the Keychain note under Get started.
+                if !dynamicTypeSize.isAccessibilitySize && (layout.arrangement == .twoPane || layout.height >= 680) {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .font(.largeTitle.weight(.semibold))
                         .imageScale(.large)

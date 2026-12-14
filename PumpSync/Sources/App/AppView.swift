@@ -135,6 +135,8 @@ struct AppView: View {
     }
     #if DEBUG
     .modifier(SyncFeedbackSequenceFixture())
+    // Cloud can report a dark simulator while launching the app with light traits.
+    .preferredColorScheme(AppLaunchEnvironment.isDarkScreenshot ? .dark : nil)
     #endif
     .onChange(of: services.syncCoordinator.operationState) { oldState, state in
       guard scenePhase == .active else { return }
