@@ -104,6 +104,8 @@ jobs:
       # Scripts/ios/run-full-tests.sh or in Xcode Cloud.
       - name: Run unit tests
         env:
+          # Hosted images may only have the runtime bundled with the selected Xcode.
+          PUMPSYNC_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=latest
           PUMPSYNC_TEST_LOG: TestResults/ci/unit.log
         run: |
           mkdir -p TestResults/ci

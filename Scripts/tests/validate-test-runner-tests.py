@@ -37,6 +37,16 @@ printf 'Apple Swift version %s (fixture)\\n' "${FAKE_SWIFT_VERSION:-6.4.2}"
                 PUMPSYNC_TEST_DESTINATION='platform=iOS Simulator,id=fixture')
     prefix = ['test', '-project', 'PumpSync.xcodeproj', '-scheme', 'PumpSync',
               '-destination', base['PUMPSYNC_TEST_DESTINATION']]
+    # Local checks stay on the reviewed runtime even when a beta is installed.
+    local = base.copy()
+    local.pop('PUMPSYNC_TEST_DESTINATION')
+    result = subprocess.run(['/bin/bash', str(scripts / 'run-tests.sh'), '-only-testing:PumpSyncTests'],
+                            env=local, text=True, capture_output=True)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    actual = json.loads((root / 'args.json').read_text())
+    assert actual == prefix[:-1] + ['platform=iOS Simulator,name=iPhone 17,OS=27.2',
+                                    '-only-testing:PumpSyncTests'], actual
+    print('PASS: routine local tests use iOS 27.2')
     cases = [
         ('no optional arguments', {}, [], [], 0),
         ('empty optional path', {'PUMPSYNC_DERIVED_DATA_PATH': ''}, [], [], 0),

@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 sh Scripts/validate-swift.sh
 log_path="${PUMPSYNC_TEST_LOG:-$(mktemp /tmp/pumpsync-test-validation.XXXXXX)}"
-destination="${PUMPSYNC_TEST_DESTINATION:-platform=iOS Simulator,name=iPhone 17,OS=latest}"
+destination="${PUMPSYNC_TEST_DESTINATION:-platform=iOS Simulator,name=iPhone 17,OS=27.2}"
 if [[ -n "${PUMPSYNC_DERIVED_DATA_PATH:-}" ]]; then
   # Positional arguments safely support an empty list under macOS Bash 3.2 nounset.
   set -- -derivedDataPath "$PUMPSYNC_DERIVED_DATA_PATH" "$@"

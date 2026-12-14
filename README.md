@@ -38,11 +38,15 @@ Do not hand-edit generated Xcode project or scheme files unless XcodeGen cannot 
 
 ## Build And Test
 
-GitHub Actions PR Checks runs lint, static validation and the unit tests for PRs that change app code. Run UI tests locally with `Scripts/ios/run-full-tests.sh`. Results are saved in `TestResults/`. Xcode Cloud owns only the manual internal TestFlight and release candidate workflows. See the [pipeline guide](Documentation/ci-and-release.md#current-pipeline). Use raw `xcodebuild` output for local validation.
+GitHub Actions PR Checks runs lint, static validation and the unit tests for PRs that change app code. Xcode Cloud runs the manual internal TestFlight and release candidate workflows. See the [pipeline guide](Documentation/ci-and-release.md#current-pipeline).
+
+Use `Scripts/ios/run-tests.sh` for routine local checks on iPhone 17 with iOS 27.2. Set `PUMPSYNC_TEST_DESTINATION` to choose a different destination. The [testing guide](AGENTS.md#testing-guidelines) covers focused UI checks and iOS 26 compatibility. Keep the raw `xcodebuild` output for diagnosis.
 
 ```sh
 xcodebuild -list -project PumpSync.xcodeproj
-xcodebuild test -project PumpSync.xcodeproj -scheme PumpSync -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest'
+bash Scripts/ios/run-tests.sh -only-testing:PumpSyncTests
+# Example of a focused launch check
+bash Scripts/ios/run-tests.sh -only-testing:PumpSyncUITests/PumpSyncUITests/testAppLaunches
 ```
 
 Before pushing a candidate or starting Xcode Cloud, run:
