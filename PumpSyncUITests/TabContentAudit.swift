@@ -25,7 +25,7 @@ extension XCTestCase {
     }
 
     func auditTabContent(_ app: XCUIApplication, screen: String, pass: TabAuditPass,
-                         additional: XCUIAccessibilityAuditType = []) {
+                         additional: XCUIAccessibilityAuditType = [], revealCoveredText: ((XCUIElement) -> Void)? = nil) {
         let previous = continueAfterFailure
         continueAfterFailure = true
         defer { continueAfterFailure = previous }
@@ -34,6 +34,7 @@ extension XCTestCase {
                 "The second audit must remove the system tab strip.")
         }
         var systemTabFindings = 0
+        var coveredLabels: [String] = []
         do {
             let checks: XCUIAccessibilityAuditType = [.hitRegion, .textClipped, .dynamicType, .sufficientElementDescription]
             for types in [XCUIAccessibilityAuditType.contrast, checks.union(additional)] {
@@ -55,11 +56,36 @@ extension XCTestCase {
                     }
                     if issue.auditType == .contrast, let element,
                         self.verifyRenderedSettingsSidebarContrast(element, in: app) { return true }
+                    // Leave the audited hierarchy still until both passes finish. Only
+                    // defer a covered label when the caller can scroll it into view.
+                    if revealCoveredText != nil, issue.auditType == .contrast, let element,
+                       element.exists, element.elementType == .staticText, !element.label.isEmpty,
+                       !app.visibleContentFrame().contains(element.frame) {
+                        let label = element.label
+                        let candidates = app.staticTexts.matching(NSPredicate(format: "label == %@", label))
+                        guard candidates.count == 1, candidates.element.frame == element.frame else { return false }
+                        coveredLabels.append(label)
+                        return true
+                    }
                     return false
                 }
             }
             if pass == .systemTabs {
                 XCTAssertEqual(systemTabFindings, 2, "Reassess the measured iPadOS 27.2 top-tab behavior if it changes.")
+            }
+            // The Dynamic Type audit can recreate accessibility nodes. Resolve only
+            // the exact, unique static text whose frame matched the original issue.
+            for label in coveredLabels {
+                let element = app.staticTexts.matching(NSPredicate(format: "label == %@", label)).element
+                revealCoveredText?(element)
+                XCTAssertTrue(element.exists)
+                XCTAssertEqual(element.label, label)
+                XCTAssertTrue(app.visibleContentFrame().contains(element.frame))
+                let ratio = try XCTUnwrap(renderedTextContrast(element))
+                XCTAssertGreaterThanOrEqual(ratio, 7)
+                let evidence = "Revealed text contrast: \(label) · \(ratio):1 · \(element.frame)"
+                print(evidence)
+                attachText(evidence, named: "revealed-contrast-\(screen)")
             }
         } catch {
             XCTFail("\(screen) accessibility audit failed: \(error)")

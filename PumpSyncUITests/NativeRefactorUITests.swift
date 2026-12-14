@@ -260,7 +260,10 @@ final class NativeRefactorUITests: XCTestCase {
             revealEnd(of: disclosure, in: app, minimumVisibleHeight: UIFont.preferredFont(forTextStyle: .body).lineHeight)
             XCTAssertTrue(disclosure.isHittable)
             capture("native-measurements-accessibility", app: app)
-            auditTabContent(app, screen: "Measurements", pass: pass)
+            auditTabContent(app, screen: "Measurements", pass: pass) { element in
+                self.revealEnd(of: element, in: app, minimumVisibleHeight: element.frame.height)
+                self.capture("native-measurements-revealed", app: app)
+            }
         }
     }
 
