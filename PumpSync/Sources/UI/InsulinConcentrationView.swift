@@ -25,18 +25,6 @@ private struct InsulinConcentrationForm<Route: Hashable>: View {
         ForEach(InsulinConcentration.allCases) { choice in
           InsulinConcentrationRow(concentration: choice, isSelected: choice == concentration) { choose(choice) }
             .accessibilityFocused($focusedChoice, equals: choice)
-            // Anchored to the row, so in regular width the popover points at the choice being confirmed.
-            .confirmationDialog(
-              InsulinConcentrationPresentation.confirmationTitle(for: choice),
-              isPresented: Binding(get: { pendingConcentration == choice },
-                                   set: { if !$0 { pendingConcentration = nil } }),
-              titleVisibility: .visible
-            ) {
-              Button("Use \(choice.title)") { concentration = choice }
-              Button("Cancel", role: .cancel) {}
-            } message: {
-              Text(InsulinConcentrationPresentation.confirmationMessage(for: choice))
-            }
         }
       } header: {
         // Keep the same heading when the first choice is saved. Removing a
@@ -60,13 +48,24 @@ private struct InsulinConcentrationForm<Route: Hashable>: View {
         }
       }
     }
+    .alert(
+      pendingConcentration.map { InsulinConcentrationPresentation.confirmationTitle(for: $0) } ?? "",
+      isPresented: Binding(get: { pendingConcentration != nil },
+                           set: { if !$0 { pendingConcentration = nil } }),
+      presenting: pendingConcentration
+    ) { choice in
+      Button("Use \(choice.title)") { concentration = choice }
+      Button("Cancel", role: .cancel) {}
+    } message: { choice in
+      Text(InsulinConcentrationPresentation.confirmationMessage(for: choice))
+    }
     .onChange(of: scenePhase) { _, phase in
-      // System presentations sit above the app switcher cover.
+      // Never carry a pending confirmation across interruptions.
       guard phase != .active, pendingConcentration != nil else { return }
       withTransaction(\.disablesAnimations, true) { pendingConcentration = nil }
     }
     .onChange(of: pendingConcentration) { previous, pending in
-      // The regular-width confirmation popover can leave VoiceOver on its dismissed button.
+      // Return VoiceOver to the row that presented the alert.
       if pending == nil, scenePhase == .active { focusedChoice = previous }
     }
     .navigationTitle("Insulin concentration")

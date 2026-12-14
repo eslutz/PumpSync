@@ -24,6 +24,8 @@ actor DirectImportTestSource: TandemDataSource {
     self.result = result
   }
 
+  func hold() { held = true }
+
   func release() {
     held = false
     for waiter in waiters { waiter.resume() }

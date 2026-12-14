@@ -443,13 +443,13 @@ extension PumpSyncUITests {
                 meetsMinimumHitTargetDimension(choice.frame.height),
                 "Choice target must be at least 44 points: \(choice.frame)")
             choice.tap()
-            let confirm = app.buttons["Use \(title)"].firstMatch
+            let confirm = app.alerts.buttons["Use \(title)"].firstMatch
             XCTAssertTrue(confirm.waitForExistence(timeout: 5), "A non-standard concentration asks for confirmation")
             let effect = "\(factor) times the reported insulin to Apple Health"
             XCTAssertTrue(app.staticTexts.matching(
                 NSPredicate(format: "label CONTAINS %@", effect)).firstMatch.exists)
             if title == "U-500" { attachScreenshot(named: "concentration-u500-confirmation", from: app) }
-            dismissConfirmation(in: app)
+            app.alerts.buttons["Cancel"].tap()
             XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
             // At maximum text size iOS can recycle the first row while
             // a lower one is visible. Check each selection on screen.
@@ -542,18 +542,5 @@ extension PumpSyncUITests {
         XCTAssertTrue(footer.isHittable)
         XCTAssertLessThanOrEqual(footer.frame.maxY, action.frame.setupContentMaxY, "The footer ends above the action bar")
         attachScreenshot(named: "setup-action-bar-scrolled-to-end", from: app)
-    }
-
-    /// Confirmation dialogs present as popovers on current iOS: a phone may show no Cancel button.
-    private func dismissConfirmation(in app: XCUIApplication) {
-        let cancel = app.buttons["Cancel"].firstMatch
-        let outside = app.otherElements["PopoverDismissRegion"].firstMatch
-        if cancel.exists && cancel.isHittable {
-            cancel.tap()
-        } else if outside.exists {
-            outside.tap()
-        } else {
-            app.navigationBars.firstMatch.staticTexts.firstMatch.tap()
-        }
     }
 }

@@ -30,9 +30,9 @@ enum DeviceCopy {
   static func accountKeychainNote(_ device: Device) -> String {
     switch device {
     case .iPhone:
-      String(localized: "Tandem’s US and EU servers may receive your email and password. This iPhone saves both in Keychain.")
+      String(localized: "Tandem’s US and EU servers may receive your email and password. This iPhone saves your email and password in Keychain.")
     case .iPad:
-      String(localized: "Tandem’s US and EU servers may receive your email and password. This iPad saves both in Keychain.")
+      String(localized: "Tandem’s US and EU servers may receive your email and password. This iPad saves your email and password in Keychain.")
     }
   }
 }

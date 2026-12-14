@@ -154,6 +154,8 @@ extension PumpSyncUITests {
         tapNavigationLink("Support and diagnostics", in: app)
 
         assertDeveloperDiagnosticsVisible(in: app)
+        XCTAssertTrue(app.staticTexts["Support bundle"].exists)
+        attachScreenshot(named: "support-bundle-section", from: app)
     }
 
     func testDisconnectedAccountCanClearHiddenEventsWithoutSharingThem() {

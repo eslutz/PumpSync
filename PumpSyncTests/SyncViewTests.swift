@@ -21,9 +21,11 @@ final class SyncViewTests: XCTestCase {
     XCTAssertEqual(routine.title, "Syncing")
     XCTAssertEqual(routine.lines.first, "Downloading pump data…")
     XCTAssertEqual(routine.stage, .downloading)
+    XCTAssertTrue(routine.showsDependencies)
     XCTAssertEqual(routine.tone, .progress)
     let first = try XCTUnwrap(status(.running(progress), lastSuccess: nil))
     XCTAssertEqual(first.title, "Running your first sync")
+    XCTAssertFalse(first.showsDependencies)
     XCTAssertEqual(first.lines.last, "Keep PumpSync open until this finishes. You can switch tabs.")
   }
 

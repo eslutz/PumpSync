@@ -115,7 +115,6 @@ struct AppView: View {
     }
     .environment(\.adaptiveLayout, layout)
     .tabViewStyle(.sidebarAdaptable)
-    .modifier(BackgroundPrivacyCover())
     .onChange(of: selectedTab) { oldTab, _ in
       if oldTab == .settings { tandemAccountDraft.clear() }
     }
@@ -166,8 +165,7 @@ struct AppView: View {
   }
 }
 
-/// Hide the entire tab hierarchy, including history and account summaries, in
-/// app switcher snapshots. Keep navigation and scroll positions when resuming.
+/// Conceal the account form while preserving its navigation and scroll position.
 struct BackgroundPrivacyCover: ViewModifier {
   @Environment(\.scenePhase) private var phase
 

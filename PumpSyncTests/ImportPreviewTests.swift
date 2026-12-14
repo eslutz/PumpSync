@@ -219,6 +219,20 @@ final class ImportPreviewTests: XCTestCase {
         ]
         let ready = try await rendererController(samples: samples, date: date)
         try await capture(ready, name: "test-target-ready-standard-light", size: CGSize(width: 393, height: 852), text: .large, color: .light)
+        let provider = try XCTUnwrap(source)
+        guard case .ready(let plan, _, _) = ready.state else { return XCTFail("Expected a loaded preview") }
+        await provider.hold()
+        let refresh = Task { await ready.load(context: plan.context) { (self.request(), .u200) } }
+        await Task.yield()
+        XCTAssertTrue(ready.isRefreshing)
+        do {
+            try await capture(ready, name: "test-target-refreshing", size: CGSize(width: 393, height: 852), text: .large, color: .light)
+        } catch {
+            await provider.release()
+            throw error
+        }
+        await provider.release()
+        await refresh.value
         try await capture(try await rendererController(samples: samples, date: date), name: "test-target-ready-AX5-dark", size: CGSize(width: 393, height: 852), text: .accessibility5, color: .dark)
         try await capture(try await rendererController(samples: samples, date: date), name: "test-target-ready-AX5-dark-rows", size: CGSize(width: 393, height: 852), text: .accessibility5, color: .dark, showLastRecord: true)
         try await capture(try await rendererController(samples: samples, date: date), name: "test-target-ready-iPad", size: CGSize(width: 820, height: 1180), text: .large, color: .light)

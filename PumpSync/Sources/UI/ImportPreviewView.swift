@@ -65,7 +65,7 @@ struct ImportPreviewView: View {
                 }
             case .loading:
                 status {
-                    ProgressView("Loading records from Tandem…")
+                    SourceProgressRow("Loading records from Tandem…")
                     Button("Cancel") { controller.cancel() }
                 }
             case .failed(let message):
@@ -153,11 +153,27 @@ struct ImportPreviewView: View {
         .font(.subheadline)
 
         if controller.isRefreshing {
-            ProgressView("Refreshing records…")
+            SourceProgressRow("Refreshing records…")
             Button("Cancel refresh") { controller.suspend() }
         } else if let error = controller.refreshError {
             Text("\(error) Showing the last successful download.")
         }
+    }
+}
+
+private struct SourceProgressRow: View {
+    let title: LocalizedStringKey
+
+    init(_ title: LocalizedStringKey) { self.title = title }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ProgressView().accessibilityHidden(true)
+            Text(title)
+                .foregroundStyle(Color.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
