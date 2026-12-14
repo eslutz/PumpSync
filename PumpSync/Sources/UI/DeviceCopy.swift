@@ -10,8 +10,8 @@ enum DeviceCopy {
 
   static func healthAppInstructions(_ device: Device, for purpose: HealthAccessPurpose) -> [String] {
     let profile = switch device {
-    case .iPhone: String(localized: "In Apple Health, tap Summary, then your picture or initials.")
-    case .iPad: String(localized: "In Apple Health, tap Summary in the sidebar, then Profile.")
+    case .iPhone: String(localized: "Tap Summary, then your picture or initials.")
+    case .iPad: String(localized: "Tap Summary in the sidebar, then Profile.")
     }
     let permissions = switch purpose {
     case .setup: String(localized: "Turn on Insulin Delivery, Carbohydrates, or both.")

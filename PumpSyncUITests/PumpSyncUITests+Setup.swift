@@ -292,6 +292,12 @@ extension PumpSyncUITests {
         XCTAssertFalse(message.exists)
     }
 
+    var expectedHealthProfileStep: String {
+        UIDevice.current.userInterfaceIdiom == .pad
+            ? "Step 1. Tap Summary in the sidebar, then Profile."
+            : "Step 1. Tap Summary, then your picture or initials."
+    }
+
     func testSetupExplainsHealthAccessThatIsOff() {
         let app = launchScreenshotFixture(launchArguments: ["--pumpsync-screenshot-health-off", "--pumpsync-screenshot-initial-sync"])
         let openHealth = app.buttons["OpenHealthApp"]
@@ -301,8 +307,7 @@ extension PumpSyncUITests {
         attachScreenshot(named: "setup-health-off-heading", from: app)
         let step = app.descendants(matching: .any)["HealthAccessStep1"].firstMatch
         revealFormControl(step, in: app, above: openHealth)
-        let destination = UIDevice.current.userInterfaceIdiom == .pad ? "Profile" : "picture or initials"
-        XCTAssertTrue(step.label.contains("Summary") && step.label.contains(destination), step.label)
+        XCTAssertEqual(step.label, expectedHealthProfileStep)
         attachScreenshot(named: "setup-health-profile", from: app)
         let choice = app.descendants(matching: .any)["HealthAccessStep3"].firstMatch
         revealFormControl(choice, in: app, above: openHealth)

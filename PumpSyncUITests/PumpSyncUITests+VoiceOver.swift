@@ -8,6 +8,24 @@ extension PumpSyncUITests {
         XCTSkip("XCTest's VoiceOver controls require iOS 27 or later.")
     }
 
+    private func healthSteps(
+        in speech: [String], heading: String, lastStep: String
+    ) throws -> (heading: Int, lastStep: Int) {
+        let start = try XCTUnwrap(speech.firstIndex { $0.contains(heading) && $0.contains("Heading") })
+        let steps = [
+            expectedHealthProfileStep,
+            "Step 2. Tap Apps under Privacy, then PumpSync.",
+            "Step 3. " + lastStep
+        ]
+        var previous = start
+        for step in steps {
+            let index = try XCTUnwrap(speech.firstIndex { $0.contains(step) }, "Missing instruction: \(step)")
+            XCTAssertLessThan(previous, index, step)
+            previous = index
+        }
+        return (start, previous)
+    }
+
     func testVoiceOverSourceDataRefreshAndHealthInstructions() throws {
         guard #available(iOS 27.0, *) else { throw unsupportedVoiceOverService }
         let voiceOver = XCUIDevice.shared.voiceOverService
@@ -19,14 +37,14 @@ extension PumpSyncUITests {
         revealFormControl(help, in: app)
         let profile = app.descendants(matching: .any)["HealthAccessStep1"].firstMatch
         revealFormControl(profile, in: app)
-        let destination = UIDevice.current.userInterfaceIdiom == .pad ? "Profile" : "picture or initials"
-        XCTAssertTrue(profile.label.contains("Summary") && profile.label.contains(destination), profile.label)
+        XCTAssertEqual(profile.label, expectedHealthProfileStep)
         attachScreenshot(named: "review-health-instructions", from: app)
         try enableVoiceOver()
         let healthSpeech = try recordVoiceOverScreen("health-updated-instructions", maximum: 24)
-        XCTAssertTrue(healthSpeech.contains {
-            $0.contains("In Apple Health") && $0.contains("Summary") && $0.contains(destination)
-        })
+        let steps = try healthSteps(in: healthSpeech, heading: "Change access in Apple Health",
+                                    lastStep: "Turn each permission on or off.")
+        let open = try XCTUnwrap(healthSpeech.firstIndex { $0.contains("Open Apple Health") && $0.contains("Button") })
+        XCTAssertLessThan(steps.lastStep, open)
         try voiceOver.disable()
         tapBack(in: app)
         tapNavigationLink("Support and diagnostics", in: app)
@@ -52,11 +70,12 @@ extension PumpSyncUITests {
         try enableVoiceOver()
         let speech = try recordVoiceOverScreen("setup-health-off", maximum: 24)
         let heading = try XCTUnwrap(speech.firstIndex { $0.contains("Apple Health access is off") && $0.contains("Heading") })
-        let instructions = try XCTUnwrap(speech.firstIndex { $0.contains("Insulin Delivery, Carbohydrates, or both") })
+        let instructions = try healthSteps(in: speech, heading: "Turn it on in Apple Health",
+                                           lastStep: "Turn on Insulin Delivery, Carbohydrates, or both.")
         let retry = try XCTUnwrap(speech.firstIndex { $0.contains("Check again") && $0.contains("Button") })
         let open = try XCTUnwrap(speech.firstIndex { $0.contains("Open Apple Health") && $0.contains("Button") })
-        XCTAssertLessThan(heading, instructions)
-        XCTAssertLessThan(instructions, retry)
+        XCTAssertLessThan(heading, instructions.heading)
+        XCTAssertLessThan(instructions.lastStep, retry)
         XCTAssertLessThan(retry, open)
     }
 
