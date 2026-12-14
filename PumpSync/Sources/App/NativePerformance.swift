@@ -1,4 +1,3 @@
-import Foundation
 import OSLog
 
 /// Static signpost names only: never includes payloads, endpoints, account

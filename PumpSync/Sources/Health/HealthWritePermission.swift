@@ -54,12 +54,6 @@ struct HealthWritePermission: Identifiable, Equatable {
 }
 
 enum HealthAccessCopy {
-  static let healthAppInstructionSteps = [
-    String(localized: "Open the Health app and tap your picture."),
-    String(localized: "Tap Apps under Privacy, then PumpSync."),
-    String(localized: "Turn each permission on or off.")
-  ]
-
   /// Says what Off means for each type that is off.
   static func footer(for permissions: [HealthWritePermission]) -> String {
     let off = permissions.filter { $0.status == .sharingDenied }.map(\.kind)
@@ -69,6 +63,6 @@ enum HealthAccessCopy {
     case []: nil
     default: String(localized: "Records are skipped while these are off.")
     }
-    return [skipped, String(localized: "PumpSync never reads Health data.")].compactMap { $0 }.joined(separator: " ")
+    return [skipped, String(localized: "PumpSync never reads Apple Health data.")].compactMap { $0 }.joined(separator: " ")
   }
 }

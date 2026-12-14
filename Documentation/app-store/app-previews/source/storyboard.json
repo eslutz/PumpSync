@@ -32,7 +32,7 @@
         "speed": 1.25,
         "caption": {
           "title": "Sign in to Tandem Source",
-          "sub": "Your sign-in stays on your device"
+          "sub": "Saved in Keychain on this device"
         }
       },
       {
@@ -90,6 +90,7 @@
               1.8
             ],
             "countFrom": "firstRow",
+            "verifyCountFrom": "savedCount",
             "noun": [
               "record",
               "records"
@@ -126,7 +127,7 @@
         "join": true,
         "caption": {
           "title": "Checks for new data in the background",
-          "sub": "Or tap Sync now any time"
+          "sub": "Or tap Sync now to check"
         }
       },
       {

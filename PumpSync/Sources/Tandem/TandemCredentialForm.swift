@@ -4,42 +4,19 @@ struct TandemCredentialForm: View {
   enum Screen { case account, manageConnection, syncRecovery }
 
   @Environment(AppServices.self) private var services
-  @Environment(\.editingScreenDepartureID) private var editingScreenDepartureID
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dismiss) private var dismiss
-  @Environment(\.settingsPageRoutes) private var settingsPageRoutes
   var screen: Screen = .account
   var setupProgress: SetupStepIndicator?
   /// Settings shares one draft between its stack and split view; elsewhere the form keeps its own.
   @Environment(\.tandemAccountDraft) private var sharedDraft
   @State private var ownDraft = TandemAccountDraft()
-  @State private var isConfirmingDisconnect = false
-  @ScaledMetric(relativeTo: .body) private var manageLabelPointSize: CGFloat = 17
+  @State private var disconnectRevision: Int?
   private var draft: TandemAccountDraft { sharedDraft ?? ownDraft }
 
+  @AccessibilityFocusState private var errorFocused: Bool
   private var validation: CredentialValidationLifetime { draft.validation }
   private var isValidating: Bool { validation.isRunning }
-  private var setupError: SetupError? {
-    get { draft.setupError } nonmutating set { draft.setupError = newValue }
-  }
-  private var username: String {
-    get { draft.username } nonmutating set { draft.username = newValue }
-  }
-  private var password: String {
-    get { draft.password } nonmutating set { draft.password = newValue }
-  }
-  private var alert: CredentialAlert? {
-    get { draft.alert } nonmutating set { draft.alert = newValue }
-  }
-  private var isShowingPassword: Bool {
-    get { draft.isShowingPassword } nonmutating set { draft.isShowingPassword = newValue }
-  }
-  private var baselineUsername: String {
-    get { draft.baselineUsername } nonmutating set { draft.baselineUsername = newValue }
-  }
-  private var baselineRegion: TandemRegion {
-    get { draft.baselineRegion } nonmutating set { draft.baselineRegion = newValue }
-  }
   private var edit: TandemAccountDraft.Edit? {
     if screen == .syncRecovery, services.credentialStore.hasStoredCredentials { return .reconnect }
     return screen == .manageConnection || setupProgress != nil ? draft.edit : nil
@@ -47,64 +24,73 @@ struct TandemCredentialForm: View {
   private var isEditing: Bool { edit != nil }
   @FocusState private var focusedField: CredentialField?
 
-  private enum CredentialField { case username, password }
-
   var body: some View {
     accountScreen
-    .scrollDismissesKeyboard(.interactively)
-    .navigationTitle(navigationTitle)
-    .navigationBarTitleDisplayMode(.inline)
-    // While a saved sign-in is edited, Cancel is the only way out; Back would duplicate it.
-    .navigationBarBackButtonHidden(isEditing)
-    .toolbar {
-      if isEditing {
-        ToolbarItem(placement: .cancellationAction) {
-          Button("Cancel") {
-            discardDraft()
-            if screen == .syncRecovery { dismiss() }
-          }
-            .disabled(isValidating)
-        }
-      }
-    }
-    // A shared draft outlives this view: Settings discards it when its page is left, so an edit survives the page
-    // being rebuilt in the other container on resize.
-    .onAppear { if sharedDraft == nil || !draft.hasChanges { load() } }
-    .onDisappear { if sharedDraft == nil { discardDraft() } }
-    .onChange(of: editingScreenDepartureID) { _, _ in discardDraft() }
-    .onChange(of: scenePhase) { _, newPhase in
-      if newPhase != .active {
-        isShowingPassword = false
-      }
-      // Face ID for Password AutoFill temporarily makes the scene inactive.
-      if newPhase == .background {
-        password = ""
-        validation.cancel()
-      }
-    }
-    .alert(
-      alert?.title ?? "",
-      isPresented: Binding(
-        get: { alert != nil },
-        set: { isPresented in
-          if !isPresented {
-            alert = nil
+      .scrollDismissesKeyboard(.interactively)
+      .navigationTitle(navigationTitle)
+      .navigationBarTitleDisplayMode(.inline)
+      // While a saved sign-in is edited, Cancel is the only way out; Back would duplicate it.
+      .navigationBarBackButtonHidden(isEditing)
+      .toolbar {
+        if isEditing {
+          ToolbarItem(placement: .cancellationAction) {
+            Button("Cancel") {
+              discardDraft()
+              if screen == .syncRecovery { dismiss() }
+            }
+            .disabled(services.credentialStore.isUpdating)
           }
         }
-      ),
-      presenting: alert
-    ) { _ in
-      Button("OK", role: .cancel) {}
-    } message: { alert in
-      Text(alert.message)
-    }
+      }
+      .keepsNavigationActionsVisible(isEditing)
+      // A shared draft outlives this view: Settings discards it when its page is left, so an edit survives the page
+      // being rebuilt in the other container on resize.
+      .task(id: profileRevision) {
+        if services.credentialStore.readIssue != nil { draft.clear() }
+        else { await draft.load(credentialStore: services.credentialStore, diagnostics: services.diagnosticsLogStore) }
+      }
+      .onDisappear { if sharedDraft == nil { draft.clear() } }
+      .onChange(of: scenePhase) { _, newPhase in
+        if newPhase != .active {
+          draft.isShowingPassword = false
+        }
+        // Face ID for Password AutoFill temporarily makes the scene inactive.
+        if newPhase == .background {
+          draft.password = ""
+          validation.cancel()
+        }
+      }
+      .alert(
+        draft.alert?.title ?? "",
+        isPresented: Binding(
+          get: { draft.alert != nil },
+          set: { isPresented in
+            if !isPresented {
+              draft.alert = nil
+            }
+          }
+        ),
+        presenting: draft.alert
+      ) { _ in
+        Button("OK", role: .cancel) {}
+      } message: { alert in
+        Text(alert.message)
+      }
+  }
+
+  // A successful validation changes the stored revision. Wait until its
+  // draft updates have finished before refreshing the saved account page.
+  private var profileRevision: Int? {
+    if isValidating && services.credentialStore.readIssue == nil { return nil }
+    return services.credentialStore.revision
   }
 
   private var showsSavedAccount: Bool { services.credentialStore.hasStoredCredentials && !isEditing }
   private var isSetupForm: Bool { setupProgress != nil && !showsSavedAccount }
-  private var fieldCaptionColor: Color { setupError == nil ? .secondaryText : .statusNegative }
 
-  private var accountActionsDisabled: Bool { isValidating || services.syncCoordinator.hasActiveSyncExecution }
+  private var accountActionsDisabled: Bool {
+    isValidating || services.credentialStore.isUpdating || services.syncCoordinator.hasActiveSyncExecution
+  }
 
   private var navigationTitle: LocalizedStringKey {
     if setupProgress != nil { return "" }
@@ -118,28 +104,42 @@ struct TandemCredentialForm: View {
 
   @ViewBuilder
   private var accountScreen: some View {
-    if let progress = setupProgress {
-      SetupStepLayout(headerTopPadding: 0) {
-        VStack(alignment: .leading, spacing: 24) {
+    if let issue = services.credentialStore.readIssue {
+      TandemSignInUnavailableView(issue: issue)
+    } else if services.credentialStore.hasStoredCredentials && draft.baselineUsername.isEmpty && !draft.hasChanges {
+      ProgressView("Checking saved sign-in…")
+    } else if let progress = setupProgress {
+      SetupStepLayout {
+        VStack(alignment: .leading, spacing: 20) {
           SetupStepIndicator(current: progress.current, available: progress.available) { step in
             progress.onSelect(step)
             dismiss()
           }
-          SetupHeader(systemImage: "person", title: String(localized: "Connect your Tandem account"),
-                      subtitle: String(localized: "Sign in with the account you use for Tandem Source."))
+          SetupHeader(
+            systemImage: "person",
+            title: showsSavedAccount ? String(localized: "Tandem account") : String(localized: "Connect to Tandem"),
+            subtitle: showsSavedAccount
+              ? String(localized: "Check which account you want to sync.")
+              : nil
+          )
         }
       } content: {
         if showsSavedAccount {
-          Section { savedAccountSummary }
+          Section {
+            connectionStatus
+            accountDetails
+          }
           Section {
             Button("Change sign-in") { beginEditing(.setup) }
               .disabled(accountActionsDisabled)
               .accessibilityIdentifier("EditSavedTandemAccount")
           }
         } else {
-          if let setupError {
+          if let setupError = draft.setupError {
             Section {
               SetupNotice(tone: .failure, title: setupError.title, message: setupError.message)
+                .accessibilityFocused($errorFocused)
+                .onAppear { errorFocused = true }
             }
           }
           credentialSection
@@ -166,30 +166,22 @@ struct TandemCredentialForm: View {
     }
   }
 
-  private var savedAccountSummary: some View {
-    SavedTandemAccountSummary(username: baselineUsername, region: baselineRegion,
-                              isConnected: services.credentialStore.hasValidatedCredentials)
+  private var connectionStatus: some View {
+    TandemConnectionStatus(isConnected: services.credentialStore.hasValidatedCredentials)
+  }
+
+  private var accountDetails: some View {
+    TandemAccountDetails(username: draft.baselineUsername, region: draft.baselineRegion)
   }
 
   private var savedAccountScreen: some View {
     Form {
       Section {
-        savedAccountSummary
-        Button {
-          settingsPageRoutes.wrappedValue.append(.manageTandemConnection)
-        } label: {
-          HStack {
-            Text("Manage connection")
-              .font(.system(size: manageLabelPointSize))
-              .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.right")
-              .font(.footnote.weight(.semibold))
-              .foregroundStyle(.tertiary)
-              .accessibilityHidden(true)
-          }
-          .foregroundStyle(.primary)
-          .contentShape(Rectangle())
+        connectionStatus
+        NavigationLink(value: SettingsStackItem.route(.manageTandemConnection)) {
+          Text("Manage connection")
+            .font(.body)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityIdentifier("ManageTandemConnection")
       } footer: {
@@ -198,6 +190,7 @@ struct TandemCredentialForm: View {
             .foregroundStyle(Color.secondaryText)
         }
       }
+      Section { accountDetails }
     }
   }
 
@@ -213,25 +206,25 @@ struct TandemCredentialForm: View {
           managementLink("Switch Tandem account", detail: "Sign in with a different email.", edit: .switchAccount)
             .accessibilityIdentifier("SwitchTandemAccount")
         } header: {
-          Text(baselineUsername)
-            .textCase(nil)
-            .foregroundStyle(Color.secondaryText)
-            .fixedSize(horizontal: false, vertical: true)
-            .privacySensitive()
-            .redacted(reason: scenePhase == .active ? [] : .privacy)
+          TandemAccountEmail(username: draft.baselineUsername, style: .heading)
         }
         Section {
-          Button("Disconnect Tandem", role: .destructive) { isConfirmingDisconnect = true }
+          Button("Disconnect Tandem", role: .destructive) {
+            disconnectRevision = services.credentialStore.revision
+          }
             .foregroundStyle(Color.statusNegative)
             .disabled(accountActionsDisabled)
             .accessibilityIdentifier("DisconnectTandemAccount")
         }
       }
     }
-    .alert("Disconnect Tandem?", isPresented: $isConfirmingDisconnect) {
+    .alert("Disconnect Tandem?", isPresented: Binding(
+      get: { disconnectRevision != nil },
+      set: { if !$0 { disconnectRevision = nil } }
+    ), presenting: disconnectRevision) { revision in
       Button("Cancel", role: .cancel) {}
-      Button("Disconnect", role: .destructive, action: disconnect)
-    } message: {
+      Button("Disconnect", role: .destructive) { Task { await disconnect(revision: revision) } }
+    } message: { _ in
       Text("PumpSync will remove the saved Tandem sign-in from this device and stop syncing. Records already in Apple Health will stay there.")
     }
   }
@@ -246,7 +239,7 @@ struct TandemCredentialForm: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         Spacer(minLength: 8)
-        Image(systemName: "chevron.right")
+        Image(systemName: "chevron.forward")
           .font(.footnote.weight(.semibold))
           .foregroundStyle(.tertiary)
           .accessibilityHidden(true)
@@ -261,117 +254,41 @@ struct TandemCredentialForm: View {
 
   private func beginEditing(_ edit: TandemAccountDraft.Edit) {
     draft.edit = edit
-    username = edit == .switchAccount ? "" : baselineUsername
+    draft.username = edit == .switchAccount ? "" : draft.baselineUsername
   }
 
   private var credentialSection: some View {
-    Section {
-      if edit?.usesSavedEmail == true {
-        TandemAccountEmail(username: baselineUsername)
-      } else {
-        usernameField
-      }
-
-      HStack {
-        VStack(alignment: .leading, spacing: 2) {
-          Text("Password")
-            .font(.footnote)
-            .foregroundStyle(fieldCaptionColor)
-            .accessibilityHidden(true)
-          Group {
-            if isShowingPassword {
-              TextField("Password", text: Bindable(draft).password, prompt: Text("Required"))
-            } else {
-              SecureField("Password", text: Bindable(draft).password, prompt: Text("Required"))
-            }
-          }
-          .textContentType(.password)
-          .textInputAutocapitalization(.never)
-          .autocorrectionDisabled()
-          .accessibilityLabel("Tandem password")
-          .accessibilityHint("Enter the password for your pump account")
-          .privacySensitive()
-          .redacted(reason: scenePhase == .active ? [] : .privacy)
-          .focused($focusedField, equals: .password)
-          .submitLabel(.done)
-          .onSubmit { focusedField = nil }
-        }
-        .padding(.vertical, 2)
-
-        Button(isShowingPassword ? "Hide password" : "Show password",
-          systemImage: isShowingPassword ? "eye.slash" : "eye") {
-          isShowingPassword.toggle()
-        }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
-        .frame(minWidth: 44, minHeight: 44)
-        .disabled(password.isEmpty)
-      }
-    } header: {
-      if !isSetupForm {
-        Text("Tandem Source")
-          .foregroundStyle(Color.secondaryText)
-      }
-    } footer: {
-      Group {
-        if isSetupForm, setupError != nil {
-          Text("\(Text("Forgot your password?").foregroundStyle(Color.secondaryText)) \(Text(resetPasswordLink))")
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-        } else if isSetupForm {
-          Text(DeviceCopy.setupKeychainNote(DeviceCopy.current))
-            .foregroundStyle(Color.secondaryText)
-        } else if edit?.usesSavedEmail == true {
-          Text("PumpSync checks this sign-in with Tandem and saves it in Keychain on this device.")
-            .foregroundStyle(Color.secondaryText)
-        } else {
-          Text(DeviceCopy.accountKeychainNote(DeviceCopy.current))
-            .foregroundStyle(Color.secondaryText)
-        }
-      }
-      .fixedSize(horizontal: false, vertical: true)
-    }
-    .disabled(isValidating)
-  }
-
-  private var usernameField: some View {
-    VStack(alignment: .leading, spacing: 2) {
-      Text(isSetupForm ? "Tandem Source email" : "Username")
-        .font(.footnote)
-        .foregroundStyle(fieldCaptionColor)
-        .accessibilityHidden(true)
-      TextField("Username", text: Bindable(draft).username, prompt: Text("Tandem Source username"))
-        .textContentType(.username)
-        .textInputAutocapitalization(.never)
-        .autocorrectionDisabled()
-        .accessibilityLabel("Tandem username")
-        .accessibilityHint("Enter the username for your pump account")
-        .privacySensitive()
-        .redacted(reason: scenePhase == .active ? [] : .privacy)
-        .focused($focusedField, equals: .username)
-        .submitLabel(.next)
-        .onSubmit { focusedField = .password }
-    }
-    .padding(.vertical, 2)
+    TandemCredentialFields(draft: draft, focusedField: $focusedField, isSetupForm: isSetupForm,
+                           usesSavedEmail: edit?.usesSavedEmail == true)
   }
 
   private var connectButton: some View {
     SetupPrimaryButton(title: primaryActionTitle, isWorking: isValidating) {
       focusedField = nil
+      draft.isShowingPassword = false
       let entered = currentCredentials
       let detectingRegion = edit?.usesSavedEmail != true
-      validation.start { await validateAndSave(entered, detectingRegion: detectingRegion) }
+      let shouldDismiss = !services.credentialStore.hasStoredCredentials || screen == .syncRecovery
+      let isSetup = isSetupForm
+      validation.start {
+        let saved = await draft.validateAndSave(entered, detectingRegion: detectingRegion, isSetupForm: isSetup,
+                                                dataSource: services.dataSource, credentialStore: services.credentialStore,
+                                                diagnostics: services.diagnosticsLogStore)
+        if saved && shouldDismiss { dismiss() }
+      }
     }
     .disabled(!canUsePrimaryAction)
     .accessibilityHint(primaryActionHint)
     .accessibilityIdentifier("ConnectTandemButton")
+    // Keep the full editor above the scroll edge when iOS reveals the caret.
+    .padding(.top, focusedField == nil ? 0 : 4)
   }
 
   private var currentCredentials: TandemCredentials {
     TandemCredentials(
-      username: edit?.usesSavedEmail == true ? baselineUsername : username.trimmingCharacters(in: .whitespacesAndNewlines),
-      password: password,
-      region: baselineRegion.rawValue
+      username: edit?.usesSavedEmail == true ? draft.baselineUsername : draft.username.trimmingCharacters(in: .whitespacesAndNewlines),
+      password: draft.password,
+      region: draft.baselineRegion.rawValue
     )
   }
 
@@ -385,9 +302,7 @@ struct TandemCredentialForm: View {
   }
 
   private var canUsePrimaryAction: Bool {
-    Self.actionState(username: currentCredentials.username, password: password) == .save
-      && !isValidating
-      && !services.syncCoordinator.hasActiveSyncExecution
+    !accountActionsDisabled && Self.actionState(username: currentCredentials.username, password: draft.password) == .save
   }
 
   private var primaryActionTitle: String {
@@ -396,19 +311,11 @@ struct TandemCredentialForm: View {
     }
 
     switch edit {
-    case .updatePassword, .setup: return String(localized: "Save changes")
-    case .reconnect: return String(localized: "Sign in again")
+    case .updatePassword, .setup: return String(localized: "Save")
+    case .reconnect: return String(localized: "Sign in")
     case .switchAccount: return String(localized: "Switch account")
-    case nil: return setupError == nil ? String(localized: "Connect") : String(localized: "Try again")
+    case nil: return draft.setupError == nil ? String(localized: "Connect") : String(localized: "Try again")
     }
-  }
-
-  /// Tandem Source in the person's likely region, before sign-in finds the real one.
-  private var resetPasswordLink: AttributedString {
-    var link = AttributedString(localized: "Reset it in Tandem Source")
-    link.link = (TandemRegion.detectionOrder(deviceRegion: Locale.current.region?.identifier).first ?? .us).sourceURL
-    link.underlineStyle = .single
-    return link
   }
 
   private var primaryActionHint: String {
@@ -417,68 +324,25 @@ struct TandemCredentialForm: View {
 
   private func discardDraft() {
     focusedField = nil
-    draft.discard(credentialStore: services.credentialStore, diagnostics: services.diagnosticsLogStore)
+    draft.discard()
   }
 
-  private func load() {
-    draft.load(credentialStore: services.credentialStore, diagnostics: services.diagnosticsLogStore)
-  }
-
-  private func validateAndSave(_ entered: TandemCredentials, detectingRegion: Bool) async {
-    guard !Task.isCancelled else { return }
-    let revision = services.credentialStore.revision
-    let isFirstConnection = !services.credentialStore.hasStoredCredentials
-    do {
-      // New accounts find their region. Reconnecting and updating the saved password validate the existing account.
-      let credentials: TandemCredentials
-      if detectingRegion {
-        credentials = try await services.dataSource.connect(
-          entered, regions: TandemRegion.detectionOrder(deviceRegion: Locale.current.region?.identifier), timeZone: .current)
-      } else {
-        try await services.dataSource.validate(entered, timeZone: .current)
-        credentials = entered
-      }
-      try Task.checkCancellation()
-      guard revision == services.credentialStore.revision else { return }
-      try services.credentialStore.saveValidated(credentials)
-      draft.edit = nil
-      username = credentials.username
-      baselineUsername = credentials.username
-      baselineRegion = TandemRegion(rawValue: credentials.region) ?? .us
-      password = ""
-      isShowingPassword = false
-      alert = nil
-      setupError = nil
-      services.diagnosticsLogStore.record(source: .credential, title: "Tandem account validated")
-      if isFirstConnection || screen == .syncRecovery { dismiss() }
-    } catch {
-      guard !Task.isCancelled, revision == services.credentialStore.revision else { return }
-      let message = (error as? DirectTandemError)?.localizedDescription ?? "The sign-in could not be saved on this device. Try again."
-      services.diagnosticsLogStore.record(source: .credential, severity: .warning, title: "Tandem account setup failed")
-      if isSetupForm {
-        setupError = error as? DirectTandemError == .credentialsRejected
-          ? SetupError(title: String(localized: "Tandem didn’t accept this sign-in"),
-                       message: String(localized: "Check the email and password you use for Tandem Source."))
-          : SetupError(title: String(localized: "Couldn’t connect to Tandem"), message: message)
-      } else {
-        alert = CredentialAlert(title: "Account setup failed", message: message)
-      }
-    }
-  }
-
-  private func disconnect() {
+  private func disconnect(revision: Int) async {
     guard !accountActionsDisabled else {
-      alert = CredentialAlert(title: String(localized: "Sync in progress"),
+      draft.alert = CredentialAlert(title: String(localized: "Sync in progress"),
                               message: String(localized: "Disconnect Tandem after the current sync finishes."))
       return
     }
     do {
-      try services.credentialStore.delete()
-      discardDraft()
+      try await services.credentialStore.delete(matching: revision)
+      draft.clear()
       dismiss()
+    } catch CredentialSaveError.changed {
+      draft.alert = CredentialAlert(title: String(localized: "Tandem account changed"),
+                                    message: String(localized: "Review the current account before disconnecting."))
     } catch {
       services.diagnosticsLogStore.record(error: error, source: .credential, title: "Credentials removal failed")
-      alert = CredentialAlert(
+      draft.alert = CredentialAlert(
         title: String(localized: "Couldn’t disconnect Tandem"),
         message: String(localized: "The saved sign-in could not be removed. Try again.")
       )
@@ -486,22 +350,31 @@ struct TandemCredentialForm: View {
   }
 }
 
-private struct SavedTandemAccountSummary: View {
-  let username: String
-  let region: TandemRegion
-  var isConnected = true
+private struct TandemConnectionStatus: View {
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  let isConnected: Bool
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 12) {
-      Image(systemName: isConnected ? "checkmark.circle.fill" : "exclamationmark.triangle")
-        .foregroundStyle(isConnected ? Color.statusPositive : Color.statusWarning)
-        .accessibilityHidden(true)
+      if dynamicTypeSize < .accessibility3 {
+        Image(systemName: isConnected ? "checkmark.circle.fill" : "exclamationmark.triangle")
+          .foregroundStyle(isConnected ? Color.statusPositive : Color.statusWarning)
+          .accessibilityHidden(true)
+      }
       Text(isConnected ? "Connected to Tandem" : "Sign-in needed")
         .font(.body.weight(.semibold))
         .lineLimit(nil)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityIdentifier("TandemConnectionStatus")
     }
+  }
+}
+
+private struct TandemAccountDetails: View {
+  let username: String
+  let region: TandemRegion
+
+  var body: some View {
     TandemAccountEmail(username: username)
     LabeledContent("Region") {
       Text(region.title)
@@ -511,17 +384,25 @@ private struct SavedTandemAccountSummary: View {
   }
 }
 
-private struct TandemAccountEmail: View {
+struct TandemAccountEmail: View {
+  enum Style { case row, heading }
+
   @Environment(\.scenePhase) private var scenePhase
   let username: String
+  var style: Style = .row
 
   var body: some View {
-    LabeledContent("Email") {
-      Text(username)
-        .foregroundStyle(.primary)
-        .fixedSize(horizontal: false, vertical: true)
+    let address = Text(username).fixedSize(horizontal: false, vertical: true)
+    Group {
+      switch style {
+      case .row:
+        LabeledContent("Email") { address.foregroundStyle(.primary) }
+      case .heading:
+        // Hiding a LabeledContent label in a section header still makes VoiceOver read it.
+        address.textCase(nil).foregroundStyle(Color.secondaryText)
+      }
     }
-    .accessibilityElement(children: .combine)
+    .accessibilityElement(children: .ignore)
     .accessibilityLabel("Tandem email")
     .accessibilityValue(username)
     .accessibilityIdentifier("SavedTandemEmail")
@@ -530,22 +411,15 @@ private struct TandemAccountEmail: View {
   }
 }
 
-struct SetupError: Equatable {
-  let title: String
-  let message: String
-}
-
-struct CredentialAlert: Identifiable {
-  let id = UUID()
-  let title: String
-  let message: String
-}
-
 #if DEBUG
 #Preview("Saved Tandem account") {
   NavigationStack {
     Form {
-      Section { SavedTandemAccountSummary(username: "demo@example.com", region: .us) }
+      Section {
+        TandemConnectionStatus(isConnected: true)
+        NavigationLink("Manage connection", value: SettingsStackItem.route(.manageTandemConnection))
+      }
+      Section { TandemAccountDetails(username: "demo@example.com", region: .us) }
     }
     .navigationTitle("Tandem account")
   }

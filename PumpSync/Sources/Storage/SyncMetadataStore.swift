@@ -108,19 +108,18 @@ struct SyncMetadata: Codable, Equatable {
 @MainActor
 @Observable
 final class SyncMetadataStore {
-  private static let defaultsKey = "sync-metadata"
-  private let defaults: UserDefaults
+  private let defaults: any AppRecordStorage
 
   private(set) var metadata: SyncMetadata
 
-  init(defaults: UserDefaults = .standard) {
+  init(defaults: any AppRecordStorage) {
     self.defaults = defaults
     self.metadata = Self.load(defaults: defaults)
     if metadata.owner == nil, hasAccountHistory {
       resetHistory(reason: .legacyUnbound)
       save()
     }
-    let stored = defaults.data(forKey: Self.defaultsKey).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    let stored = defaults.data(forKey: .metadata).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
     if stored?["historyScopeID"] == nil { save() }
   }
 
@@ -130,6 +129,7 @@ final class SyncMetadataStore {
     if metadata.owner != nil {
       let reason = resetReason ?? (owner == nil ? SyncCursorResetReason.credentialsDeleted : .accountChanged)
       resetHistory(reason: reason)
+      metadata.initialImportRange = .default
     } else if hasAccountHistory {
       resetHistory(reason: .legacyUnbound)
     } else {
@@ -216,13 +216,13 @@ final class SyncMetadataStore {
 
   private func save() {
     if let data = try? JSONEncoder().encode(metadata) {
-      defaults.set(data, forKey: Self.defaultsKey)
+      defaults.set(data, forKey: .metadata)
     }
   }
 
-  private static func load(defaults: UserDefaults) -> SyncMetadata {
+  private static func load(defaults: any AppRecordStorage) -> SyncMetadata {
     guard
-      let data = defaults.data(forKey: defaultsKey),
+      let data = defaults.data(forKey: .metadata),
       let metadata = try? JSONDecoder().decode(SyncMetadata.self, from: data)
     else {
       return SyncMetadata(

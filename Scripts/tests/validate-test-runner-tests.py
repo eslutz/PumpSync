@@ -22,7 +22,7 @@ import json, os, sys
 from pathlib import Path
 Path(os.environ['CAPTURE']).write_text(json.dumps(sys.argv[1:]))
 print(os.environ.get('FAKE_OUTPUT', 'Tests passed'))
-sys.exit(int(os.environ.get('FAKE_STATUS', '0')))
+sys.exit(int(os.environ.get('FAKE_STATUS', '0')) if sys.argv[1:2] == ['test'] else 0)
 ''')
     (tools / 'xcrun').write_text("""#!/bin/bash
 printf 'Apple Swift version %s (fixture)\\n' "${FAKE_SWIFT_VERSION:-6.4.2}"
@@ -30,13 +30,23 @@ printf 'Apple Swift version %s (fixture)\\n' "${FAKE_SWIFT_VERSION:-6.4.2}"
     for tool in tools.iterdir():
         tool.chmod(0o755)
     base = os.environ.copy()
-    for key in ['PUMPSYNC_DERIVED_DATA_PATH', 'FAKE_OUTPUT', 'FAKE_STATUS']:
+    for key in ['PUMPSYNC_DERIVED_DATA_PATH', 'FAKE_OUTPUT', 'FAKE_STATUS', 'FAKE_RESTORE']:
         base.pop(key, None)
     base.update(PATH=f'{tools}:{base["PATH"]}', CAPTURE=str(root / 'args.json'),
                 PUMPSYNC_TEST_LOG=str(root / 'test.log'),
                 PUMPSYNC_TEST_DESTINATION='platform=iOS Simulator,id=fixture')
     prefix = ['test', '-project', 'PumpSync.xcodeproj', '-scheme', 'PumpSync',
               '-destination', base['PUMPSYNC_TEST_DESTINATION']]
+    # Local checks stay on the reviewed runtime even when a beta is installed.
+    local = base.copy()
+    local.pop('PUMPSYNC_TEST_DESTINATION')
+    result = subprocess.run(['/bin/bash', str(scripts / 'run-tests.sh'), '-only-testing:PumpSyncTests'],
+                            env=local, text=True, capture_output=True)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    actual = json.loads((root / 'args.json').read_text())
+    assert actual == prefix[:-1] + ['platform=iOS Simulator,name=iPhone 17,OS=27.2',
+                                    '-only-testing:PumpSyncTests'], actual
+    print('PASS: routine local tests use iOS 27.2')
     cases = [
         ('no optional arguments', {}, [], [], 0),
         ('empty optional path', {'PUMPSYNC_DERIVED_DATA_PATH': ''}, [], [], 0),
@@ -60,8 +70,33 @@ printf 'Apple Swift version %s (fixture)\\n' "${FAKE_SWIFT_VERSION:-6.4.2}"
                                 env={**base, 'FAKE_SWIFT_VERSION': version}, text=True, capture_output=True)
         assert result.returncode == 1 and 'Swift 6.4 compiler' in result.stderr, (version, result)
         print(f'PASS: reject Swift {version}')
+    # Regeneration can add a new shared scheme without modifying any tracked file.
+    check = scripts.parent / 'validate-generated-project.sh'
+    shutil.copyfile(source.parents[1] / check.name, check)
+    project = root / 'PumpSync.xcodeproj'
+    schemes = project / 'xcshareddata/xcschemes'
+    schemes.mkdir(parents=True)
+    tracked = project / 'project.pbxproj'
+    tracked.write_text('committed project\n')
+    subprocess.run(['git', 'init', '--quiet'], cwd=root, check=True)
+    subprocess.run(['git', 'add', 'PumpSync.xcodeproj'], cwd=root, check=True)
+
+    def check_project(expected):
+        result = subprocess.run(['sh', str(check)], cwd=root, env=base, text=True, capture_output=True)
+        assert result.returncode == expected, (result.returncode, result.stdout, result.stderr)
+        return result.stdout + result.stderr
+
+    check_project(0)
+    tracked.write_text('stale project\n')
+    assert 'project.pbxproj' in check_project(1)
+    tracked.write_text('committed project\n')
+    (schemes / 'Missing Scheme.xcscheme').write_text('generated\n')
+    assert 'Missing Scheme.xcscheme' in check_project(1)
+    print('PASS: detect changed projects and missing generated schemes')
+
     # Run the actual selector with synthetic simctl JSON. The boot boundary
     # intentionally exits so this test can never boot or modify a simulator.
+    shutil.copyfile(source.with_name('test-session.sh'), scripts / 'test-session.sh')
     preflight = scripts / 'run-full-tests.sh'
     shutil.copyfile(source.with_name(preflight.name), preflight)
     shutil.copyfile(source.with_name('select-compact-simulator.sh'), scripts / 'select-compact-simulator.sh')
@@ -104,7 +139,7 @@ else:
         calls_file.write_text('')
         inventory_by_runtime = {'devices': {runtime: inventory, 'other-runtime': [booted]}}
         env = {**base, 'FAKE_OUTPUT': 'Xcode 27.2', 'RUNTIME': runtime, 'SIM_CALLS': str(calls_file),
-               'DEVICE_LIST': json.dumps(inventory_by_runtime), 'PUMPSYNC_FULL_RESULTS_DIR': str(root / 'results')}
+               'DEVICE_LIST': json.dumps(inventory_by_runtime), 'PUMPSYNC_FULL_RESULTS_DIR': str(root / 'results' / name)}
         result = subprocess.run(['/bin/bash', str(preflight)], env=env, text=True, capture_output=True)
         assert result.returncode == 42, (name, result.stdout, result.stderr)
         calls = [json.loads(line) for line in calls_file.read_text().splitlines()]
@@ -118,6 +153,7 @@ else:
     shutil.copyfile(source.with_name(focused.name), focused)
     (tools / 'xcrun').write_text('''#!/usr/bin/env python3
 import json, os, sys
+from pathlib import Path
 args = sys.argv[1:]
 if args == ['swiftc', '--version']:
     print('Apple Swift version 6.4.2 (fixture)')
@@ -127,7 +163,14 @@ with open(os.environ['SIM_CALLS'], 'a') as calls:
 if args == ['simctl', 'list', 'devices', 'available', '--json']:
     print(os.environ['DEVICE_LIST'])
 elif args == ['simctl', 'ui', 'stock', 'content_size']:
-    print('medium')
+    if os.environ.get('FAKE_RESTORE') == 'empty':
+        sys.exit(0)
+    if os.environ.get('FAKE_RESTORE') == 'stale' and Path(os.environ['SIM_CALLS']).read_text().count('content_size') > 1:
+        print('large')
+    else:
+        print('medium')
+elif args == ['simctl', 'ui', 'stock', 'content_size', 'medium'] and os.environ.get('FAKE_RESTORE') == 'error':
+    sys.exit(1)
 ''')
     (tools / 'xcrun').chmod(0o755)
     calls_file = root / 'sim-calls.jsonl'
@@ -162,8 +205,63 @@ elif args == ['simctl', 'ui', 'stock', 'content_size']:
         ('matching observed category',
          'NATIVE_TYPOGRAPHY category=UICTContentSizeCategoryAccessibilityXXXL bodyLineHeight=1', 0),
     ]:
-        result = subprocess.run(['/bin/bash', str(focused), '--text-size', 'accessibility-extra-extra-extra-large',
-                                 native], env={**env, 'FAKE_OUTPUT': output}, text=True, capture_output=True)
+        result = subprocess.run(
+            ['/bin/bash', str(focused), '--text-size', 'accessibility-extra-extra-extra-large', native],
+            env={**env, 'FAKE_OUTPUT': output, 'PUMPSYNC_FOCUSED_RESULTS_DIR': str(root / name)},
+            text=True, capture_output=True,
+        )
         assert result.returncode == status, (name, result.stdout, result.stderr)
         print(f'PASS: focused rerun typography check, {name}')
+    for scenario in ('error', 'stale', 'empty'):
+        calls_file.write_text('')
+        result = subprocess.run(['/bin/bash', str(focused), *tests], env={
+            **env, 'PUMPSYNC_FOCUSED_RESULTS_DIR': str(root / scenario), 'FAKE_RESTORE': scenario,
+        }, text=True, capture_output=True)
+        assert result.returncode == 1 and 'Focused rerun passed' not in result.stdout, (scenario, result)
+        assert 'text size' in result.stderr, (scenario, result)
+        if scenario == 'empty':
+            assert not any(len(json.loads(line)) == 5 and 'content_size' in line
+                           for line in calls_file.read_text().splitlines())
+        print(f'PASS: focused rerun rejects unverified text size ({scenario})')
+    result = subprocess.run(['/bin/bash', str(focused), *tests], env={
+        **env, 'PUMPSYNC_FOCUSED_RESULTS_DIR': str(root / 'failed-test'),
+        'FAKE_RESTORE': 'error', 'FAKE_STATUS': '65',
+    }, text=True, capture_output=True)
+    assert result.returncode == 65 and 'text size' in result.stderr, result
+    print('PASS: restoration errors preserve the test failure status')
+    matrix = scripts / 'validate-design-accessibility.sh'
+    shutil.copyfile(source.with_name(matrix.name), matrix)
+    sizes_xs = 'DESIGN_ACCESSIBILITY category=UICTContentSizeCategoryXS\nCORE_TYPOGRAPHY category=UICTContentSizeCategoryXS body=14'
+    for index, output in enumerate([
+        'Tests passed', 'DESIGN_ACCESSIBILITY category=UICTContentSizeCategoryL',
+        sizes_xs, sizes_xs + '\nSIGNIN_TEST category=UICTContentSizeCategoryL note=fixture',
+    ]):
+        calls_file.write_text('')
+        result = subprocess.run(['/bin/bash', str(matrix), 'stock'], env={
+            **env, 'PUMPSYNC_DESIGN_RESULTS_DIR': str(root / f'matrix-{index}'), 'FAKE_OUTPUT': output
+        }, text=True, capture_output=True)
+        assert result.returncode == 1 and 'Expected UIKit category UICTContentSizeCategoryXS' in result.stderr, result
+        sizes = [args[-1] for args in map(json.loads, calls_file.read_text().splitlines())
+                 if args[:2] == ['simctl', 'ui'] and len(args) == 5]
+        assert sizes == ['extra-small', 'medium'], sizes
+    print('PASS: design checks reject missing or stale categories and restore the previous setting')
+    for script, flags, folder in [(preflight, [], 'FULL'), (focused, tests, 'FOCUSED'), (matrix, ['stock'], 'DESIGN')]:
+        previous = root / f'prior-{folder}'
+        previous.mkdir()
+        evidence = previous / 'environment.txt'
+        evidence.write_text('previous run')
+        for marker in (evidence, previous / 'focused.xcresult'):
+            if marker != evidence:
+                evidence.unlink()
+                marker.mkdir()
+            calls_file.write_text('')
+            result = subprocess.run(['/bin/bash', str(script), *flags], env={
+                **env, f'PUMPSYNC_{folder}_RESULTS_DIR': str(previous),
+            }, text=True, capture_output=True)
+            assert result.returncode != 0 and 'results' in result.stderr and not calls_file.read_text(), result
+            if marker == evidence:
+                assert evidence.read_text() == 'previous run'
+            else:
+                assert marker.is_dir() and not evidence.exists()
+        print(f'PASS: {script.name} preserves earlier evidence before accessing the simulator')
 print('Test runner regression checks passed.')

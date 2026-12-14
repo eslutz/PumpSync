@@ -6,6 +6,15 @@ included:
 only_rules:
   - duplicate_imports
   - force_try
+  - force_cast
+  - force_unwrapping
+  - unhandled_throwing_task
+  - unowned_variable_capture
+  - unused_control_flow_label
+  - contains_over_filter_count
+  - contains_over_filter_is_empty
+  - flatmap_over_map_reduce
+  - notification_center_detachment
   - trailing_newline
   - trailing_whitespace
   - duplicate_conditions

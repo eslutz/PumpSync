@@ -6,6 +6,7 @@ import Observation
 @Observable
 final class AppServices {
   let preferences: UserDefaults
+  let appRecords: ProtectedAppRecords
   let previewSource: DataSourceMode
   let dataSource: any TandemDataSource
   let credentialStore: TandemCredentialStore
@@ -13,27 +14,33 @@ final class AppServices {
   let nativeDiagnosticsStore: NativeDiagnosticsStore
   let insulinConcentrationStore: InsulinConcentrationStore
   let healthKitService: HealthKitService
-  let importedSampleLedger: ImportedSampleLedger
   let syncMetadataStore: SyncMetadataStore
   let syncCoordinator: SyncCoordinator
-  let backgroundSyncScheduler: BackgroundSyncScheduler
   let foregroundRecovery: ForegroundRecoveryController
   private let metricKitDiagnosticsCollector: MetricKitDiagnosticsCollector
 
-  private init(dataSource: any TandemDataSource, keychain: SecureKeychainStore,
+  private init(dataSource: any TandemDataSource, ledger: ImportedSampleLedger,
                credentialStore: TandemCredentialStore, defaults: UserDefaults,
+               appRecords: ProtectedAppRecords, scheduler: BackgroundSyncScheduler,
                fixturePersistence: HealthSamplePersisting? = nil) {
     preferences = defaults
+    self.appRecords = appRecords
     previewSource = fixturePersistence == nil ? .tandemSource : .syntheticDemo
     self.dataSource = dataSource
     self.credentialStore = credentialStore
-    let diagnostics = DiagnosticsLogStore(defaults: defaults)
+    let metadata = SyncMetadataStore(defaults: appRecords)
+    syncMetadataStore = metadata
+    let diagnostics = DiagnosticsLogStore(defaults: appRecords) { metadata.metadata.historyScopeID }
     diagnosticsLogStore = diagnostics
     let nativeDiagnostics = NativeDiagnosticsStore(defaults: defaults)
     nativeDiagnosticsStore = nativeDiagnostics
-    let concentration = InsulinConcentrationStore(defaults: defaults)
+    let concentration = InsulinConcentrationStore(
+      defaults: appRecords, hasPreviousSync: metadata.metadata.lastSuccessfulSyncAt != nil
+    )
     insulinConcentrationStore = concentration
-    let context = { @MainActor in credentialStore.currentImportSnapshot }
+    let context = { @MainActor in
+      appRecords.isAvailable ? credentialStore.currentImportSnapshot : nil
+    }
     let health: HealthKitService
     if let fixturePersistence {
       health = HealthKitService(insulinConcentrationStore: concentration, diagnostics: diagnostics,
@@ -42,73 +49,97 @@ final class AppServices {
       health = HealthKitService(insulinConcentrationStore: concentration, diagnostics: diagnostics, currentContext: context)
     }
     healthKitService = health
-    let ledger = ImportedSampleLedger(keychain: keychain, defaults: defaults)
-    importedSampleLedger = ledger
-    let metadata = SyncMetadataStore(defaults: defaults)
-    syncMetadataStore = metadata
     let sync = SyncCoordinator(dataSource: dataSource, credentialStore: credentialStore, healthKitService: health,
                                importedSampleLedger: ledger, syncMetadataStore: metadata, diagnostics: diagnostics,
-                               attemptStore: SyncAttemptStore(defaults: defaults, diagnostics: diagnostics))
+                               attemptStore: SyncAttemptStore(defaults: appRecords, diagnostics: diagnostics))
     syncCoordinator = sync
-    let scheduler = BackgroundSyncScheduler(identifier: AppConstants.backgroundTaskIdentifier) { error in
-      Task { @MainActor in diagnostics.record(error: error, source: .sync, title: "Background scheduling failed") }
-    } onEvent: { event, message in
-      Task { @MainActor in diagnostics.record(source: .sync, title: event, message: message) }
-    }
-    backgroundSyncScheduler = scheduler
     metricKitDiagnosticsCollector = MetricKitDiagnosticsCollector(store: nativeDiagnostics, isEnabled: fixturePersistence == nil)
     foregroundRecovery = ForegroundRecoveryController(setVisible: sync.setForegroundActive) {
       guard fixturePersistence == nil else { return }
-      credentialStore.refreshStatus()
+      await credentialStore.refreshStatus()
+      guard !Task.isCancelled else { return }
       nativeDiagnostics.reloadIfUnavailable()
       health.refreshAuthorizationStatus()
-      scheduler.scheduleDailySync(trigger: "appActive")
+      scheduler.updateSchedule(trigger: "appActive")
       guard credentialStore.hasValidatedCredentials else { return }
-      do { _ = try ledger.migrateHmacKeyForBackgroundAccess() }
+      do { _ = try await ledger.migrateHmacKeyForBackgroundAccess() }
       catch {
         diagnostics.record(source: .sync, severity: .warning, title: "Ledger key migration deferred")
         return
       }
+      guard !Task.isCancelled else { return }
       _ = await sync.reconcileForegroundRecovery()
     }
   }
 
-  static func live() -> AppServices {
+  /// An inaccessible Keychain is distinct from an empty, signed-out account.
+  /// Never expose the previous scope while credential ownership is unresolved.
+  var diagnosticMetadata: SyncMetadata? {
+    let metadata = syncMetadataStore.metadata
+    guard appRecords.isAvailable, !credentialStore.isUpdating, credentialStore.ownershipAvailable,
+          credentialStore.accountId == metadata.owner?.accountId else { return nil }
+    return metadata
+  }
+
+  var visibleDiagnosticEvents: [DiagnosticEntry] {
+    let metadata = diagnosticMetadata
+    return diagnosticsLogStore.entries.filter { $0.isVisible(in: metadata) }
+  }
+
+  static func live(scheduler: BackgroundSyncScheduler) async throws -> AppServices {
     let keychain = SecureKeychainStore(service: "dev.ericslutz.PumpSync")
-    let credentials = TandemCredentialStore(keychain: InstallScopedCredentialStorage(keychain: keychain))
-    return AppServices(dataSource: DirectTandemDataSource(), keychain: keychain,
-                       credentialStore: credentials, defaults: .standard)
+    let appRecords = try await ProtectedAppRecords.prepareDevice(
+      keychain: keychain, protectedDataAvailable: AppSystemServices.isProtectedDataAvailable
+    )
+    return AppServices(dataSource: DirectTandemDataSource(), ledger: ImportedSampleLedger(keychain: keychain),
+                       credentialStore: TandemCredentialStore(pending: keychain), defaults: .standard,
+                       appRecords: appRecords, scheduler: scheduler)
   }
 
 #if DEBUG
-  static func screenshotFixture() -> AppServices {
-    let suite = "dev.ericslutz.PumpSync.screenshots"
-    let defaults = UserDefaults(suiteName: suite)!
+  @concurrent
+  private static func damageFixtureSignIn(_ keychain: SecureKeychainStore) async throws {
+    try keychain.writeData(Data("invalid".utf8), account: "tandem-source-credentials")
+  }
+
+  static func screenshotFixture(scheduler: BackgroundSyncScheduler,
+                                suite: String = "dev.ericslutz.PumpSync.screenshots") async throws -> AppServices {
+    if ProcessInfo.processInfo.arguments.contains("--pumpsync-screenshot-protected-failure") {
+      throw ProtectedAppRecords.Failure.cannotVerify
+    }
+    guard let defaults = UserDefaults(suiteName: suite) else {
+      preconditionFailure("Could not open the isolated fixture preferences")
+    }
     defaults.removePersistentDomain(forName: suite)
     let keychain = SecureKeychainStore(service: suite)
-    let store = TandemCredentialStore(keychain: keychain)
+    let store = await TandemCredentialStore(keychain: keychain)
     let arguments = ProcessInfo.processInfo.arguments
     do {
-      try store.delete()
+      if store.readIssue == .invalidRecord { try await store.removeInvalidRecord() }
+      else { try await store.delete() }
       if !arguments.contains("--pumpsync-screenshot-new-account") {
         let credentials = TandemCredentials(username: "demo@pumpsync.app", password: "synthetic-only", region: "us")
-        try store.saveValidated(credentials)
+        try await store.saveValidated(credentials)
       }
     } catch { preconditionFailure("Could not prepare the isolated test account") }
+    let invalidConcentration = arguments.contains("--pumpsync-screenshot-invalid-concentration")
+    if invalidConcentration { defaults.set("unknown", forKey: "insulinConcentration") }
+    if arguments.contains("--pumpsync-screenshot-unbound-concentration") {
+      defaults.set(InsulinConcentration.u500.rawValue, forKey: "insulinConcentration")
+      let legacy = Data(#"{"lastSampleCount":1,"lastImportedCount":1,"lastSuccessfulSyncAt":120,"syncWatermark":100}"#.utf8)
+      defaults.set(legacy, forKey: "sync-metadata")
+    }
     let services = AppServices(dataSource: ScreenshotDataSource(state: AppLaunchEnvironment.screenshotPreviewState),
-                               keychain: keychain, credentialStore: store, defaults: defaults,
-                               fixturePersistence: ScreenshotHealthPersistence())
+                               ledger: ImportedSampleLedger(keychain: keychain, suiteName: suite),
+                               credentialStore: store, defaults: defaults,
+                               appRecords: try ProtectedAppRecords.fixture(defaults: defaults), scheduler: scheduler,
+                               fixturePersistence: ScreenshotHealthPersistence(arguments: arguments))
     // Fixtures that walk through setup ask for the concentration; the rest start with it chosen.
     let asksConcentration = ["--pumpsync-screenshot-new-account", "--pumpsync-screenshot-health-setup",
-                             "--pumpsync-screenshot-concentration-setup"].contains { arguments.contains($0) }
-    if !asksConcentration { services.insulinConcentrationStore.confirm(.u100) }
+                             "--pumpsync-screenshot-concentration-setup", "--pumpsync-screenshot-unbound-concentration"].contains { arguments.contains($0) }
+    if !asksConcentration, !invalidConcentration { services.insulinConcentrationStore.confirm(.u100) }
     let limitedHealth = arguments.contains("--pumpsync-screenshot-sync-notice")
-    if arguments.contains("--pumpsync-screenshot-health-off") {
-      services.healthKitService.applyScreenshotAuthorization(deniedTypes: Set(HealthWriteSampleKind.allCases))
-    } else {
-      services.healthKitService.applyScreenshotAuthorization(granted: !arguments.contains("--pumpsync-screenshot-health-setup"),
-                                                             deniedTypes: limitedHealth ? [.dietaryCarbohydrates] : [])
-    }
+    services.healthKitService.refreshAuthorizationStatus()
     var metadata = SyncMetadata(lastAttemptAt: nil, lastSuccessfulSyncAt: nil, lastSampleCount: 0,
                                 lastImportedCount: 0, lastErrorMessage: nil, initialImportRange: .default)
     metadata.owner = store.accountId.map { TandemSyncOwner(accountId: $0) }
@@ -118,14 +149,22 @@ final class AppServices {
       metadata.lastSuccessfulSyncAt = recent
       metadata.syncWatermark = recent.addingTimeInterval(-24 * 60 * 60)
       metadata.lastSampleCount = 48
-      metadata.lastImportedCount = AppLaunchEnvironment.isScreenshotSyncSuccess ? 4 : 48
       metadata.lastPermissionSkippedCount = limitedHealth ? 2 : 0
+      metadata.lastImportedCount = AppLaunchEnvironment.isScreenshotSyncSuccess ? 4
+        : metadata.lastSampleCount - (metadata.lastPermissionSkippedCount ?? 0)
       metadata.hasSavedRecords = true
       if arguments.contains("--pumpsync-screenshot-ready") {
         // Setup finished from now: the first sync found nothing to copy.
         metadata.lastSampleCount = 0
         metadata.lastImportedCount = 0
         metadata.hasSavedRecords = false
+        if arguments.contains("--pumpsync-screenshot-extended-history") {
+          let failed = UUID()
+          let date = recent.addingTimeInterval(-10 * 86_400)
+          let attempts = services.syncCoordinator.attemptStore
+          attempts.begin(operationID: failed, trigger: .manual, at: date, historyScopeID: metadata.historyScopeID)
+          attempts.finish(operationID: failed, outcome: .failed, reason: .requestFailed, at: date)
+        }
       }
     }
     if arguments.contains("--pumpsync-screenshot-recent-syncs"), metadata.lastSuccessfulSyncAt != nil {
@@ -173,8 +212,15 @@ final class AppServices {
     } else if AppLaunchEnvironment.isScreenshotSyncFailure {
       services.syncCoordinator.applyScreenshotFailure()
     } else if arguments.contains("--pumpsync-screenshot-settings-failure") || arguments.contains("--pumpsync-screenshot-connection-failure") {
-      store.invalidateValidation()
+      await store.invalidateValidation()
       services.syncCoordinator.applyScreenshotFailure(recovery: .account)
+    }
+    if arguments.contains("--pumpsync-screenshot-unreadable-account") {
+      // Simulate damage to the isolated fixture after it has established its own history.
+      do {
+        try await damageFixtureSignIn(keychain)
+        await store.refreshStatus()
+      } catch { preconditionFailure("Could not prepare the isolated invalid sign-in") }
     }
     let diagnosticsLogStore = services.diagnosticsLogStore
     let nativeDiagnosticsStore = services.nativeDiagnosticsStore
@@ -203,7 +249,10 @@ final class AppServices {
           title: "Legacy performance metrics", summary: "Retained summary", appVersion: "1.0.0", buildNumber: "53")
       ])
       diagnosticsLogStore.clear()
-      var attempt = SyncAttempt(operationID: UUID(), trigger: .manual, startedAt: now.addingTimeInterval(-5), stage: .recovering)
+      // A signed-out diagnostics fixture represents events retained from a previous account.
+      let scope = store.accountId == nil ? UUID() : services.syncMetadataStore.metadata.historyScopeID
+      var attempt = SyncAttempt(operationID: UUID(), trigger: .manual, startedAt: now.addingTimeInterval(-5),
+                                stage: .recovering, historyScopeID: scope)
       diagnosticsLogStore.record(source: .sync, title: "Owned sync attempt", syncAttempt: attempt)
       attempt.stage = .downloading
       diagnosticsLogStore.record(source: .sync, title: "Owned sync attempt", syncAttempt: attempt)
@@ -219,32 +268,6 @@ final class AppServices {
     return services
   }
 #endif
-}
-
-/// Recheck the install marker before credential access. If iOS protects Keychain at launch,
-/// the later unlocked read must complete fresh-install cleanup before it can return credentials.
-@MainActor
-private struct InstallScopedCredentialStorage: TandemCredentialPersistence {
-  let keychain: SecureKeychainStore
-
-  private func prepare() throws {
-    _ = try InstallStateReconciler.reconcile { try keychain.deleteAll() }
-  }
-
-  func readData(account: String) throws -> Data? {
-    try prepare()
-    return try keychain.readData(account: account)
-  }
-
-  func writeData(_ data: Data, account: String) throws {
-    try prepare()
-    try keychain.writeData(data, account: account)
-  }
-
-  func delete(account: String) throws {
-    try prepare()
-    try keychain.delete(account: account)
-  }
 }
 
 #if DEBUG
@@ -280,9 +303,37 @@ private struct ScreenshotDataSource: TandemDataSource {
 }
 
 @MainActor
-private struct ScreenshotHealthPersistence: HealthSamplePersisting {
-  func authorizationStatus(for type: HKObjectType) -> HKAuthorizationStatus { .notDetermined }
-  func save(_ samples: [HKQuantitySample], completion: @escaping @Sendable (Bool, Error?) -> Void) {
+private final class ScreenshotHealthPersistence: HealthSamplePersisting {
+  let isHealthDataAvailable: Bool
+  private var failNextRequest: Bool
+  private var status: HKAuthorizationStatus
+  private let deniesCarbohydrates: Bool
+
+  init(arguments: [String]) {
+    isHealthDataAvailable = !arguments.contains("--pumpsync-screenshot-health-unavailable")
+    failNextRequest = arguments.contains("--pumpsync-screenshot-health-error")
+    deniesCarbohydrates = arguments.contains("--pumpsync-screenshot-sync-notice")
+    if arguments.contains("--pumpsync-screenshot-health-off") {
+      status = .sharingDenied
+    } else {
+      status = arguments.contains("--pumpsync-screenshot-health-setup") ? .notDetermined : .sharingAuthorized
+    }
+  }
+
+  func requestWriteAuthorization(for _: Set<HKSampleType>) throws {
+    if failNextRequest {
+      failNextRequest = false
+      throw HealthKitError.authorizationDenied
+    }
+    status = .sharingAuthorized
+  }
+
+  func authorizationStatus(for type: HKObjectType) -> HKAuthorizationStatus {
+    deniesCarbohydrates && type.identifier == HKQuantityTypeIdentifier.dietaryCarbohydrates.rawValue
+      ? .sharingDenied : status
+  }
+
+  func save(_: [HKQuantitySample], completion: @escaping @Sendable (Bool, Error?) -> Void) {
     completion(false, HealthKitError.writeFailed)
   }
 }

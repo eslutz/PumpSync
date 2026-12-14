@@ -4,27 +4,27 @@ import SwiftUI
 struct SetupStepIndicator: View {
   let current: SyncView.SetupStep
   let available: SyncView.SetupStep
+  var allowsNavigation = true
   let onSelect: (SyncView.SetupStep) -> Void
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @ScaledMetric(relativeTo: .footnote) private var markerSize: CGFloat = 28
+  @State private var showsSteps = false
 
-  private static let titles: [LocalizedStringResource] = ["Connect Tandem", "Allow Apple Health",
-                                                          "Confirm insulin", "Choose history"]
+  private static let stepCount = SyncView.SetupStep.allCases.count
+
+  private func stepTitle(_ step: SyncView.SetupStep) -> LocalizedStringResource {
+    switch step {
+    case .tandem: "Connect Tandem"
+    case .health: "Apple Health"
+    case .concentration: "Confirm insulin"
+    case .history: "Choose history"
+    }
+  }
 
   var body: some View {
     Group {
-      if dynamicTypeSize.isAccessibilitySize {
-        VStack(alignment: .leading, spacing: 10) {
-          ForEach(SyncView.SetupStep.allCases, id: \.self) { step in
-            stepControl(step) {
-              HStack(spacing: 12) {
-                marker(step)
-                title(step)
-              }
-              .frame(maxWidth: .infinity, alignment: .leading)
-            }
-          }
-        }
+      if dynamicTypeSize >= .xxLarge {
+        compactProgress
       } else {
         HStack(alignment: .top, spacing: 0) {
           ForEach(SyncView.SetupStep.allCases, id: \.self) { step in
@@ -46,21 +46,71 @@ struct SetupStepIndicator: View {
       }
     }
     .accessibilityElement(children: .contain)
-    .accessibilityLabel(Text("Step \(current.rawValue) of \(Self.titles.count), \(String(localized: Self.titles[current.rawValue - 1]))"))
-    .accessibilityIdentifier("SetupProgress")
+  }
+
+  private var currentStepLabel: Text {
+    Text("Step \(current.rawValue) of \(Self.stepCount), \(String(localized: stepTitle(current)))")
+  }
+
+  /// At large sizes a four-column track breaks words, and a vertical list
+  /// can take up the entire screen before the first form field.
+  private var compactProgress: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      let steps = SyncView.SetupStep.allCases.filter { $0.rawValue <= available.rawValue && $0 != current }
+      if allowsNavigation && !steps.isEmpty {
+        DisclosureGroup(isExpanded: $showsSteps) {
+          ForEach(steps, id: \.self) { step in
+            Button {
+              showsSteps = false
+              onSelect(step)
+            } label: {
+              Text(stepTitle(step))
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityValue(state(step) == .done ? Text("Completed") : Text(""))
+            .accessibilityIdentifier("SetupStep-\(step.rawValue)")
+          }
+        } label: {
+          Text("Step \(current.rawValue) of \(Self.stepCount)")
+            .font(.subheadline.weight(.semibold))
+            .frame(minHeight: 44)
+            .accessibilityLabel(currentStepLabel)
+            .accessibilityHint("Review setup steps")
+            .accessibilityIdentifier("SetupProgress")
+        }
+      } else {
+        Text("Step \(current.rawValue) of \(Self.stepCount)")
+          .font(.subheadline.weight(.semibold))
+          .foregroundStyle(Color.secondaryText)
+          .accessibilityLabel(currentStepLabel)
+          .accessibilityIdentifier("SetupProgress")
+      }
+      ProgressView(value: Double(current.rawValue), total: Double(Self.stepCount))
+        .accessibilityHidden(true)
+    }
   }
 
   @ViewBuilder
   private func stepControl<Label: View>(_ step: SyncView.SetupStep, @ViewBuilder label: () -> Label) -> some View {
-    if step != current && step.rawValue <= available.rawValue {
+    if allowsNavigation && step != current && step.rawValue <= available.rawValue {
       Button { onSelect(step) } label: {
         label()
           .frame(minHeight: 44)
           .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
-      .accessibilityLabel(Text(Self.titles[step.rawValue - 1]))
+      .accessibilityLabel(Text(stepTitle(step)))
+      .accessibilityValue(state(step) == .done ? Text("Completed") : Text(""))
       .accessibilityIdentifier("SetupStep-\(step.rawValue)")
+    } else if step == current {
+      // VoiceOver visits the children of a container, skipping its own label.
+      label()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(currentStepLabel)
+        .accessibilityIdentifier("SetupProgress")
     } else {
       label().accessibilityHidden(true)
     }
@@ -73,7 +123,7 @@ struct SetupStepIndicator: View {
 
   private func title(_ step: SyncView.SetupStep) -> some View {
     let state = state(step)
-    return Text(Self.titles[step.rawValue - 1])
+    return Text(stepTitle(step))
       .font(.footnote.weight(state == .current ? .semibold : .regular))
       .foregroundStyle(state == .current ? Color.primary : Color.secondaryText)
       .fixedSize(horizontal: false, vertical: true)
@@ -93,7 +143,10 @@ struct SetupStepIndicator: View {
       switch state {
       case .done:
         Circle().fill(Color.statusPositive)
-        Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(Color.onStatusPositive)
+        Image(systemName: "checkmark")
+          .font(.caption.weight(.bold))
+          .foregroundStyle(Color.onStatusPositive)
+          .accessibilityHidden(true)
       case .current:
         Circle().fill(Color("ProminentActionColor"))
         Text(step.rawValue.formatted()).font(.subheadline.weight(.bold)).foregroundStyle(.white)
@@ -112,22 +165,24 @@ private enum SetupStepState { case done, current, upcoming }
 struct SetupHeader: View {
   let systemImage: String
   let title: String
-  let subtitle: String
-  @ScaledMetric(relativeTo: .largeTitle) private var tileSize: CGFloat = 56
+  let subtitle: String?
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Image(systemName: systemImage)
-        .font(.title)
-        .foregroundStyle(.tint)
-        .frame(width: tileSize, height: tileSize)
-        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: tileSize / 4, style: .continuous))
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(alignment: .firstTextBaseline, spacing: 10) {
+        if !dynamicTypeSize.isAccessibilitySize {
+          Image(systemName: systemImage)
+            .font(.title2.weight(.semibold))
+            .foregroundStyle(.tint)
+            .accessibilityHidden(true)
+        }
         Text(title)
-          .font(.largeTitle.bold())
+          .font(.title.bold())
           .accessibilityAddTraits(.isHeader)
           .accessibilityIdentifier("SetupTitle")
+      }
+      if let subtitle {
         Text(subtitle)
           .foregroundStyle(Color.secondaryText)
       }
@@ -170,8 +225,51 @@ struct SetupNotice: View {
   private var color: Color { tone == .warning ? .statusWarning : .statusNegative }
 }
 
+/// A single-select option shared by setup and Settings. Keep a selected
+/// trait for VoiceOver, even when an app-specific confirmation is required.
+struct ImportChoiceRow: View {
+  let title: String
+  let detail: String?
+  let isSelected: Bool
+  let select: () -> Void
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+  var body: some View {
+    Button(action: select) {
+      HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(title)
+            .fontWeight(isSelected && !dynamicTypeSize.isAccessibilitySize ? .semibold : .regular)
+            .foregroundStyle(Color.primary)
+          if let detail {
+            Text(detail)
+              .font(.subheadline)
+              .foregroundStyle(Color.secondaryText)
+          }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 8)
+        // Reserve the same text width at accessibility sizes so selection
+        // cannot wrap the label onto a new line and shift VoiceOver focus.
+        if isSelected || dynamicTypeSize.isAccessibilitySize {
+          Image(systemName: "checkmark")
+            .fontWeight(.semibold)
+            .foregroundStyle(.tint)
+            .opacity(isSelected ? 1 : 0)
+            .accessibilityHidden(true)
+        }
+      }
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+    .listRowInsets(.vertical, 6)
+    .accessibilityAddTraits(isSelected ? .isSelected : [])
+  }
+}
+
 /// The full-width action pinned to the bottom of a setup screen.
 struct SetupPrimaryButton: View {
+  @Environment(\.isEnabled) private var isEnabled
   let title: String
   var isWorking = false
   let action: () -> Void
@@ -179,19 +277,20 @@ struct SetupPrimaryButton: View {
   var body: some View {
     Button(action: action) {
       HStack(spacing: 8) {
-        if isWorking { ProgressView().tint(.white) }
+        if isWorking { ProgressView().tint(isEnabled ? .white : .primary) }
         Text(title)
           .fontWeight(.semibold)
           .multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
       }
-      .foregroundStyle(.white)
+      .foregroundStyle(isEnabled ? Color.white : Color.primary)
       .frame(maxWidth: .infinity)
     }
     .buttonStyle(.glassProminent)
     .tint(Color("ProminentActionColor"))
     .controlSize(.large)
     .frame(minHeight: 44)
+    .accessibilityValue(isWorking ? Text("In progress") : Text(""))
   }
 }
 
@@ -204,8 +303,7 @@ extension View {
 
   /// Pins setup actions to the bottom of a scrolling form, within the readable width.
   ///
-  /// The bar is filled with the form's background, with a short fade above it, so scrolled text never shows
-  /// behind the buttons. A hairline marks its top edge only while content is under it.
+  /// The system manages scroll-edge effects, including when the keyboard is present.
   /// - Parameters:
   ///   - maximumWidth: The buttons' width cap. Nil follows the current column.
   ///   - gutter: The margin on each side of the buttons; zero inside a pane, which has its own edges.
@@ -219,9 +317,8 @@ private struct SetupActionBar<Actions: View>: ViewModifier {
   let maximumWidth: CGFloat?
   let gutter: CGFloat
   let actions: Actions
+  @State private var foldInset: CGFloat = 0
   @Environment(\.adaptiveLayout) private var layout
-  @State private var isContentUnderBar = false
-
   @Environment(\.setupActionsMaxWidth) private var containerWidth
 
   /// In Column the buttons share the cards' edges; in Compact they keep the 16 pt gutters. A container that caps its
@@ -232,35 +329,21 @@ private struct SetupActionBar<Actions: View>: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .onScrollGeometryChange(for: Bool.self) { geometry in
-        let visibleBottom = geometry.contentOffset.y + geometry.containerSize.height - geometry.contentInsets.bottom
-        return geometry.contentSize.height - visibleBottom > 1
-      } action: { _, isUnder in
-        isContentUnderBar = isUnder
-      }
-      .safeAreaInset(edge: .bottom, spacing: 0) {
+      // Let the system blend the bar into a wide pane. In a single column
+      // keep scrolling text out of the gap between the button and tab bar.
+      .scrollEdgeEffectStyle(layout.arrangement == .twoPane ? .automatic : .hard, for: .bottom)
+      .safeAreaBar(edge: .bottom, spacing: 0) {
         VStack(spacing: 12) { actions }
           .frame(maxWidth: width)
           .padding(.horizontal, gutter)
-          .padding(.top, 8)
-          .padding(.bottom, 16)
+          .padding(.vertical, 8)
           .frame(maxWidth: .infinity)
-          .background(Color.groupedBackground.ignoresSafeArea(edges: .bottom))
-          .overlay(alignment: .top) {
-            if isContentUnderBar {
-              Divider().accessibilityHidden(true)
-            }
-          }
-          .background(alignment: .top) {
-            if isContentUnderBar {
-              LinearGradient(colors: [Color.groupedBackground.opacity(0), Color.groupedBackground],
-                             startPoint: .top, endPoint: .bottom)
-                .frame(height: LayoutMetrics.actionBarFade)
-                .offset(y: -LayoutMetrics.actionBarFade)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
-          }
+          // A single scrolling column can span a fold. Keep its pinned controls together on the trailing side.
+          .padding(.leading, foldInset)
+          .onGeometryChange(for: CGFloat.self) { [gutter] proxy in
+            guard let division = proxy.verticalDivision(gutter: gutter) else { return 0 }
+            return proxy.size.width - division.trailingWidth
+          } action: { foldInset = $0 }
       }
   }
 }

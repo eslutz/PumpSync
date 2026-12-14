@@ -8,6 +8,7 @@ struct DeveloperView: View {
       Section {
         NavigationLink(value: SettingsStackItem.route(.sourceData)) {
           Label("Inspect source data", systemImage: "doc.text.magnifyingglass")
+            .modifier(AdaptiveRowLabel())
         }
         .disabled(inspectUnavailableReason != nil)
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
@@ -21,6 +22,7 @@ struct DeveloperView: View {
         logLink(.devicePerformance)
         ShareLink(item: SupportBundleExport(services: services), preview: SharePreview("PumpSync support bundle")) {
           Label("Share support bundle", systemImage: "square.and.arrow.up")
+            .modifier(AdaptiveRowLabel())
         }
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
@@ -35,7 +37,7 @@ struct DeveloperView: View {
 
       Section("Build") {
         LabeledContent("Version") {
-          Text(appVersion).foregroundStyle(.primary)
+          Text(AppBundleInfo.current.versionAndBuild).foregroundStyle(.primary)
         }
       }
       .headerProminence(.increased)
@@ -45,20 +47,23 @@ struct DeveloperView: View {
   }
 
   private var inspectUnavailableReason: String? {
-    if services.syncCoordinator.hasActiveSyncExecution { return "Wait for the current sync to finish before inspecting source data." }
-    if !services.credentialStore.hasValidatedCredentials { return "Save and validate your Tandem account before inspecting source data." }
-    return nil
-  }
-
-  private var appVersion: String {
-    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown"
-    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "Unknown"
-    return "\(version) (\(build))"
+    if services.syncCoordinator.hasActiveSyncExecution {
+      return String(localized: "Wait for the current sync to finish before inspecting source data.")
+    }
+    do {
+      _ = try RealImportPreviewSession.inspectionConcentration(
+        for: services.credentialStore, metadata: services.syncMetadataStore.metadata, store: services.insulinConcentrationStore
+      )
+      return nil
+    } catch {
+      return error.message
+    }
   }
 
   private func logLink(_ destination: DiagnosticsLogDestination) -> some View {
     NavigationLink(value: SettingsStackItem.route(.log(destination))) {
       Label(destination.title, systemImage: destination.systemImage)
+        .modifier(AdaptiveRowLabel())
     }
     .accessibilityIdentifier(destination.rawValue + "LogLink")
     .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }

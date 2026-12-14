@@ -1,18 +1,21 @@
 import SwiftUI
 
-struct InsulinConcentrationView: View {
+struct InsulinConcentrationView<Route: Hashable>: View {
   @Environment(AppServices.self) private var services
+  let conversion: Route
 
   var body: some View {
-    InsulinConcentrationForm(concentration: Binding(
+    InsulinConcentrationForm(conversion: conversion, concentration: Binding(
       get: { services.insulinConcentrationStore.concentration },
       set: { services.insulinConcentrationStore.concentration = $0 }
     ))
   }
 }
 
-private struct InsulinConcentrationForm: View {
-  @Binding var concentration: InsulinConcentration
+private struct InsulinConcentrationForm<Route: Hashable>: View {
+  let conversion: Route
+  @Binding var concentration: InsulinConcentration?
+  @Environment(\.scenePhase) private var scenePhase
   @State private var pendingConcentration: InsulinConcentration?
   @AccessibilityFocusState(for: .voiceOver) private var focusedChoice: InsulinConcentration?
 
@@ -36,7 +39,9 @@ private struct InsulinConcentrationForm: View {
             }
         }
       } header: {
-        SectionHeader("Concentration in your pump")
+        // Keep the same heading when the first choice is saved. Removing a
+        // section above a large row scrolls the selection out of view.
+        SectionHeader("Concentration for Apple Health imports")
       } footer: {
         Text("Applies to future imports only. Your pump settings don’t change.")
           .foregroundStyle(Color.secondaryText)
@@ -44,19 +49,25 @@ private struct InsulinConcentrationForm: View {
       }
 
       Section {
-        NavigationLink(value: SettingsStackItem.route(.insulinConversion)) {
+        NavigationLink(value: conversion) {
           Label {
             Text("How insulin conversion works")
               .fixedSize(horizontal: false, vertical: true)
           } icon: {
             Image(systemName: "info.circle")
           }
+          .modifier(AdaptiveRowLabel())
         }
       }
     }
+    .onChange(of: scenePhase) { _, phase in
+      // System presentations sit above the app switcher cover.
+      guard phase != .active, pendingConcentration != nil else { return }
+      withTransaction(\.disablesAnimations, true) { pendingConcentration = nil }
+    }
     .onChange(of: pendingConcentration) { previous, pending in
       // The regular-width confirmation popover can leave VoiceOver on its dismissed button.
-      if pending == nil { focusedChoice = previous }
+      if pending == nil, scenePhase == .active { focusedChoice = previous }
     }
     .navigationTitle("Insulin concentration")
     .navigationBarTitleDisplayMode(.inline)
@@ -79,30 +90,9 @@ struct InsulinConcentrationRow: View {
   let select: () -> Void
 
   var body: some View {
-    Button(action: select) {
-      HStack(spacing: 10) {
-        VStack(alignment: .leading, spacing: 2) {
-          Text(concentration.title)
-            .fontWeight(isSelected ? .semibold : .regular)
-            .foregroundStyle(Color.primary)
-          Text(InsulinConcentrationPresentation.optionDetail(for: concentration))
-            .font(.subheadline)
-            .foregroundStyle(Color.secondaryText)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        Spacer(minLength: 8)
-        if isSelected {
-          Image(systemName: "checkmark")
-            .fontWeight(.semibold)
-            .foregroundStyle(.tint)
-            .accessibilityHidden(true)
-        }
-      }
-      .frame(minHeight: 44)
-      .contentShape(Rectangle())
-    }
-    .accessibilityAddTraits(isSelected ? .isSelected : [])
-    .accessibilityIdentifier("Concentration-\(concentration.title)")
+    ImportChoiceRow(title: concentration.title, detail: InsulinConcentrationPresentation.optionDetail(for: concentration),
+                    isSelected: isSelected, select: select)
+      .accessibilityIdentifier("Concentration-\(concentration.title)")
   }
 }
 
@@ -111,9 +101,9 @@ struct InsulinConversionExplanation: View {
     List {
       Section("How conversion works") {
         explanation("Source insulin", systemImage: "drop.fill",
-          detail: "All source insulin amounts use a U-100 baseline.")
+          detail: "PumpSync treats the insulin amounts in Tandem reports as U-100 values.")
         explanation("Apply the concentration", systemImage: "multiply.circle",
-          detail: "PumpSync multiplies source insulin amounts by the factor for your selected concentration.")
+          detail: "One factor applies to every insulin record in an import, including past days.")
         explanation("Save to Apple Health", systemImage: "heart.fill",
           detail: "The converted insulin amount is saved to Apple Health. Carbohydrates remain in grams.")
       }
@@ -137,7 +127,7 @@ struct InsulinConversionExplanation: View {
       }
       Section {
         explanation("Not sure?", systemImage: "questionmark.circle",
-          detail: "Confirm your concentration against your insulin prescription, pump configuration, or care team before changing it.")
+          detail: "Confirm your concentration against your insulin prescription or with your care team. Check your pump’s instructions for compatible insulin.")
       }
     }
     .headerProminence(.increased)
@@ -146,17 +136,8 @@ struct InsulinConversionExplanation: View {
   }
 
   private func explanation(_ title: LocalizedStringKey, systemImage: String, detail: LocalizedStringKey) -> some View {
-    Label {
-      VStack(alignment: .leading, spacing: 4) {
-        Text(title).font(.headline)
-        Text(detail).fixedSize(horizontal: false, vertical: true)
-      }
-    } icon: {
-      Image(systemName: systemImage)
-        .foregroundStyle(Color.accentColor)
-        .accessibilityHidden(true)
-    }
-    .accessibilityElement(children: .combine)
+    GuideRow(title: title, detail: detail, systemImage: systemImage)
+      .accessibilityElement(children: .combine)
   }
 }
 
@@ -176,12 +157,14 @@ enum InsulinConcentrationPresentation {
   }
 
   static func confirmationMessage(for concentration: InsulinConcentration) -> String {
-    String(localized: "Insulin saved to Apple Health will be \(concentration.healthMultiplierFactor) times what your pump reports. Check this against your prescription or care team first.")
+    String(localized: "This saves \(concentration.healthMultiplierFactor) times the reported insulin to Apple Health. Check with your care team first.")
   }
 }
 
 #if DEBUG
 #Preview("Concentration U-200") {
-  NavigationStack { InsulinConcentrationForm(concentration: .constant(.u200)) }
+  NavigationStack {
+    InsulinConcentrationForm(conversion: SettingsStackItem.route(.insulinConversion), concentration: .constant(.u200))
+  }
 }
 #endif

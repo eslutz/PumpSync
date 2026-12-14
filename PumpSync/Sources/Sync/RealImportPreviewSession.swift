@@ -1,5 +1,18 @@
 import Foundation
 
+enum PreviewPreparationError: Error {
+    case signInRequired, signInUnavailable, concentrationRequired, confirmationRequired
+
+    var message: String {
+        switch self {
+        case .signInRequired: String(localized: "Validate your Tandem account in Settings to inspect records.")
+        case .signInUnavailable: String(localized: "The saved sign-in is unavailable. Check your Tandem account in Settings.")
+        case .concentrationRequired: String(localized: "Choose your insulin concentration in Settings before inspecting source data.")
+        case .confirmationRequired: String(localized: "Confirm your insulin concentration in Settings or on the Sync tab to inspect records.")
+        }
+    }
+}
+
 @MainActor
 final class RealImportPreviewSession {
     let controller: ImportPreviewController
@@ -29,17 +42,48 @@ final class RealImportPreviewSession {
     }
 
     func load() async {
-        guard let credentials = try? credentialStore.load(), credentialStore.hasValidatedCredentials,
-              let context = currentContext else {
-            controller.fail("Validate your Tandem account in Settings to inspect records.")
+        guard !Task.isCancelled else { return }
+        guard let context = currentContext else {
+            controller.fail(signInIssue.message)
             return
         }
+        await controller.load(context: context, prepare: prepareRequest)
+    }
+
+    private var signInIssue: PreviewPreparationError {
+        credentialStore.ownershipAvailable ? .signInRequired : .signInUnavailable
+    }
+
+    /// A previous success cannot tell us which concentration was in the pump.
+    /// Inspection and sync both require a confirmed choice for this account.
+    static func inspectionConcentration(for credentials: TandemCredentialStore, metadata: SyncMetadata,
+                                        store: InsulinConcentrationStore) throws(PreviewPreparationError) -> InsulinConcentration {
+        guard let account = credentials.currentImportSnapshot?.accountId else {
+            throw credentials.ownershipAvailable ? .signInRequired : .signInUnavailable
+        }
+        guard metadata.owner?.accountId == account else { throw .confirmationRequired }
+        guard let concentration = store.concentration else {
+            throw store.setupSelection == nil ? .concentrationRequired : .confirmationRequired
+        }
+        return concentration
+    }
+
+    private func prepareRequest() async throws -> ImportPreviewController.Input {
+        guard let credentials = try? await credentialStore.load() else { throw signInIssue }
+        try Task.checkCancellation()
+        // Recheck after the Keychain read. Inspection never reconciles owners
+        // or changes the cursor, history range or concentration.
+        let metadata = metadataStore.metadata
+        let concentration = try Self.inspectionConcentration(for: credentialStore, metadata: metadata, store: concentrationStore)
         let now = Date()
-        // Preview may use a cursor only when its durable owner matches. It does
-        // not mutate live sync metadata while inspecting replacement credentials.
-        let owner = credentialStore.accountId.map { TandemSyncOwner(accountId: $0) }
-        let watermark = owner != nil && metadataStore.metadata.owner == owner ? metadataStore.metadata.syncWatermark : nil
-        let minimum = watermark ?? metadataStore.metadata.initialImportRange.minimumDate(relativeTo: now)
-        await controller.load(request: .init(tandem: credentials, minDate: minimum, maxDate: now, timeZoneIdentifier: TimeZone.current.identifier), context: context, concentration: concentrationStore.concentration)
+        // A sync may have received a deadline before the app relaunched.
+        // Read it only after checking account ownership. Do not mutate history.
+        if let deadline = metadata.lastRetryAfter, deadline > now {
+            throw DirectTandemError.rateLimited(retryAfter: deadline)
+        }
+        let minimum = metadata.syncWatermark ?? metadata.initialImportRange.minimumDate(relativeTo: now)
+        let request = TandemSyncRequest(tandem: credentials, minDate: minimum, maxDate: now,
+                                        timeZoneIdentifier: TimeZone.current.identifier)
+        return (request, concentration)
     }
 }

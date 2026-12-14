@@ -1,15 +1,22 @@
 import Foundation
 
-struct TandemSyncRequest: Encodable {
+struct TandemSyncRequest: Sendable, RedactedValue {
+  /// The app limits each request to the preceding 14 elapsed days, even
+  /// across a clock change. Setup and the provider must use the same floor.
+  static func earliestStart(relativeTo now: Date) -> Date {
+    now.addingTimeInterval(-14 * 24 * 60 * 60)
+  }
+
   let tandem: TandemCredentials
   let minDate: Date?
   let maxDate: Date?
   /// IANA identifier of the device's time zone. Tandem reports pump-local
   /// wall-clock timestamps, which must be anchored before importing.
   let timeZoneIdentifier: String?
+  var reportTimeZone: TimeZone? { TimeZone(identifier: timeZoneIdentifier ?? "UTC") }
 }
 
-struct TandemSyncResponse: Decodable, Sendable {
+struct TandemSyncResponse: Decodable, Sendable, RedactedValue {
   let samples: [SampleDTO]
   let effectiveMinDate: Date
   let effectiveMaxDate: Date
@@ -32,7 +39,7 @@ struct TandemSyncResponse: Decodable, Sendable {
   }
 }
 
-struct SampleDTO: Codable, Equatable, Sendable {
+struct SampleDTO: Decodable, Hashable, Sendable, RedactedValue {
   let externalId: String
   let type: String
   let value: Decimal
@@ -86,21 +93,9 @@ struct SampleDTO: Codable, Equatable, Sendable {
     let decodedMetadata = try container.decodeIfPresent([String: FlexibleString].self, forKey: .metadata) ?? [:]
     metadata = decodedMetadata.mapValues(\.value)
   }
-
-  func encode(to encoder: Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(externalId, forKey: .externalId)
-    try container.encode(type, forKey: .type)
-    try container.encode(value, forKey: .value)
-    try container.encode(unit, forKey: .unit)
-    try container.encode(startAt, forKey: .startAt)
-    try container.encode(endAt, forKey: .endAt)
-    try container.encode(metadata, forKey: .metadata)
-    try container.encode(source, forKey: .source)
-  }
 }
 
-struct SourceDTO: Codable, Equatable, Sendable {
+struct SourceDTO: Decodable, Hashable, Sendable, RedactedValue {
   let deviceId: String
   let eventIds: [String]
 
@@ -118,12 +113,6 @@ struct SourceDTO: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     deviceId = try container.decode(FlexibleString.self, forKey: .deviceId).value
     eventIds = try container.decode([FlexibleString].self, forKey: .eventIds).map(\.value)
-  }
-
-  func encode(to encoder: Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(deviceId, forKey: .deviceId)
-    try container.encode(eventIds, forKey: .eventIds)
   }
 }
 

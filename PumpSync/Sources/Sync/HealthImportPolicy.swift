@@ -25,6 +25,7 @@ enum HealthImportPolicy {
 
 enum HealthImportError: LocalizedError {
     case previewOnly, unverifiedSource, sourceMismatch, staleContext, invalidWindow, invalidSample, conflictingDuplicate
+    case unreadableLedger
     var errorDescription: String? {
         switch self {
         case .previewOnly: "Sample data cannot be imported into Apple Health."
@@ -33,6 +34,7 @@ enum HealthImportError: LocalizedError {
         case .staleContext: "Your Tandem account changed. Start a new sync."
         case .invalidWindow: "Tandem returned an invalid date range."
         case .invalidSample: "Tandem returned unsupported or invalid records."
+        case .unreadableLedger: "PumpSync couldn’t verify which records it already saved. Contact support before syncing again."
         case .conflictingDuplicate: "Tandem returned conflicting records for one source identifier. No records were imported."
         }
     }

@@ -10,18 +10,37 @@ final class NativeRefactorUITests: XCTestCase {
     func testToolbarSyncActionAndDetailsContainOrderedCounts() {
         let app = fixture()
         let progress = app.buttons["RecentSyncRow0"]
-        let action = app.buttons["SyncNowButton"]
-        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        let action = app.syncNowAction
+        XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        // At accessibility sizes the form may not create the first history
+        // row until the user scrolls. Verify the row and toolbar together.
+        revealEnd(of: progress, in: app, minimumVisibleHeight: UIFont.preferredFont(forTextStyle: .body).lineHeight)
+        XCTAssertTrue(action.isHittable)
         XCTAssertLessThan(action.frame.midY, progress.frame.minY)
         XCTAssertFalse(app.staticTexts["Insulin concentration"].exists)
         XCTAssertFalse(app.staticTexts["SyncRecordsReceived"].exists)
-        capture("native-sync", app: app)
+        attachScreenshot(named: "native-sync", from: app)
         open("RecentSyncRow0", app: app)
         let received = app.staticTexts["SyncRecordsReceived"]
         let saved = app.staticTexts["SyncSamplesSaved"]
-        XCTAssertTrue(received.waitForExistence(timeout: 5))
-        XCTAssertTrue(saved.exists)
+        XCTAssertTrue(app.navigationBars["Sync details"].waitForExistence(timeout: 5))
+        let lineHeight = UIFont.preferredFont(forTextStyle: .body).lineHeight
+        revealEnd(of: received, in: app, minimumVisibleHeight: lineHeight)
+        XCTAssertEqual(received.label, "Received from Tandem, 48")
+        // Bring both rows into the accessibility tree before comparing their
+        // coordinates. A full swipe can recycle the first row at large sizes.
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<8 {
+            if saved.exists { break }
+            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTAssertTrue(received.exists && saved.exists)
         XCTAssertLessThan(received.frame.minY, saved.frame.minY)
+        revealEnd(of: saved, in: app, minimumVisibleHeight: lineHeight)
+        XCTAssertEqual(saved.label, "Saved to Apple Health, 48")
+        attachScreenshot(named: "native-ordered-counts", from: app)
         settings(app)
         open("InsulinConcentrationLink", app: app)
         XCTAssertTrue(app.navigationBars["Insulin concentration"].waitForExistence(timeout: 3))
@@ -31,10 +50,15 @@ final class NativeRefactorUITests: XCTestCase {
         let app = fixture()
         settings(app)
         XCTAssertEqual(app.buttons.matching(identifier: "TandemAccountLink").count, 1)
-        capture("native-settings", app: app)
+        let account = app.buttons["TandemAccountLink"]
+        let summary = [account.label, account.value as? String].compactMap { $0 }.joined(separator: " ")
+        XCTAssertTrue(summary.contains("Connected"))
+        XCTAssertTrue(summary.contains("US"))
+        XCTAssertFalse(summary.contains("demo"))
+        attachScreenshot(named: "native-settings", from: app)
         open("TandemAccountLink", app: app)
         XCTAssertTrue(app.buttons["ManageTandemConnection"].waitForExistence(timeout: 5))
-        capture("native-tandem", app: app)
+        attachScreenshot(named: "native-tandem", from: app)
     }
 
     func testPerformanceShowsStructuredMeasurementsAndOptionalReportData() {
@@ -42,17 +66,19 @@ final class NativeRefactorUITests: XCTestCase {
         developer(app)
         open("devicePerformanceLogLink", app: app)
         open("Performance metrics", app: app)
-        XCTAssertTrue(app.staticTexts["Measurements"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["CPU time"].exists)
-        let cpu = app.staticTexts["PerformanceMeasurement-CPU time"]
-        XCTAssertTrue(cpu.waitForExistence(timeout: 5))
-        XCTAssertEqual(cpu.label, "CPU time, 1 sec")
-        XCTAssertTrue(app.staticTexts["From"].exists)
+        assertReadableText("This report may include multiple syncs.", app: app,
+            bodyLineHeight: UIFont.preferredFont(forTextStyle: .subheadline).lineHeight,
+            evidenceName: "native-typography-report-context")
+        let lineHeight = UIFont.preferredFont(forTextStyle: .body).lineHeight
+        assertPerformanceMeasurement(in: app)
         assertDiagnosticExportActions(app)
         XCTAssertFalse(app.staticTexts["DiagnosticRecordDetail"].exists)
-        capture("native-performance", app: app)
+        attachScreenshot(named: "native-performance", from: app)
         open("Report data", app: app)
-        XCTAssertTrue(app.staticTexts["DiagnosticRecordDetail"].waitForExistence(timeout: 3))
+        let detail = app.staticTexts["DiagnosticRecordDetail"].firstMatch
+        revealEnd(of: detail, in: app, minimumVisibleHeight: lineHeight)
+        XCTAssertTrue(detail.label.contains("cumulativeCPUTime"))
+        XCTAssertTrue(detail.label.contains("1 sec"))
     }
 
     func testEventsGroupStagesWithoutLosingTheirTimeline() {
@@ -62,12 +88,73 @@ final class NativeRefactorUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Manual sync completed"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts.matching(identifier: "Manual sync completed").count, 1)
         XCTAssertFalse(app.staticTexts["Manual sync recovering"].exists)
-        capture("native-events", app: app)
+        attachScreenshot(named: "native-events", from: app)
+        let summary = "48 records received · 4 samples saved"
+        let lineHeight = UIFont.preferredFont(forTextStyle: .subheadline).lineHeight
+        assertReadableText(summary, app: app, bodyLineHeight: lineHeight, evidenceName: "native-event-counts")
+        if UIApplication.shared.preferredContentSizeCategory == .accessibilityExtraExtraExtraLarge,
+           app.windowFrame.width <= 430 {
+            // These counts cannot fit in two lines on a compact phone at AX5.
+            XCTAssertGreaterThan(app.staticTexts[summary].firstMatch.frame.height, 2 * lineHeight)
+        }
         open("Manual sync completed", app: app)
         XCTAssertTrue(app.staticTexts["Records received"].waitForExistence(timeout: 5))
         open("Recorded stages", app: app)
         XCTAssertTrue(app.staticTexts["Manual sync recovering"].waitForExistence(timeout: 3))
-        capture("native-event-timeline", app: app)
+        attachScreenshot(named: "native-event-timeline", from: app)
+        assertDiagnosticExportActions(app, copyEntry: true)
+    }
+
+    func testHistoryAndSettingsTextFollowsSystemSize() {
+        let app = fixture()
+        let body = UIFont.preferredFont(forTextStyle: .body).lineHeight
+        let footnote = UIFont.preferredFont(forTextStyle: .footnote).lineHeight
+        let category = UIApplication.shared.preferredContentSizeCategory
+        print("CORE_TYPOGRAPHY category=\(category.rawValue) body=\(body) footnote=\(footnote)")
+
+        // Form rows move when text grows. Check the actual text and final
+        // line after scrolling, even if the old frame is now offscreen.
+        func verify(_ element: XCUIElement, _ name: String, minimumLine: CGFloat, scrolling list: XCUIElement? = nil) {
+            revealEnd(of: element, in: app, minimumVisibleHeight: minimumLine, scrolling: list)
+            XCTAssertGreaterThanOrEqual(ceil(element.frame.height), ceil(minimumLine * 0.85))
+            print("CORE_TYPOGRAPHY \(name) frame=\(element.frame) label=\(element.label)")
+            attachScreenshot(named: "native-type-" + name, from: app)
+        }
+        for (label, name) in [("Tandem · US", "tandem"), ("Apple Health", "health"), ("U-100", "concentration")] {
+            let item = app.staticTexts.matching(NSPredicate(format: "label == %@", label)).firstMatch
+            verify(item, name, minimumLine: footnote)
+        }
+        verify(app.staticTexts["RecentSyncsHeading"], "history", minimumLine: UIFont.preferredFont(forTextStyle: .title3).lineHeight)
+        let range = app.buttons["HistoryRangeMenu"]
+        verify(range, "range", minimumLine: UIFont.preferredFont(forTextStyle: .subheadline).lineHeight)
+        XCTAssertTrue(range.isHittable)
+        XCTAssertEqual(range.value as? String, "Past 7 days")
+        let row = app.buttons["RecentSyncRow0"]
+        verify(row, "result", minimumLine: body)
+        XCTAssertTrue(row.label.contains("48 records saved"))
+        XCTAssertTrue(row.label.contains("48 received"))
+
+        settings(app)
+        open("AppleHealthLink", app: app)
+        let health = app.buttons["OpenHealthApp"]
+        verify(health, "open-health", minimumLine: body)
+        XCTAssertTrue(health.isHittable)
+        back(app)
+        open("InsulinConcentrationLink", app: app)
+        assertReadableText("Applies to future imports only. Your pump settings don’t change.",
+            app: app, bodyLineHeight: footnote, evidenceName: "native-type-future-imports")
+        back(app)
+        verify(app.staticTexts["Help"].firstMatch, "help", minimumLine: footnote, scrolling: app.settingsList)
+        open("DataHandlingLink", app: app)
+        let privacy = app.descendants(matching: .any)["DataHandlingPrivacyPolicy"].firstMatch
+        verify(privacy, "privacy", minimumLine: body)
+        XCTAssertTrue(privacy.isHittable)
+        back(app)
+        open("DeveloperLink", app: app)
+        assertReadableText("Share app and sync diagnostics for troubleshooting. Pump records and sign-in details are excluded.",
+            app: app, bodyLineHeight: footnote, evidenceName: "native-type-privacy-note")
+        back(app)
+        verify(app.staticTexts["AppVersionFooter"], "version", minimumLine: footnote, scrolling: app.settingsList)
     }
 
     func testNativeTypographyAndFinalContentFollowSystemTextSize() {
@@ -94,12 +181,12 @@ final class NativeRefactorUITests: XCTestCase {
         let measurement = "NATIVE_TYPOGRAPHY samplesSavedHeight=\(saved.frame.height) category=\(category.rawValue)"
         print(measurement)
         attachText(measurement, named: "native-samples-saved-size")
-        capture("native-typography-sync", app: app)
+        attachScreenshot(named: "native-typography-sync", from: app)
         let lastRun = app.buttons["RecentSyncRow4"]
         revealEnd(of: lastRun, in: app, minimumVisibleHeight: bodyLineHeight)
         XCTAssertTrue(lastRun.label.contains("Sync failed"))
         XCTAssertFalse(lastRun.label.contains("Background"))
-        capture("native-typography-timeline-final-row", app: app)
+        attachScreenshot(named: "native-typography-timeline-final-row", from: app)
         XCTAssertTrue(app.syncNowAction.wait(for: \.isHittable, toEqual: true, timeout: 5))
 
         settings(app)
@@ -107,14 +194,15 @@ final class NativeRefactorUITests: XCTestCase {
         // later row can recycle earlier rows out of the accessibility tree.
         open("TandemAccountLink", app: app)
         XCTAssertTrue(app.navigationBars["Tandem account"].waitForExistence(timeout: 5))
-        capture("native-typography-tandem-edit", app: app)
+        attachScreenshot(named: "native-typography-tandem-edit", from: app)
         assertReadableText("Manage connection", app: app, bodyLineHeight: bodyLineHeight,
             evidenceName: "native-typography-manage-connection")
         open("ManageTandemConnection", app: app)
         open("EditSavedTandemAccount", app: app)
         XCTAssertTrue(app.secureTextFields["Tandem password"].waitForExistence(timeout: 5))
         assertReadableText("PumpSync checks this sign-in with Tandem and saves it in Keychain on this device.",
-            app: app, bodyLineHeight: bodyLineHeight, evidenceName: "native-typography-tandem-instructions")
+            app: app, bodyLineHeight: bodyLineHeight, evidenceName: "native-typography-tandem-instructions",
+            above: app.buttons["ConnectTandemButton"])
         // Editing hides Back: Cancel returns to Manage connection first.
         let cancel = app.navigationBars.buttons["Cancel"].firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 3))
@@ -122,15 +210,17 @@ final class NativeRefactorUITests: XCTestCase {
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.secureTextFields["Tandem password"].exists)
         back(app)
+        XCTAssertTrue(app.navigationBars["Manage connection"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Tandem account"].waitForExistence(timeout: 5))
         back(app)
 
         open("AppleHealthLink", app: app)
-        assertReadableText("PumpSync never reads Health data.",
+        assertReadableText("PumpSync never reads Apple Health data.",
             app: app, bodyLineHeight: bodyLineHeight, evidenceName: "native-typography-health-explanation")
         let finalStep = app.descendants(matching: .any)["HealthAccessStep3"].firstMatch
         revealEnd(of: finalStep, in: app, minimumVisibleHeight: bodyLineHeight)
         XCTAssertTrue(finalStep.label.contains("Turn each permission on or off."))
-        capture("native-typography-health-access-steps", app: app)
+        attachScreenshot(named: "native-typography-health-access-steps", from: app)
         back(app)
         assertReadableText("U-100", app: app, bodyLineHeight: bodyLineHeight,
             evidenceName: "native-typography-settings-concentration")
@@ -141,27 +231,17 @@ final class NativeRefactorUITests: XCTestCase {
 
     func testAccessibilityAuditsTandemAndPerformance() {
         let app = fixture()
-        let version = ProcessInfo.processInfo.operatingSystemVersion
-        let hasAffectedTopTabs = version.majorVersion == 27 && version.minorVersion == 2
-            && UIDevice.current.userInterfaceIdiom == .pad && app.buttons["ToggleSideBar"].firstMatch.exists
-        auditSettingsDetails(app, expectsSystemTabFindings: hasAffectedTopTabs)
-        if hasAffectedTopTabs {
-            // On 27.2 a minimal two-tab SwiftUI app reports two unattributed UILabel
-            // findings with top tabs and zero with those tabs hidden. Audit the real
-            // details again with the same content and no system tab strip.
-            app.terminate()
-            app.launchArguments.append("--pumpsync-audit-without-system-tabs")
-            app.launch()
-            auditSettingsDetails(app, expectsSystemTabFindings: false)
+        checkTabAudits(in: app, tab: .settings) { pass in
+            auditSettingsDetails(app, pass: pass)
         }
     }
 
-    private func auditSettingsDetails(_ app: XCUIApplication, expectsSystemTabFindings: Bool) {
+    private func auditSettingsDetails(_ app: XCUIApplication, pass: TabAuditPass) {
         settings(app)
         open("TandemAccountLink", app: app)
         XCTAssertTrue(app.buttons["ManageTandemConnection"].waitForExistence(timeout: 5))
-        capture("native-tandem-accessibility", app: app)
-        audit(app, screen: "Tandem", expectsSystemTabFindings: expectsSystemTabFindings)
+        attachScreenshot(named: "native-tandem-accessibility", from: app)
+        auditTabContent(app, screen: "Tandem", pass: pass)
 
         // Keep the audit diagnostics independent between destinations.
         app.terminate()
@@ -170,96 +250,37 @@ final class NativeRefactorUITests: XCTestCase {
         open("DeveloperLink", app: app)
         open("devicePerformanceLogLink", app: app)
         open("Performance metrics", app: app)
-        let cpu = app.staticTexts["PerformanceMeasurement-CPU time"]
-        XCTAssertTrue(cpu.waitForExistence(timeout: 5))
-        XCTAssertEqual(cpu.label, "CPU time, 1 sec")
+        XCTAssertTrue(app.navigationBars["Report"].waitForExistence(timeout: 5))
         assertDiagnosticExportActions(app)
-        capture("native-performance-accessibility", app: app)
-        audit(app, screen: "Performance", expectsSystemTabFindings: expectsSystemTabFindings)
+        attachScreenshot(named: "native-performance-accessibility", from: app)
+        auditTabContent(app, screen: "Performance", pass: pass)
+        XCTAssertTrue(app.navigationBars["Report"].waitForExistence(timeout: 5),
+            "Changing text size must keep the selected report open")
+        attachScreenshot(named: "native-performance-after-text-size", from: app)
+        assertPerformanceMeasurement(in: app) {
+            // Bring the final disclosure clear of the floating tab bar before checking contrast.
+            let disclosure = app.buttons["Report data"].firstMatch
+            revealEnd(of: disclosure, in: app, minimumVisibleHeight: UIFont.preferredFont(forTextStyle: .body).lineHeight)
+            XCTAssertTrue(disclosure.isHittable)
+            attachScreenshot(named: "native-measurements-accessibility", from: app)
+            auditTabContent(app, screen: "Measurements", pass: pass) { element in
+                self.revealEnd(of: element, in: app, minimumVisibleHeight: element.frame.height)
+                self.attachScreenshot(named: "native-measurements-revealed", from: app)
+            }
+        }
     }
 
-    private func audit(_ app: XCUIApplication, screen: String, expectsSystemTabFindings: Bool) {
-        continueAfterFailure = true
-        defer { continueAfterFailure = false }
-        let checkingContentOnly = app.launchArguments.contains("--pumpsync-audit-without-system-tabs")
-        if checkingContentOnly {
-            XCTAssertFalse(app.buttons["arrow.triangle.2.circlepath"].firstMatch.exists,
-                "The second audit must remove the system tab strip.")
-        }
-        var systemTabFindings = 0
-        do {
-            let auditTypes: [XCUIAccessibilityAuditType] = [.contrast,
-                [.hitRegion, .textClipped, .dynamicType, .sufficientElementDescription]]
-            for types in auditTypes {
-                try app.performAccessibilityAudit(for: types) { issue in
-                    let element = issue.element
-                    let evidence = "NATIVE_DETAIL_AUDIT screen=\(screen) type=\(issue.auditType) "
-                        + "description=\(issue.detailedDescription) element=\(String(describing: element))"
-                    print(evidence)
-                    self.attachText(evidence, named: "native-detail-audit-\(screen)")
-                    if let element, element.exists {
-                        self.attachText("label=\(element.label) identifier=\(element.identifier) frame=\(element.frame)",
-                            named: "native-detail-audit-element-\(screen)")
-                    }
-                    self.attachText(app.debugDescription, named: "native-detail-audit-hierarchy-\(screen)")
-                    if expectsSystemTabFindings, element == nil, issue.auditType == .dynamicType,
-                        issue.detailedDescription == "User will not be able to change the font size of this UILabel" {
-                        systemTabFindings += 1
-                        return systemTabFindings <= 2
-                    }
-                    if issue.auditType == .contrast, let element,
-                        self.verifyRenderedSettingsSidebarContrast(element, in: app) { return true }
-                    let version = ProcessInfo.processInfo.operatingSystemVersion
-                    // iOS 27.0 misclassifies this label even though the system typography test
-                    // verifies that it grows to 115 points and its final line is reachable at AX XXXL.
-                    if version.majorVersion == 27, version.minorVersion == 0,
-                        screen == "Tandem", issue.auditType == .dynamicType,
-                        issue.detailedDescription == "User will not be able to change the font size of this SwiftUI.AccessibilityNode",
-                        let element, element.exists, element.elementType == .staticText,
-                        element.label == "Manage connection",
-                        app.buttons["ManageTandemConnection"].exists {
-                        return true
-                    }
-                    if version.majorVersion == 26, version.minorVersion == 5,
-                        screen == "Performance", issue.auditType == .contrast,
-                        let element, element.exists, element.elementType == .staticText,
-                        element.label == "Performance metrics",
-                        app.navigationBars.firstMatch.exists, app.tabBars.firstMatch.exists {
-                        let frame = element.frame
-                        let appFrame = app.frame
-                        let navigationFrame = app.navigationBars.firstMatch.frame
-                        let tabFrame = app.tabBars.firstMatch.frame
-                        // Native edges can differ by floating-point rounding
-                        // (observed 4.3e-14 pt), far below one rendered pixel.
-                        let belowNavigation = frame.minY >= navigationFrame.maxY - 1e-6
-                        let geometry = "HEADER_GEOMETRY header=\(frame) app=\(appFrame) nav=\(navigationFrame) tab=\(tabFrame) "
-                            + "headerTop=\(String(format: "%.17g", Double(frame.minY))) "
-                            + "navBottom=\(String(format: "%.17g", Double(navigationFrame.maxY))) "
-                            + "contained=\(appFrame.contains(frame)) belowNavigation=\(belowNavigation) aboveTabs=\(frame.maxY < tabFrame.minY)"
-                        print(geometry)
-                        self.attachText(geometry, named: "native-performance-header-geometry")
-                        guard appFrame.contains(frame), belowNavigation,
-                            frame.maxY < tabFrame.minY,
-                            let ratio = self.renderedTextContrast(element), ratio >= 7 else { return false }
-                        // Original sRGB glyph interiors independently measure
-                        // 18.819:1. Do not accept nil/other nodes or covered text.
-                        self.attachText("RENDERED_HEADER_CONTRAST_VERIFIED ratio=\(ratio) frame=\(frame)",
-                            named: "native-performance-header-contrast")
-                        let attachment = XCTAttachment(screenshot: element.screenshot())
-                        attachment.name = "native-performance-header-rendered"
-                        attachment.lifetime = .keepAlways
-                        self.add(attachment)
-                        return true
-                    }
-                    return false
-                }
-            }
-            if expectsSystemTabFindings {
-                XCTAssertEqual(systemTabFindings, 2, "Reassess the measured iPadOS 27.2 top-tab behavior if it changes.")
-            }
-        } catch {
-            XCTFail("\(screen) accessibility audit failed: \(error)")
-        }
+    private func assertPerformanceMeasurement(in app: XCUIApplication, afterScroll: () -> Void = {}) {
+        // At accessibility sizes Form can defer creating the measurement rows until we scroll.
+        let cpu = app.staticTexts["PerformanceMeasurement-CPU time"]
+        let initiallyVisible = cpu.exists && app.visibleContentFrame(bottomMargin: 8).contains(cpu.frame)
+        let lineHeight = UIFont.preferredFont(forTextStyle: .body).lineHeight
+        revealEnd(of: app.staticTexts["From"].firstMatch, in: app, minimumVisibleHeight: lineHeight)
+        revealEnd(of: app.staticTexts["Measurements"].firstMatch, in: app, minimumVisibleHeight: lineHeight)
+        revealEnd(of: cpu, in: app, minimumVisibleHeight: lineHeight)
+        XCTAssertTrue(app.staticTexts["CPU time"].exists)
+        XCTAssertEqual(cpu.label, "CPU time, 1 sec")
+        if !initiallyVisible { afterScroll() }
     }
 
     private func fixture(arguments: [String] = []) -> XCUIApplication {
@@ -283,9 +304,9 @@ final class NativeRefactorUITests: XCTestCase {
         open("DeveloperLink", app: app)
     }
 
-    private func assertDiagnosticExportActions(_ app: XCUIApplication) {
+    private func assertDiagnosticExportActions(_ app: XCUIApplication, copyEntry: Bool = false) {
         let copy = app.buttons["CopyDiagnosticEntry"]
-        var openedOverflow = false
+        var menu: XCUIElement?
         if !copy.isHittable {
             let fallback = app.buttons["DiagnosticExportActions"]
             let nativeOverflow = app.navigationBars.buttons["More"].firstMatch
@@ -295,12 +316,20 @@ final class NativeRefactorUITests: XCTestCase {
             }
             XCTAssertTrue(overflow.isHittable, "Native toolbar export actions must remain reachable")
             overflow.tap()
-            openedOverflow = true
+            menu = overflow
         }
         XCTAssertTrue(copy.waitForExistence(timeout: 3))
-        XCTAssertTrue(copy.isEnabled)
+        XCTAssertTrue(copy.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         XCTAssertTrue(app.buttons["Share entry"].exists)
-        if openedOverflow { app.tap() }
+        if copyEntry {
+            copy.tap()
+            if let menu {
+                XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 3))
+                menu.tap()
+            }
+            XCTAssertTrue(copy.wait(for: \.label, toEqual: "Entry copied", timeout: 5))
+        }
+        if menu != nil { app.tap() }
     }
 
     private func back(_ app: XCUIApplication) {
@@ -312,67 +341,20 @@ final class NativeRefactorUITests: XCTestCase {
     }
 
     private func assertReadableText(_ text: String, app: XCUIApplication,
-        bodyLineHeight: CGFloat, evidenceName: String) {
+        bodyLineHeight: CGFloat, evidenceName: String, above pinnedAction: XCUIElement? = nil) {
         let element = app.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch
-        revealEnd(of: element, in: app, minimumVisibleHeight: bodyLineHeight)
+        revealEnd(of: element, in: app, minimumVisibleHeight: bodyLineHeight, above: pinnedAction)
         XCTAssertEqual(element.label, text)
-        XCTAssertGreaterThanOrEqual(element.frame.height, bodyLineHeight * 0.85)
-        attachText("\(text)\nFrame: \(element.frame)", named: evidenceName + "-text")
-        capture(evidenceName, app: app)
-    }
-
-    private func revealEnd(of element: XCUIElement, in app: XCUIApplication, minimumVisibleHeight: CGFloat) {
-        // A paragraph can be taller than a compact screen at maximum text size.
-        // Verify its final line is reachable rather than requiring the entire
-        // paragraph to fit onscreen or treating native wrapping as clipping.
-        for _ in 0..<20 {
-            let navigationBar = app.navigationBars.firstMatch
-            let tabBar = app.tabBars.firstMatch
-            let navigationBottom = navigationBar.exists ? navigationBar.frame.maxY : app.frame.minY
-            // Native Form footers can end exactly at the tab bar's edge.
-            // Their text frame remains unobscured there; an extra margin
-            // would incorrectly reject the final line at the scroll limit.
-            let tabsTop = tabBar.exists && tabBar.frame.midY > app.frame.midY
-                ? tabBar.frame.minY : app.frame.maxY - 8
-            let action = app.buttons["SyncNowButton"]
-            let isTopAction = action.exists && action.frame.midY < app.frame.midY
-            let top = isTopAction ? max(navigationBottom, action.frame.maxY) : navigationBottom
-            let bottom = action.exists && !isTopAction ? min(tabsTop, action.frame.minY) : tabsTop
-            if element.exists {
-                let frame = element.frame
-                let finalLineHeight = min(minimumVisibleHeight, frame.height)
-                if frame.width > 0, frame.height > 0, frame.maxY <= bottom,
-                    frame.maxY - finalLineHeight >= top,
-                    frame.minX >= app.frame.minX, frame.maxX <= app.frame.maxX {
-                    print("NATIVE_TEXT_VISIBILITY frame=\(frame) top=\(top) bottom=\(bottom) finalLineHeight=\(finalLineHeight)")
-                    return
-                }
-                // A long paragraph's center can remain outside the viewport
-                // even when its final line is visible. Use line geometry here;
-                // interactive controls are separately required to be hittable.
-                let desiredEndY = bottom - finalLineHeight * 0.5
-                let distanceToEnd = frame.maxY - desiredEndY
-                let identity = element.identifier.isEmpty ? element.label : element.identifier
-                // The identifier overload rejects long paragraph labels.
-                let descendant = NSPredicate(format: "identifier == %@ OR label == %@", identity, identity)
-                let containingScroll = app.scrollViews.containing(descendant).firstMatch
-                let containingList = app.collectionViews.containing(descendant).firstMatch
-                let scroll = containingList.exists ? containingList
-                    : containingScroll.exists ? containingScroll
-                    : app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch
-                    : app.scrollViews.firstMatch.exists ? app.scrollViews.firstMatch : app
-                let distance = min(0.4, max(0.08, abs(distanceToEnd) / max(1, scroll.frame.height)))
-                let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                let finish = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5,
-                    dy: 0.5 + (distanceToEnd < 0 ? distance : -distance)))
-                start.press(forDuration: 0.05, thenDragTo: finish, withVelocity: .slow, thenHoldForDuration: 0.1)
-            } else {
-                app.swipeUp()
-            }
+        // SwiftUI reports pixel-aligned frames. On 27.2 a single body line measures
+        // 20.33 or 20.5 pt against a fractional 20.64 pt minimum.
+        XCTAssertGreaterThanOrEqual(ceil(element.frame.height), ceil(bodyLineHeight * 0.85))
+        if UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory {
+            let standard = UIFont.preferredFont(forTextStyle: .body,
+                compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
+            XCTAssertGreaterThan(element.frame.height, standard.lineHeight)
         }
-        attachText(app.debugDescription, named: "unreachable-final-line-hierarchy")
-        capture("unreachable-final-line", app: app)
-        XCTFail("Could not reveal the final line of \(element.label)")
+        attachText("\(text)\nFrame: \(element.frame)", named: evidenceName + "-text")
+        attachScreenshot(named: evidenceName, from: app)
     }
 
     private func open(_ identifier: String, app: XCUIApplication) {
@@ -382,11 +364,10 @@ final class NativeRefactorUITests: XCTestCase {
             let target = button.exists ? button : cell
             // Native Form rows can still be exposed beneath the floating tab
             // bar. Bring their center into content before XCTest taps it.
-            let tabBar = app.tabBars.firstMatch
             let navigationBar = app.navigationBars.firstMatch
-            let top = navigationBar.exists ? navigationBar.frame.maxY : app.frame.minY
-            let bottom = tabBar.exists && tabBar.frame.midY > app.frame.midY
-                ? tabBar.frame.minY - 8 : app.frame.maxY - 8
+            let window = app.windowFrame
+            let top = navigationBar.exists ? navigationBar.frame.maxY : window.minY
+            let bottom = (app.bottomTabEdge(in: window) ?? window.maxY) - 8
             let scroll = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch
                 : app.scrollViews.firstMatch.exists ? app.scrollViews.firstMatch : app
             var distanceToCenter = scroll.frame.height * 0.25
@@ -403,21 +384,7 @@ final class NativeRefactorUITests: XCTestCase {
             start.press(forDuration: 0.05, thenDragTo: finish, withVelocity: .slow, thenHoldForDuration: 0.1)
         }
         attachText(app.debugDescription, named: "unreachable-navigation-row-hierarchy")
-        capture("unreachable-navigation-row", app: app)
+        attachScreenshot(named: "unreachable-navigation-row", from: app)
         XCTFail("Could not reach \(identifier)")
-    }
-
-    private func capture(_ name: String, app: XCUIApplication) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
-
-    private func attachText(_ text: String, named name: String) {
-        let attachment = XCTAttachment(string: text)
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
     }
 }

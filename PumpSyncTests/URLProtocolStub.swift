@@ -1,21 +1,14 @@
 import Foundation
+import Synchronization
 
-/// A minimal URLProtocol stub for exercising PumpSyncAPIClient against
-/// canned HTTP responses instead of a real network call. Install into a
-/// URLSessionConfiguration's protocolClasses and set requestHandler before
-/// each request; PumpSyncAPIClient itself is otherwise unmodified.
+/// Synthetic HTTP responses shared between a test and URLSession's worker thread.
 final class URLProtocolStub: URLProtocol {
-  // URLSession invokes URLProtocol callbacks on a background thread it
-  // manages internally, not on the caller's actor, so this can't be
-  // actor-isolated. Tests only ever set it once (synchronously, before
-  // issuing the request that reads it), so there's no real concurrent
-  // mutation despite the compiler being unable to verify that.
-  nonisolated(unsafe) static var requestHandler: (@Sendable (URLRequest) throws -> (HTTPURLResponse, Data))?
+  typealias Handler = @Sendable (URLRequest) throws -> (HTTPURLResponse, Data)
+  private static let handler = Mutex<Handler?>(nil)
 
-  static func makeSession() -> URLSession {
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.protocolClasses = [URLProtocolStub.self]
-    return URLSession(configuration: configuration)
+  static var requestHandler: Handler? {
+    get { handler.withLock { $0 } }
+    set { handler.withLock { $0 = newValue } }
   }
 
   override class func canInit(with request: URLRequest) -> Bool {

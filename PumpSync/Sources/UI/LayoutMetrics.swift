@@ -23,13 +23,38 @@ enum LayoutMetrics {
   static let splitListMax: CGFloat = 380
   /// Content width cap inside the split view's detail column.
   static let detailMax: CGFloat = 520
-  /// Height of the fade above the pinned setup action bar.
-  static let actionBarFade: CGFloat = 24
   /// The gutter on each side of a compact column.
   static let gutter: CGFloat = 16
 
   /// The gap between panes: 32 pt below a 1000 pt window, 48 pt otherwise.
   static func paneGap(forWidth width: CGFloat) -> CGFloat { width < 1000 ? 32 : 48 }
+}
+
+/// Local space on either side of an active vertical fold. SwiftUI mirrors the region for right-to-left
+/// layouts. A scroll view or action bar already supplies a gutter, so only add the balance of each margin.
+struct VerticalDivision: Equatable, Sendable {
+  let leadingWidth: CGFloat
+  let trailingWidth: CGFloat
+
+  init?(size: CGSize, frame: CGRect, margins: EdgeInsets, gutter: CGFloat = LayoutMetrics.gutter) {
+    guard frame.width > 0, frame.height > frame.width, frame.minY <= 0, frame.maxY >= size.height else { return nil }
+    leadingWidth = frame.minX - max(0, margins.leading - gutter)
+    trailingWidth = size.width - frame.maxX - max(0, margins.trailing - gutter)
+    guard leadingWidth > 0, trailingWidth > 0 else { return nil }
+  }
+}
+
+extension GeometryProxy {
+  func verticalDivision(gutter: CGFloat = LayoutMetrics.gutter) -> VerticalDivision? {
+    if #available(iOS 27.1, *) {
+      for region in reservedRegions(kind: .division) {
+        if let division = VerticalDivision(size: size, frame: region.frame, margins: region.margins, gutter: gutter) {
+          return division
+        }
+      }
+    }
+    return nil
+  }
 }
 
 /// The arrangement for the app's current content size, worked out once in `AppView` and read from the environment.
@@ -59,6 +84,17 @@ struct AdaptiveLayout: Equatable {
   /// The horizontal margin that centres the single column, or nil to keep the system margin in Compact.
   var columnMargin: CGFloat? {
     arrangement == .compact ? nil : max(0, (width - columnWidth) / 2)
+  }
+
+  /// Preserve the outer edges and widen the gap only where a pane would cross the fold or its margins.
+  func panes(avoiding division: VerticalDivision?) -> (leading: CGFloat, gap: CGFloat, trailing: CGFloat) {
+    let original = (paneWidth, paneGap, paneWidth)
+    guard let division else { return original }
+    let outer = (width - 2 * paneWidth - paneGap) / 2
+    let leading = min(paneWidth, division.leadingWidth - outer)
+    let trailing = min(paneWidth, division.trailingWidth - outer)
+    guard min(leading, trailing) > 2 * LayoutMetrics.gutter else { return original }
+    return (leading, paneGap + (paneWidth - leading) + (paneWidth - trailing), trailing)
   }
 
   /// Works out the arrangement.

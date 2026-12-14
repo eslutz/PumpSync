@@ -1,84 +1,6 @@
 import Foundation
 import Observation
 
-enum SyncTriggerReason: String, Equatable, Codable, Sendable {
-  case appOpen
-  case manual
-  case background
-}
-
-enum SyncPhase: String, Equatable {
-  case preparing
-  case downloading
-  case updatingHealth
-
-  var message: String {
-    switch self {
-    case .preparing:
-      return "Preparing sync…"
-    case .downloading:
-      return "Downloading pump data…"
-    case .updatingHealth:
-      return "Updating Apple Health…"
-    }
-  }
-}
-
-enum SyncRecovery: String, Codable {
-  case retry
-  case account
-  case health
-  case waitAndRetry
-  case none
-}
-
-struct SyncProgress: Equatable {
-  let phase: SyncPhase
-  let trigger: SyncTriggerReason
-  let startedAt: Date
-}
-
-struct SyncCompletion: Equatable {
-  let received: Int
-  let saved: Int
-  var permissionSkipped: Int = 0
-  var gapBefore: Date?
-  let completedAt: Date
-}
-
-/// Names the problem in the Sync status card. Older stored failures decode as `.other`.
-enum SyncFailureKind: String, Codable {
-  case network
-  case signIn
-  case healthAccess
-  case rateLimited
-  case other
-}
-
-struct SyncFailure: Equatable {
-  let message: String
-  let recovery: SyncRecovery
-  var retryAfter: Date?
-  var kind: SyncFailureKind = .other
-
-  /// The kind shown to people: recovery decides it when the failure needs a different fix.
-  var displayKind: SyncFailureKind {
-    switch recovery {
-    case .account: .signIn
-    case .health: .healthAccess
-    case .waitAndRetry: .rateLimited
-    case .retry, .none: kind
-    }
-  }
-}
-
-enum SyncOperationState: Equatable {
-  case idle
-  case running(SyncProgress)
-  case succeeded(SyncCompletion)
-  case failed(SyncFailure)
-}
-
 /// The slice of HealthKitService's surface SyncCoordinator depends on,
 /// extracted as a seam so tests can substitute a fake — real HealthKit
 /// authorization/writes require device interaction and aren't something a
@@ -87,21 +9,34 @@ enum SyncOperationState: Equatable {
 protocol SyncHealthWriting {
   func refreshAuthorizationStatus()
   var hasAnyWritePermission: Bool { get }
-  var concentration: InsulinConcentration { get }
-  /// False until someone chooses the concentration; the first import waits for it.
-  var isConcentrationConfirmed: Bool { get }
+  /// Never infer a multiplier for an unconfirmed, unreadable or unbound choice.
+  var confirmedConcentration: InsulinConcentration? { get }
+  func reviewUnboundConcentration()
+  func resetConcentrationForAccountChange()
   /// Returns the subset of samples actually written to Apple Health.
   func save(batch: HealthImportBatch) async throws -> [SampleDTO]
 }
 
 extension HealthKitService: SyncHealthWriting {}
 
-protocol SyncSampleLedger {
-  func filterUnseen(_ samples: [SampleDTO]) throws -> [SampleDTO]
-  func recordImported(_ samples: [SampleDTO], importedAt: Date) throws
+protocol SyncSampleLedger: Sendable {
+  func filterUnseen(_ samples: [SampleDTO]) async throws -> [SampleDTO]
+  func recordImported(_ samples: [SampleDTO], importedAt: Date) async throws
 }
 
 extension ImportedSampleLedger: SyncSampleLedger {}
+
+private extension SyncSampleLedger {
+  /// Filtering also builds the set used to preserve plan order. Keep both
+  /// passes over the records off the main actor.
+  @concurrent
+  func excludingImported(from plan: ImportPlan) async throws -> ImportPlan {
+    try Task.checkCancellation()
+    let unseen = try await filterUnseen(plan.samples.map(\.original))
+    try Task.checkCancellation()
+    return plan.selectingSamples(unseen)
+  }
+}
 
 @MainActor
 @Observable
@@ -122,23 +57,37 @@ final class SyncCoordinator {
   private let syncMetadataStore: SyncMetadataStore
   private let diagnostics: DiagnosticsLogStore?
   let attemptStore: SyncAttemptStore
-  private var syncTask: Task<SyncRunOutcome, Never>?
-  private var syncOperationID: UUID?
-  private var syncPreparation: SyncProgress?
-  private var syncWaiters: [UUID: [UUID: SyncExecutionLease]] = [:]
+  private var execution: SyncExecution?
   private var foregroundActive = false
   // Results remain available in the Sync screen until another operation or explicit recovery.
   private(set) var operationState: SyncOperationState = .idle
 
   private var ownsDisplayedHistory: Bool {
-    credentialStore.ownershipAvailable
-      && syncMetadataStore.metadata.owner?.accountId == credentialStore.accountId
+    guard credentialStore.ownershipAvailable, let accountId = credentialStore.accountId else { return false }
+    return syncMetadataStore.metadata.owner?.accountId == accountId
   }
 
-  var dashboardHistory: SyncHistoryPresentation? {
-    guard ownsDisplayedHistory else { return nil }
-    return SyncHistoryPresentation(metadata: syncMetadataStore.metadata,
-      attempts: (attemptStore.active.map { [$0] } ?? []) + attemptStore.history)
+  /// A scheduled wake cannot finish setup or repair a rejected sign-in.
+  /// Keep existing schedules across a temporary Keychain lockout. Running
+  /// an import still requires a validated, current account and a valid lease.
+  var shouldScheduleBackgroundRefresh: Bool {
+    let metadata = syncMetadataStore.metadata
+    guard metadata.lastSuccessfulSyncAt != nil, metadata.owner != nil,
+          healthKitService.confirmedConcentration != nil else { return false }
+    if !credentialStore.hasLoadedStatus || credentialStore.readIssue == .unavailable { return true }
+    return ownsDisplayedHistory && credentialStore.hasValidatedCredentials
+  }
+
+  /// A previous account's success cannot suppress a sync or appear on the dashboard.
+  var lastSuccessfulSyncAt: Date? {
+    ownsDisplayedHistory ? syncMetadataStore.metadata.lastSuccessfulSyncAt : nil
+  }
+
+  /// The visible card and its VoiceOver announcement share the same
+  /// account-scoped setup state, including the first empty import.
+  var initialRangeWithoutSavedRecords: InitialImportRange? {
+    guard lastSuccessfulSyncAt != nil, !syncMetadataStore.metadata.hasSavedRecords else { return nil }
+    return syncMetadataStore.metadata.initialImportRange
   }
 
   var recentSyncs: [RecentSync] {
@@ -151,8 +100,19 @@ final class SyncCoordinator {
   var dashboardState: SyncOperationState {
     let metadata = syncMetadataStore.metadata
     guard ownsDisplayedHistory else { return .idle }
+    if case .running = operationState { return operationState }
+    // A permission can change in Health while the app is closed. The tab badge,
+    // recovery action and status card must agree even before the next attempt.
+    if metadata.lastSuccessfulSyncAt != nil {
+      if !credentialStore.hasValidatedCredentials {
+        return .failed(SyncFailure(message: String(localized: "Reconnect to Tandem to sync."), recovery: .account))
+      }
+      if !healthKitService.hasAnyWritePermission {
+        return .failed(SyncFailure(message: String(localized: "Allow Apple Health access to sync."), recovery: .health))
+      }
+    }
     switch operationState {
-    case .running, .succeeded: return operationState
+    case .succeeded: return operationState
     case .failed(let failure) where needsRecovery(failure): return operationState
     default: break
     }
@@ -186,23 +146,13 @@ final class SyncCoordinator {
     }
   }
 
-  private(set) var activeInitialImportRange: InitialImportRange?
-
-  /// Includes foreground recovery and freshness evaluation before visible syncing.
-  var hasActiveSyncExecution: Bool { syncTask != nil }
+  var hasActiveSyncExecution: Bool { execution != nil }
 
   var isSyncing: Bool {
     if case .running = operationState {
       return true
     }
     return false
-  }
-
-  var syncPhase: SyncPhase? {
-    guard case .running(let progress) = operationState else {
-      return nil
-    }
-    return progress.phase
   }
 
 #if DEBUG
@@ -232,7 +182,7 @@ final class SyncCoordinator {
     importedSampleLedger: any SyncSampleLedger,
     syncMetadataStore: SyncMetadataStore,
     diagnostics: DiagnosticsLogStore? = nil,
-    attemptStore: SyncAttemptStore? = nil
+    attemptStore: SyncAttemptStore
   ) {
     self.dataSource = dataSource
     self.credentialStore = credentialStore
@@ -240,7 +190,7 @@ final class SyncCoordinator {
     self.importedSampleLedger = importedSampleLedger
     self.syncMetadataStore = syncMetadataStore
     self.diagnostics = diagnostics
-    self.attemptStore = attemptStore ?? SyncAttemptStore(defaults: UserDefaults(suiteName: "SyncAttempts.\(UUID())")!, diagnostics: diagnostics)
+    self.attemptStore = attemptStore
     reconcileHistoryOwner()
     observeHistoryOwner()
   }
@@ -249,8 +199,16 @@ final class SyncCoordinator {
     guard credentialStore.ownershipAvailable else { return }
     let owner = credentialStore.accountId.map { TandemSyncOwner(accountId: $0) }
     let previous = syncMetadataStore.metadata.owner
+    guard previous != owner else { return }
+    // Keep the choice across password changes and temporary Keychain lockout.
+    // Do not let history adoption validate a choice with no known owner.
+    if previous == nil {
+      healthKitService.reviewUnboundConcentration()
+    } else {
+      healthKitService.resetConcentrationForAccountChange()
+    }
     syncMetadataStore.reconcileOwner(owner)
-    if previous != owner, !isSyncing { operationState = .idle }
+    if !isSyncing { operationState = .idle }
   }
 
   private func observeHistoryOwner() {
@@ -274,113 +232,51 @@ final class SyncCoordinator {
 
   func startManualSync() {
     guard foregroundActive else { return }
-    let lease = SyncExecutionLease(kind: .foreground)
-    let task: Task<SyncRunOutcome, Never>
-    if let existing = syncTask {
-      guard !existing.isCancelled else { return }
-      task = existing
-    } else {
-      guard !isAwaitingSetup, let created = makeSyncTask(reason: .manual) else { return }
-      task = created
-    }
-    guard let operationID = syncOperationID else { return }
-    let waiterID = UUID()
-    syncWaiters[operationID, default: [:]][waiterID] = lease
-    showSyncProgress()
-    Task { _ = await awaitSyncTask(task, operationID: operationID, waiterID: waiterID, lease: lease, trigger: .manual) }
+    let active = execution ?? startSync(reason: .manual)
+    active?.retainForForeground()
   }
 
   func setForegroundActive(_ active: Bool) {
     foregroundActive = active
-    guard !active, let operationID = syncOperationID else { return }
-    if let waiters = syncWaiters[operationID] {
-      for lease in waiters.values where lease.kind == .foreground { lease.revoke() }
-    }
-    if !hasExecutionLease(operationID) { syncTask?.cancel() }
-  }
-
-  func retry() {
-    guard case .failed(let failure) = dashboardState,
-          failure.recovery == .retry || failure.recovery == .waitAndRetry else {
-      return
-    }
-    startManualSync()
-  }
-
-  func dismissResult() {
-    switch operationState {
-    case .succeeded, .failed:
-      operationState = .idle
-    case .idle, .running:
-      break
-    }
-  }
-
-  @discardableResult
-  func sync(reason: SyncTriggerReason, lease: SyncExecutionLease? = nil) async -> Bool {
-    await run(reason: reason, lease: lease).succeeded
+    if !active { execution?.leaveForeground() }
   }
 
   /// All triggers share one execution and retain their individual leases.
   /// Canceling one caller cannot cancel work still owned by another caller.
   func run(reason: SyncTriggerReason, lease: SyncExecutionLease? = nil) async -> SyncRunOutcome {
     guard !Task.isCancelled else { return .canceled }
-    guard reason != .background || lease?.kind == .background else { return .deferred(.executionLeaseExpired) }
     let lease = lease ?? SyncExecutionLease(kind: .foreground)
-    guard lease.isValid, lease.kind != .foreground || foregroundActive else { return .deferred(.executionLeaseExpired) }
-    if let previous = syncTask, previous.isCancelled {
+    guard canUse(lease, for: reason) else { return .deferred(.executionLeaseExpired) }
+    if let previous = execution?.task, previous.isCancelled {
       _ = await previous.value
       guard !Task.isCancelled else { return .canceled }
-      guard lease.isValid, lease.kind != .foreground || foregroundActive else { return .deferred(.executionLeaseExpired) }
+      guard canUse(lease, for: reason) else { return .deferred(.executionLeaseExpired) }
     }
-    if let syncTask { return await awaitSyncTask(syncTask, lease: lease, trigger: reason) }
+    if let execution { return await execution.result(for: lease) }
+    guard !credentialStore.isUpdating else { return .contextReplaced }
     reconcileHistoryOwner()
-    if isAwaitingSetup { return .deferred(.awaitingSetup) }
     if isRateLimited { return .deferred(.rateLimited) }
-    if reason != .manual, ownsDisplayedHistory,
-       let success = syncMetadataStore.metadata.lastSuccessfulSyncAt,
-       (0..<AppConstants.automaticSyncInterval).contains(Date().timeIntervalSince(success)) {
-      return .skippedFresh
-    }
-    guard let task = makeSyncTask(reason: reason) else { return .failed }
-    return await awaitSyncTask(task, lease: lease, trigger: reason)
+    if isAwaitingSetup(for: reason) { return .deferred(.awaitingSetup) }
+    if reason != .manual, hasRecentSuccess { return .skippedFresh }
+    guard let execution = startSync(reason: reason) else { return .failed }
+    return await execution.result(for: lease)
   }
 
-  private func awaitSyncTask(
-    _ task: Task<SyncRunOutcome, Never>, operationID: UUID? = nil, waiterID: UUID = UUID(), lease: SyncExecutionLease, trigger: SyncTriggerReason
-  ) async -> SyncRunOutcome {
-    guard let operationID = operationID ?? syncOperationID else { return .contextReplaced }
-    syncWaiters[operationID, default: [:]][waiterID] = lease
-    if trigger == .manual { showSyncProgress() }
-    defer { removeSyncWaiter(waiterID, operationID: operationID) }
-    return await withTaskCancellationHandler(operation: {
-      let result = await task.value
-      if Task.isCancelled || result == .canceled { return .canceled }
-      guard lease.isValid else { return lease.kind == .foreground ? .canceled : .deferred(.executionLeaseExpired) }
-      return result
-    }, onCancel: {
-      lease.revoke()
-      Task { @MainActor [weak self] in
-        guard let self else { return }
-        self.removeSyncWaiter(waiterID, operationID: operationID)
-        if self.syncOperationID == operationID, !self.hasExecutionLease(operationID) { task.cancel() }
-      }
-    })
+  private func canUse(_ lease: SyncExecutionLease, for reason: SyncTriggerReason) -> Bool {
+    lease.kind == (reason == .background ? .background : .foreground)
+      && lease.isValid && (lease.kind != .foreground || foregroundActive)
   }
 
-  private func hasExecutionLease(_ operationID: UUID) -> Bool {
-    syncWaiters[operationID]?.values.contains(where: { $0.isValid }) == true
+  /// Choosing a concentration or history range is not consent to start the first import.
+  /// An automatic caller can still join an import the person has already started.
+  private func isAwaitingSetup(for reason: SyncTriggerReason) -> Bool {
+    guard healthKitService.confirmedConcentration != nil else { return true }
+    return reason != .manual && syncMetadataStore.metadata.lastSuccessfulSyncAt == nil
   }
 
-  private func removeSyncWaiter(_ waiterID: UUID, operationID: UUID) {
-    syncWaiters[operationID]?.removeValue(forKey: waiterID)
-    if syncWaiters[operationID]?.isEmpty == true { syncWaiters[operationID] = nil }
-  }
-
-  /// A first import scales every insulin amount by the concentration, so no trigger
-  /// (app open, background or Sync now) may start one before it is confirmed in setup.
-  private var isAwaitingSetup: Bool {
-    syncMetadataStore.metadata.lastSuccessfulSyncAt == nil && !healthKitService.isConcentrationConfirmed
+  private var hasRecentSuccess: Bool {
+    guard let success = lastSuccessfulSyncAt else { return false }
+    return (0..<AppConstants.automaticSyncInterval).contains(Date().timeIntervalSince(success))
   }
 
   private var isRateLimited: Bool {
@@ -388,60 +284,51 @@ final class SyncCoordinator {
     return deadline > Date()
   }
 
-  private func makeSyncTask(reason: SyncTriggerReason) -> Task<SyncRunOutcome, Never>? {
-    guard syncTask == nil, !isSyncing else { return nil }
-#if DEBUG
-    if AppPreviewDemo.isEnabled { return makePreviewDemoTask(reason: reason) }
-#endif
+  private func startSync(reason: SyncTriggerReason) -> SyncExecution? {
+    guard execution == nil, !isSyncing, !credentialStore.isUpdating else { return nil }
     reconcileHistoryOwner()
-    guard !isRateLimited, !isAwaitingSetup else { return nil }
+    guard !isRateLimited, !isAwaitingSetup(for: reason),
+          let concentration = healthKitService.confirmedConcentration else { return nil }
+
     let metadata = syncMetadataStore.metadata
-    let range = metadata.initialImportRange
-    activeInitialImportRange = metadata.lastSuccessfulSyncAt == nil ? range : nil
-    syncPreparation = SyncProgress(phase: .preparing, trigger: reason, startedAt: Date())
-    showSyncProgress()
-    let operationID = UUID()
-    let intent = SyncIntent(operationID: operationID, trigger: reason,
-      context: credentialStore.currentImportSnapshot, concentration: healthKitService.concentration, initialRange: range)
-    attemptStore.begin(operationID: operationID, trigger: reason, historyScopeID: syncMetadataStore.metadata.historyScopeID)
+    let intent = SyncIntent(operationID: UUID(), trigger: reason, startedAt: Date(),
+      context: credentialStore.currentImportSnapshot, concentration: concentration, initialRange: metadata.initialImportRange)
+    operationState = .running(SyncProgress(phase: .preparing, trigger: reason, startedAt: intent.startedAt))
+    attemptStore.begin(operationID: intent.operationID, trigger: reason,
+                       at: intent.startedAt, historyScopeID: metadata.historyScopeID)
     let task = Task { @MainActor [weak self] in
       guard let self else { return SyncRunOutcome.canceled }
       let result = await self.performSync(intent: intent)
       if case .failed = result, case .failed(let failure) = self.operationState {
-        self.attemptStore.recordFailureKind(operationID: operationID, kind: failure.displayKind)
+        self.attemptStore.recordFailureKind(operationID: intent.operationID, kind: failure.displayKind)
       }
-      self.attemptStore.finish(operationID: operationID, result: result)
-      if self.syncOperationID == operationID {
-        self.syncTask = nil
-        self.syncOperationID = nil
-        self.syncPreparation = nil
-        self.activeInitialImportRange = nil
-      }
+      self.attemptStore.finish(operationID: intent.operationID, result: result)
+      if self.execution?.id == intent.operationID { self.execution = nil }
       return result
     }
-    syncOperationID = operationID
-    syncTask = task
-    return task
-  }
-
-  private func showSyncProgress() {
-    guard !isSyncing, let syncPreparation else { return }
-    operationState = .running(syncPreparation)
+    let active = SyncExecution(id: intent.operationID, task: task)
+    execution = active
+    return active
   }
 
   private func performSync(intent: SyncIntent) async -> SyncRunOutcome {
-    let reason = intent.trigger
-    let concentration = intent.concentration
-    guard let startedAt = syncPreparation?.startedAt else { return .failed }
-
-    if let stopped = stoppedOutcome(intent) { recordCancellation(reason: reason); return stopped }
+    if let stopped = stopIfNeeded(intent) { return stopped }
+#if DEBUG
+    if AppPreviewDemo.isEnabled { return await performPreviewDemo(intent) }
+#endif
 
     // A background launch has no view lifecycle to refresh permission state,
     // so refresh it here rather than relying on a view's .task/.onAppear.
     healthKitService.refreshAuthorizationStatus()
 
     attemptStore.advance(operationID: intent.operationID, stage: .validating)
-    guard let credentials = try? credentialStore.load(), let context = intent.context,
+    let loadedCredentials = try? await credentialStore.load()
+    if let stopped = stopIfNeeded(intent) { return stopped }
+    if let context = intent.context, credentialStore.isUpdating || credentialStore.accountId != context.accountId {
+      operationState = .idle
+      return .contextReplaced
+    }
+    guard let credentials = loadedCredentials, let context = intent.context,
           let current = credentialStore.currentImportSnapshot else {
       fail("Validate your Tandem account before syncing.", recovery: .account)
       return .blocked(.credentials)
@@ -456,150 +343,183 @@ final class SyncCoordinator {
       return .blocked(.healthPermission)
     }
 
-    // Honor expiration even when authorization checks ran synchronously.
-    if let stopped = stoppedOutcome(intent) {
-      recordCancellation(reason: reason)
-      return stopped
-    }
-
-    let historyOwner = TandemSyncOwner(accountId: context.accountId)
-    diagnostics?.record(source: .sync, title: "Sync started", message: "Reason: \(reason.rawValue)")
-    recordBackgroundStage(.preparing, startedAt: startedAt, reason: reason)
-
+    if let stopped = stopIfNeeded(intent) { return stopped }
+    diagnostics?.record(source: .sync, title: "Sync started", message: "Reason: \(intent.trigger.rawValue)")
+    recordBackgroundStage(.preparing, startedAt: intent.startedAt, reason: intent.trigger)
+    let requestedStart = syncMetadataStore.metadata.syncWatermark
+      ?? intent.initialRange.minimumDate(relativeTo: intent.startedAt)
     do {
-      let now = Date()
-      let requestMinDate = syncMetadataStore.metadata.syncWatermark
-        ?? intent.initialRange.minimumDate(relativeTo: startedAt)
-      let request = TandemSyncRequest(
-        tandem: credentials,
-        minDate: requestMinDate,
-        maxDate: now,
-        // Tandem reports pump-local wall-clock timestamps; use
-        // the device's zone to anchor them, or every sample lands hours off.
-        timeZoneIdentifier: TimeZone.current.identifier
-      )
-      operationState = .running(SyncProgress(phase: .downloading, trigger: reason, startedAt: startedAt))
-      attemptStore.advance(operationID: intent.operationID, stage: .downloading)
-      recordBackgroundStage(.downloading, startedAt: startedAt, reason: reason)
-      if let stopped = stoppedOutcome(intent) {
-        recordCancellation(reason: reason)
-        return stopped
-      }
-      let response = try await dataSource.load(request)
-      try checkExecution(intent)
-      guard let current = credentialStore.currentImportSnapshot else { throw HealthImportError.staleContext }
-      let plan = try NativePerformance.measure("Import conversion") {
-        try ImportPlanner.makePlan(response: response, context: context, concentration: concentration)
-      }
-      _ = try HealthImportPolicy.authorize(plan: plan, current: current)
-      syncMetadataStore.recordAttempt()
-      let unseenSamples = try importedSampleLedger.filterUnseen(plan.samples.map(\.original))
-      // Includes repeats within this response and records already in the ledger.
-      attemptStore.recordRetrieval(
-        operationID: intent.operationID,
-        window: DateInterval(start: plan.effectiveMinDate, end: plan.effectiveMaxDate),
-        returned: plan.downloadedRecordCount, duplicates: plan.downloadedRecordCount - unseenSamples.count
-      )
-      // Record only what Apple Health confirmed: save() drops samples whose
-      // per-type permission is missing, and marking those imported would
-      // permanently lose them because a
-      // later permission grant could never backfill an already-ledgered
-      // sample.
-      operationState = .running(SyncProgress(phase: .updatingHealth, trigger: reason, startedAt: startedAt))
-      attemptStore.advance(operationID: intent.operationID, stage: .updatingHealth)
-      recordBackgroundStage(.updatingHealth, startedAt: startedAt, reason: reason)
-      try checkExecution(intent)
-      guard let current = credentialStore.currentImportSnapshot else { throw HealthImportError.staleContext }
-      let batch = try HealthImportPolicy.authorize(plan: plan.selectingSamples(unseenSamples), current: current, executionIsValid: { [weak self] in
-        self?.syncOperationID == intent.operationID && self?.hasExecutionLease(intent.operationID) == true
-      })
-      attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .healthSaveStarted)
-      let writtenSamples = try await healthKitService.save(batch: batch)
-      attemptStore.recordCounts(operationID: intent.operationID, returned: response.samples.count, imported: writtenSamples.count, permissionSkipped: unseenSamples.count - writtenSamples.count)
-      if !writtenSamples.isEmpty { syncMetadataStore.recordSavedRecords() }
-      attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .healthSaveCompleted)
-      attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .ledgerCommitStarted)
-      try importedSampleLedger.recordImported(writtenSamples, importedAt: Date())
-      attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .ledgerCommitCompleted)
-      let importedCount = writtenSamples.count
-      let permissionSkippedCount = unseenSamples.count - writtenSamples.count
-      // An already-submitted HealthKit save cannot be recalled. Ledger confirmed
-      // writes for deduplication, but never publish success for abandoned work.
-      try checkExecution(intent)
-      try HealthImportPolicy.validate(batch: batch, current: credentialStore.currentImportSnapshot)
-      let watermark = permissionSkippedCount > 0
-        ? min(syncMetadataStore.metadata.syncWatermark ?? response.effectiveMinDate, response.effectiveMinDate)
-        : max(response.effectiveMinDate, response.effectiveMaxDate.addingTimeInterval(-Self.watermarkOverlap))
-      let gapBefore = response.effectiveMinDate.timeIntervalSince(requestMinDate) > Self.lookbackGapTolerance
-        ? response.effectiveMinDate : nil
-      let completion = SyncCompletion(received: response.samples.count, saved: importedCount,
-        permissionSkipped: permissionSkippedCount, gapBefore: gapBefore, completedAt: Date())
-      syncMetadataStore.recordSuccess(sampleCount: completion.received, importedCount: importedCount,
-        completedAt: completion.completedAt, watermark: watermark, owner: historyOwner,
-        permissionSkippedCount: permissionSkippedCount, gapBefore: gapBefore)
-      attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .metadataCommitted)
-      if gapBefore != nil {
-        diagnostics?.record(
-          source: .sync,
-          severity: .warning,
-          title: "Sync window clamped",
-          message: "The requested history predates the available import window."
-        )
-      }
-
-      diagnostics?.record(
-        source: .sync,
-        title: "Sync completed",
-        message: "Returned \(response.samples.count), imported \(importedCount), reason \(reason.rawValue)."
-      )
-      if reason == .background {
-        operationState = .idle
-      } else {
-        operationState = .succeeded(completion)
-      }
+      let plan = try await prepareImport(for: intent, credentials: credentials, requestedStart: requestedStart)
+      try await save(plan, for: intent, requestedStart: requestedStart)
       return .completed
     } catch {
-      if let stopped = stoppedOutcome(intent) {
-        recordCancellation(reason: reason)
-        return stopped
-      }
-      if error is CancellationError { recordCancellation(reason: reason); return .canceled }
-      guard credentialStore.currentImportSnapshot == context else {
-        operationState = .idle
-        return .contextReplaced
-      }
-      let failure: SyncFailure
-      if let providerError = error as? DirectTandemError {
-        let recovery: SyncRecovery
-        var retryAfter: Date?
-        switch providerError {
-        case .credentialsRejected:
-          credentialStore.invalidateValidation()
-          recovery = .account
-        case .rateLimited(let deadline):
-          recovery = .waitAndRetry
-          retryAfter = deadline
-        default: recovery = .retry
-        }
-        failure = SyncFailure(message: providerError.localizedDescription, recovery: recovery, retryAfter: retryAfter,
-                              kind: providerError == .unavailable ? .network : .other)
-      } else if let importError = error as? HealthImportError {
-        failure = SyncFailure(message: importError.localizedDescription, recovery: .retry)
-      } else if isHealthAuthorizationFailure(error) {
-        failure = SyncFailure(message: "Enable Apple Health write access before syncing.", recovery: .health)
-      } else {
-        failure = SyncFailure(message: "Sync could not be completed. Try again.", recovery: .retry)
-      }
-      syncMetadataStore.recordFailure(failure)
-      operationState = .failed(failure)
-      diagnostics?.record(source: .sync, severity: .error, title: "Sync failed", message: failure.message)
-      return .failed
+      return await handleSyncError(error, for: intent, context: context)
     }
   }
 
+  /// At each suspension the execution can expire or the signed-in account can change.
+  @discardableResult
+  private func checkContext(for intent: SyncIntent) throws -> ImportSessionSnapshot {
+    try checkExecution(intent)
+    guard let current = credentialStore.currentImportSnapshot, current == intent.context else {
+      throw HealthImportError.staleContext
+    }
+    return current
+  }
+
+  private func prepareImport(for intent: SyncIntent, credentials: TandemCredentials,
+                             requestedStart: Date) async throws -> ImportPlan {
+    let request = TandemSyncRequest(
+      tandem: credentials,
+      minDate: requestedStart,
+      maxDate: Date(),
+      // Anchor pump-local wall-clock timestamps in the device's time zone.
+      timeZoneIdentifier: TimeZone.current.identifier
+    )
+    operationState = .running(SyncProgress(phase: .downloading, trigger: intent.trigger, startedAt: intent.startedAt))
+    attemptStore.advance(operationID: intent.operationID, stage: .downloading)
+    recordBackgroundStage(.downloading, startedAt: intent.startedAt, reason: intent.trigger)
+    try checkContext(for: intent)
+    let response = try await dataSource.load(request)
+    let context = try checkContext(for: intent)
+    let plan = try await ImportPlanner.prepare(response: response, context: context, concentration: intent.concentration)
+    _ = try HealthImportPolicy.authorize(plan: plan, current: checkContext(for: intent))
+    syncMetadataStore.recordAttempt()
+    let unseen = try await importedSampleLedger.excludingImported(from: plan)
+    try checkContext(for: intent)
+    // Count repeats within the response and records already in the ledger.
+    attemptStore.recordRetrieval(
+      operationID: intent.operationID,
+      window: DateInterval(start: plan.effectiveMinDate, end: plan.effectiveMaxDate),
+      returned: plan.downloadedRecordCount, duplicates: plan.downloadedRecordCount - unseen.samples.count
+    )
+    return unseen
+  }
+
+  private func save(_ plan: ImportPlan, for intent: SyncIntent, requestedStart: Date) async throws {
+    operationState = .running(SyncProgress(phase: .updatingHealth, trigger: intent.trigger, startedAt: intent.startedAt))
+    attemptStore.advance(operationID: intent.operationID, stage: .updatingHealth)
+    recordBackgroundStage(.updatingHealth, startedAt: intent.startedAt, reason: intent.trigger)
+    let batch = try HealthImportPolicy.authorize(plan: plan, current: checkContext(for: intent)) { [weak self] in
+      guard let self else { return false }
+      return stoppedOutcome(intent) == nil
+    }
+    attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .healthSaveStarted)
+    let written = try await healthKitService.save(batch: batch)
+    attemptStore.recordCounts(operationID: intent.operationID, returned: plan.downloadedRecordCount,
+                              imported: written.count, permissionSkipped: plan.samples.count - written.count)
+
+    // An already submitted HealthKit save cannot be recalled. Always ledger
+    // confirmed writes, even after cancellation or a switch to a new account.
+    let owner = TandemSyncOwner(accountId: plan.context.accountId)
+    if !written.isEmpty, syncMetadataStore.metadata.owner == owner {
+      syncMetadataStore.recordSavedRecords()
+    }
+    attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .healthSaveCompleted)
+    attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .ledgerCommitStarted)
+    try await importedSampleLedger.recordImported(written, importedAt: Date())
+    attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .ledgerCommitCompleted)
+
+    // Only the original, still-active account may publish success or advance its watermark.
+    try checkExecution(intent)
+    try HealthImportPolicy.validate(batch: batch, current: credentialStore.currentImportSnapshot)
+    recordSuccess(for: intent, plan: plan, requestedStart: requestedStart, saved: written.count, owner: owner)
+  }
+
+  private func recordSuccess(for intent: SyncIntent, plan: ImportPlan, requestedStart: Date,
+                             saved: Int, owner: TandemSyncOwner) {
+    // Leave skipped records eligible for import if write access is granted later.
+    let skipped = plan.samples.count - saved
+    let watermark = skipped > 0
+      ? min(syncMetadataStore.metadata.syncWatermark ?? plan.effectiveMinDate, plan.effectiveMinDate)
+      : max(plan.effectiveMinDate, plan.effectiveMaxDate.addingTimeInterval(-Self.watermarkOverlap))
+    let gapBefore = plan.effectiveMinDate.timeIntervalSince(requestedStart) > Self.lookbackGapTolerance
+      ? plan.effectiveMinDate : nil
+    let completion = SyncCompletion(received: plan.downloadedRecordCount, saved: saved,
+      permissionSkipped: skipped, gapBefore: gapBefore, completedAt: Date())
+    syncMetadataStore.recordSuccess(sampleCount: completion.received, importedCount: saved,
+      completedAt: completion.completedAt, watermark: watermark, owner: owner,
+      permissionSkippedCount: skipped, gapBefore: gapBefore)
+    attemptStore.checkpoint(operationID: intent.operationID, checkpoint: .metadataCommitted)
+    if gapBefore != nil {
+      diagnostics?.record(
+        source: .sync, severity: .warning, title: "Sync window clamped",
+        message: "The requested history predates the available import window."
+      )
+    }
+    diagnostics?.record(
+      source: .sync, title: "Sync completed",
+      message: "Returned \(completion.received), imported \(saved), reason \(intent.trigger.rawValue)."
+    )
+    operationState = intent.trigger == .background ? .idle : .succeeded(completion)
+  }
+
+  private func handleSyncError(_ error: Error, for intent: SyncIntent, context: ImportSessionSnapshot) async -> SyncRunOutcome {
+    if let stopped = stopIfNeeded(intent) { return stopped }
+    if error is CancellationError {
+      recordCancellation(reason: intent.trigger)
+      return .canceled
+    }
+    guard credentialStore.currentImportSnapshot == context else {
+      operationState = .idle
+      return .contextReplaced
+    }
+    if case DirectTandemError.credentialsRejected = error {
+      await credentialStore.invalidateValidation()
+      if let stopped = stopIfNeeded(intent) { return stopped }
+      // The rejected revision cannot publish a failure for a replacement.
+      guard credentialStore.accountId == context.accountId, !credentialStore.hasValidatedCredentials else {
+        operationState = .idle
+        return .contextReplaced
+      }
+    }
+    let failure = syncFailure(for: error)
+    syncMetadataStore.recordFailure(failure)
+    operationState = .failed(failure)
+    diagnostics?.record(source: .sync, severity: .error, title: "Sync failed", message: failure.message)
+    return .failed
+  }
+
+  private func syncFailure(for error: Error) -> SyncFailure {
+    if let provider = error as? DirectTandemError {
+      switch provider {
+      case .credentialsRejected:
+        return SyncFailure(message: provider.localizedDescription, recovery: .account)
+      case .rateLimited(let deadline):
+        return SyncFailure(message: provider.localizedDescription, recovery: .waitAndRetry, retryAfter: deadline)
+      default:
+        return SyncFailure(message: provider.localizedDescription, recovery: .retry,
+                           kind: provider == .unavailable ? .network : .other)
+      }
+    }
+    if let importError = error as? HealthImportError {
+      return SyncFailure(message: importError.localizedDescription, recovery: .retry)
+    }
+    if case HealthKitError.authorizationDenied = error {
+      // A partial revocation still permits a retry for the remaining types.
+      return healthKitService.hasAnyWritePermission
+        ? SyncFailure(message: String(localized: "Apple Health access changed. Sync again to save the allowed records."), recovery: .retry)
+        : SyncFailure(message: String(localized: "Allow Apple Health access to sync."), recovery: .health)
+    }
+    return SyncFailure(message: "Sync could not be completed. Try again.", recovery: .retry)
+  }
+
+  private func stopIfNeeded(_ intent: SyncIntent) -> SyncRunOutcome? {
+    guard let outcome = stoppedOutcome(intent) else { return nil }
+    if outcome == .contextReplaced { operationState = .idle }
+    else { recordCancellation(reason: intent.trigger) }
+    return outcome
+  }
+
   private func stoppedOutcome(_ intent: SyncIntent) -> SyncRunOutcome? {
-    if !hasExecutionLease(intent.operationID) { return Task.isCancelled ? .canceled : .deferred(.executionLeaseExpired) }
-    return Task.isCancelled ? .canceled : nil
+    guard !Task.isCancelled else { return .canceled }
+    guard let execution, execution.id == intent.operationID, execution.hasValidLease else {
+      return .deferred(.executionLeaseExpired)
+    }
+    // Losing the saved choice invalidates the context. A deliberate change
+    // between valid choices still applies only to the next import.
+    guard healthKitService.confirmedConcentration != nil else { return .contextReplaced }
+    return nil
   }
 
   private func checkExecution(_ intent: SyncIntent) throws {
@@ -638,17 +558,13 @@ final class SyncCoordinator {
     )
   }
 
-  private func isHealthAuthorizationFailure(_ error: Error) -> Bool {
-    guard let healthError = error as? HealthKitError else {
-      return false
-    }
-    if case .authorizationDenied = healthError {
-      return true
-    }
-    return false
-  }
-
   func performBackgroundSync(lease: SyncExecutionLease) async -> Bool {
+    // Cold background launches have no active scene to resolve the owner.
+    guard lease.isValid, !Task.isCancelled else { return false }
+    if !credentialStore.hasLoadedStatus || credentialStore.readIssue == .unavailable {
+      await credentialStore.refreshStatus()
+    }
+    guard credentialStore.ownershipAvailable else { return false }
     let outcome = await run(reason: .background, lease: lease)
     return outcome.succeeded || outcome == .skippedFresh
   }
@@ -657,53 +573,44 @@ final class SyncCoordinator {
 
 #if DEBUG
 extension SyncCoordinator {
-  /// App Store preview recordings: walks the real status card through each stage and
-  /// records the attempt history, without Tandem, HealthKit or the import ledger.
-  fileprivate func makePreviewDemoTask(reason: SyncTriggerReason) -> Task<SyncRunOutcome, Never>? {
-    let metadata = syncMetadataStore.metadata
-    let isFirstImport = metadata.lastSuccessfulSyncAt == nil
-    let range = metadata.initialImportRange
-    activeInitialImportRange = isFirstImport ? range : nil
-    let startedAt = Date()
-    syncPreparation = SyncProgress(phase: .preparing, trigger: reason, startedAt: startedAt)
-    showSyncProgress()
-    let operationID = UUID()
-    attemptStore.begin(operationID: operationID, trigger: reason, at: startedAt, historyScopeID: metadata.historyScopeID)
-    let count = isFirstImport ? AppPreviewDemo.firstImportCount(range: range, now: startedAt)
-                              : AppPreviewDemo.followUpRecordCount
-    let windowStart = isFirstImport ? range.minimumDate(relativeTo: startedAt)
-                                    : (metadata.lastSuccessfulSyncAt ?? startedAt)
-    let task = Task { @MainActor [weak self] in
-      guard let self else { return SyncRunOutcome.canceled }
-      try? await Task.sleep(for: .seconds(AppPreviewDemo.preparingSeconds))
-      self.operationState = .running(SyncProgress(phase: .downloading, trigger: reason, startedAt: startedAt))
-      self.attemptStore.advance(operationID: operationID, stage: .downloading)
-      try? await Task.sleep(for: .seconds(AppPreviewDemo.downloadingSeconds))
-      self.syncMetadataStore.recordAttempt()
-      self.attemptStore.recordRetrieval(operationID: operationID,
-                                        window: DateInterval(start: min(windowStart, startedAt), end: startedAt),
-                                        returned: count, duplicates: 0)
-      self.operationState = .running(SyncProgress(phase: .updatingHealth, trigger: reason, startedAt: startedAt))
-      self.attemptStore.advance(operationID: operationID, stage: .updatingHealth)
-      try? await Task.sleep(for: .seconds(AppPreviewDemo.savingSeconds))
-      self.attemptStore.recordCounts(operationID: operationID, returned: count, imported: count, permissionSkipped: 0)
-      let completedAt = Date()
-      if count > 0 { self.syncMetadataStore.recordSavedRecords() }
-      if let accountId = self.credentialStore.accountId {
-        self.syncMetadataStore.recordSuccess(sampleCount: count, importedCount: count, completedAt: completedAt,
-                                             watermark: completedAt, owner: TandemSyncOwner(accountId: accountId))
-      }
-      self.attemptStore.finish(operationID: operationID, outcome: .completed, reason: .completed, at: completedAt)
-      self.operationState = .succeeded(SyncCompletion(received: count, saved: count, completedAt: completedAt))
-      self.syncTask = nil
-      self.syncOperationID = nil
-      self.syncPreparation = nil
-      self.activeInitialImportRange = nil
-      return .completed
+  /// App Store preview recordings use the same execution lifecycle, without
+  /// accessing Tandem, HealthKit or the import ledger.
+  private func performPreviewDemo(_ intent: SyncIntent) async -> SyncRunOutcome {
+    let startedAt = intent.startedAt
+    let operationID = intent.operationID
+    let lastSuccess = syncMetadataStore.metadata.lastSuccessfulSyncAt
+    let count = lastSuccess == nil ? AppPreviewDemo.firstImportCount(range: intent.initialRange, now: startedAt)
+                                   : AppPreviewDemo.followUpRecordCount
+    let windowStart = lastSuccess ?? intent.initialRange.minimumDate(relativeTo: startedAt)
+
+    do {
+      try await Task.sleep(for: .seconds(AppPreviewDemo.preparingSeconds))
+      operationState = .running(SyncProgress(phase: .downloading, trigger: intent.trigger, startedAt: startedAt))
+      attemptStore.advance(operationID: operationID, stage: .downloading)
+      try await Task.sleep(for: .seconds(AppPreviewDemo.downloadingSeconds))
+      syncMetadataStore.recordAttempt()
+      attemptStore.recordRetrieval(operationID: operationID,
+                                    window: DateInterval(start: min(windowStart, startedAt), end: startedAt),
+                                    returned: count, duplicates: 0)
+      operationState = .running(SyncProgress(phase: .updatingHealth, trigger: intent.trigger, startedAt: startedAt))
+      attemptStore.advance(operationID: operationID, stage: .updatingHealth)
+      try await Task.sleep(for: .seconds(AppPreviewDemo.savingSeconds))
+      try checkExecution(intent)
+    } catch {
+      recordCancellation(reason: intent.trigger)
+      return .canceled
     }
-    syncOperationID = operationID
-    syncTask = task
-    return task
+    guard let context = intent.context, context == credentialStore.currentImportSnapshot else {
+      operationState = .idle
+      return .contextReplaced
+    }
+    let completedAt = Date()
+    attemptStore.recordCounts(operationID: operationID, returned: count, imported: count, permissionSkipped: 0)
+    if count > 0 { syncMetadataStore.recordSavedRecords() }
+    syncMetadataStore.recordSuccess(sampleCount: count, importedCount: count, completedAt: completedAt,
+                                    watermark: completedAt, owner: TandemSyncOwner(accountId: context.accountId))
+    operationState = .succeeded(SyncCompletion(received: count, saved: count, completedAt: completedAt))
+    return .completed
   }
 }
 #endif

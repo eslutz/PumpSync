@@ -1,5 +1,3 @@
-import Foundation
-
 /// Badges the Sync tab only when there is an action to take.
 enum SyncMessage: Equatable {
   case failed

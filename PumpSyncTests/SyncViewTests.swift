@@ -6,7 +6,7 @@ final class SyncViewTests: XCTestCase {
   private let now = Date(timeIntervalSince1970: 1_800_000_000)
   private var utc: Calendar {
     var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+    calendar.timeZone = .gmt
     return calendar
   }
 
@@ -32,37 +32,39 @@ final class SyncViewTests: XCTestCase {
       SyncCompletion(received: received, saved: saved, permissionSkipped: skipped, completedAt: now)
     }
     XCTAssertEqual(result(0, 0).message, "No new records")
-    XCTAssertEqual(result(3, 0).message, "All records were already in Apple Health")
+    XCTAssertEqual(result(3, 0).message, "Only duplicate records were received")
     XCTAssertEqual(result(3, 0, skipped: 2).message, "No records saved to Apple Health")
     XCTAssertEqual(result(2, 1).message, "1 record saved to Apple Health")
     XCTAssertEqual(result(1631, 1410).message, "1,410 records saved to Apple Health")
     let partial = try XCTUnwrap(status(.succeeded(result(10, 3, skipped: 1)), lastSuccess: now,
-                                       health: HealthAccessSummary(insulinAllowed: true, carbohydratesAllowed: false)))
+                                       health: HealthAccessSummary.carbohydratesOff))
     XCTAssertEqual(partial.title, "1 record wasn’t saved")
     XCTAssertEqual(partial.tone, .warning)
     XCTAssertEqual(partial.action, .reviewHealth)
     let notice = try XCTUnwrap(partial.notice)
-    XCTAssertTrue(notice.hasPrefix("Carbohydrates is turned off for PumpSync in Apple Health."))
+    XCTAssertTrue(notice.hasPrefix("PumpSync can’t currently save carbohydrates to Apple Health."))
     XCTAssertEqual(partial.announcement.components(separatedBy: notice).count, 2)
   }
 
   func testPartialSaveOnlyClaimsSavedRecordsWhenSomeWereSaved() throws {
-    let carbsOff = HealthAccessSummary(insulinAllowed: true, carbohydratesAllowed: false)
+    let carbsOff = HealthAccessSummary.carbohydratesOff
     let nothingSaved = SyncCompletion(received: 3, saved: 0, permissionSkipped: 3, completedAt: now)
     let none = try XCTUnwrap(status(.succeeded(nothingSaved), lastSuccess: now, health: carbsOff))
-    XCTAssertEqual(none.notice, "Carbohydrates is turned off for PumpSync in Apple Health.")
+    XCTAssertEqual(none.notice, "PumpSync can’t currently save carbohydrates to Apple Health.")
     XCTAssertFalse(none.announcement.contains("were saved"))
-    let insulinOff = HealthAccessSummary(insulinAllowed: false, carbohydratesAllowed: true)
-    XCTAssertEqual(insulinOff.skippedExplanation(saved: 0), "Insulin Delivery is turned off for PumpSync in Apple Health.")
-    XCTAssertEqual(insulinOff.skippedExplanation(saved: 2),
-                   "Insulin Delivery is turned off for PumpSync in Apple Health. Carbohydrate records were saved.")
+    let insulinOff = HealthAccessSummary.insulinOff
+    let earlier = SyncCompletion(received: 9, saved: 6, permissionSkipped: 3, completedAt: now)
+    let changed = try XCTUnwrap(status(.succeeded(earlier), lastSuccess: now, health: insulinOff))
+    XCTAssertEqual(changed.lines, ["6 records saved to Apple Health"])
+    XCTAssertEqual(changed.notice, "PumpSync can’t currently save insulin delivery to Apple Health.")
+    XCTAssertFalse(changed.announcement.contains("Carbohydrate records were saved"))
   }
 
   func testPartialSaveAfterAccessIsRestoredAsksForASyncInstead() throws {
     let partial = SyncCompletion(received: 5, saved: 3, permissionSkipped: 2, completedAt: now)
     let card = try XCTUnwrap(status(.succeeded(partial), lastSuccess: now, health: .allowed))
     XCTAssertEqual(card.title, "2 records weren’t saved")
-    XCTAssertEqual(card.notice, "Apple Health access is on now. Tap Sync now to save these records.")
+    XCTAssertEqual(card.notice, "Apple Health access is on now. Tap Sync now to try again.")
     XCTAssertNil(card.action, "Access is already allowed, so the card doesn't send people back to it")
   }
 
@@ -76,6 +78,33 @@ final class SyncViewTests: XCTestCase {
     XCTAssertNil(status(.idle, lastSuccess: nil), "Setup replaces the card before the first sync")
   }
 
+  func testReturningAccountDistinguishesDuplicatesFromAnEmptyFirstImport() throws {
+    let result = SyncCompletion(received: 12, saved: 0, completedAt: now)
+    for range in InitialImportRange.allCases {
+      let card = try XCTUnwrap(SyncHomeStatus.make(state: .succeeded(result), lastSuccess: now, health: .allowed,
+                                                   now: now, calendar: utc, nothingSavedYet: range))
+      XCTAssertEqual(card.lines.last, "Only duplicate records were received")
+      XCTAssertFalse(card.announcement.contains("nothing to copy"))
+      XCTAssertNil(card.notice)
+    }
+  }
+
+  func testHistoryGapRemainsVisibleWithNoSavedRecordsAndAfterSyncBecomesStale() throws {
+    let cutoff = now.addingTimeInterval(-14 * 86_400)
+    for count in [0, 12] {
+      let result = SyncCompletion(received: count, saved: 0, gapBefore: cutoff, completedAt: now)
+      let notice = try XCTUnwrap(result.gapNotice)
+      for delay in [0.0, AppConstants.staleNoticeInterval] {
+        let card = try XCTUnwrap(SyncHomeStatus.make(state: .succeeded(result), lastSuccess: now, health: .allowed,
+                                                     now: now.addingTimeInterval(delay), calendar: utc, nothingSavedYet: .pastWeek))
+        XCTAssertEqual(card.notice, notice)
+        XCTAssertEqual(card.announcement.components(separatedBy: notice).count, 2)
+        XCTAssertFalse(card.announcement.contains("no records to copy"))
+        if delay > 0 { XCTAssertEqual(card.tone, .warning) }
+      }
+    }
+  }
+
   func testFailuresAreNamedWithoutATryAgainAction() throws {
     let lastSuccess = now.addingTimeInterval(-3600)
     func card(_ failure: SyncFailure) throws -> SyncHomeStatus {
@@ -84,7 +113,7 @@ final class SyncViewTests: XCTestCase {
     let network = try card(SyncFailure(message: "Offline.", recovery: .retry, kind: .network))
     XCTAssertEqual(network.title, "Couldn’t reach Tandem")
     XCTAssertEqual(network.lines.first, "Check your internet connection, then tap Sync now.")
-    XCTAssertTrue(network.lines.last?.hasPrefix("Apple Health was last updated") == true)
+    XCTAssertTrue(network.lines.last?.hasPrefix("Last synced") == true)
     XCTAssertNil(network.action)
     XCTAssertTrue(network.tandemNeedsAttention)
 
@@ -102,18 +131,39 @@ final class SyncViewTests: XCTestCase {
     XCTAssertNil(other.action)
     for item in [network, signIn, health, other] {
       XCTAssertFalse(item.announcement.contains("Try again"), item.announcement)
+      XCTAssertFalse(item.announcement.contains(".."), item.announcement)
     }
   }
 
   func testRateLimitOnlyShowsRetryTimeBeforeDeadline() throws {
     let deadline = now.addingTimeInterval(300)
     let failure = SyncFailure(message: "Wait.", recovery: .waitAndRetry, retryAfter: deadline)
+    XCTAssertFalse(SyncOperationState.failed(failure).permitsManualSync(at: now))
+    XCTAssertTrue(SyncOperationState.failed(failure).permitsManualSync(at: deadline))
     let waiting = try XCTUnwrap(status(.failed(failure), lastSuccess: nil))
     XCTAssertEqual(waiting.title, "Tandem is busy")
     XCTAssertTrue(waiting.lines[0].contains("Try again after"))
-    let later = try XCTUnwrap(SyncHomeStatus.make(state: .failed(failure), lastSuccess: nil, health: .allowed,
+    let later = try XCTUnwrap(SyncHomeStatus.make(state: .failed(failure), lastSuccess: now, health: .allowed,
                                                   now: deadline, calendar: utc))
-    XCTAssertEqual(later.lines[0], "Tandem is limiting requests. Tap Sync now to try again.")
+    XCTAssertEqual(later.lines[0], "Tap Sync now to try again.")
+  }
+
+  func testFirstImportRecoveryNamesTheSetupButtonAndShowsFutureDays() throws {
+    for failure in [
+      SyncFailure(message: "Offline.", recovery: .retry, kind: .network),
+      SyncFailure(message: "Wait.", recovery: .waitAndRetry, retryAfter: now)
+    ] {
+      let card = try XCTUnwrap(status(.failed(failure), lastSuccess: nil))
+      XCTAssertTrue(card.lines[0].contains("Start first import"))
+      XCTAssertFalse(card.lines[0].contains("Sync now"))
+    }
+
+    let deadline = now.addingTimeInterval(86_417)
+    let wait = SyncFailure(message: "Wait.", recovery: .waitAndRetry, retryAfter: deadline)
+    let card = try XCTUnwrap(status(.failed(wait), lastSuccess: nil))
+    let expected = deadline.formatted(Date.FormatStyle(date: .abbreviated, time: .standard,
+                                                       calendar: utc, timeZone: utc.timeZone))
+    XCTAssertTrue(card.lines[0].contains(expected), card.lines[0])
   }
 
   func testStaleCardExplainsBackgroundSync() throws {
@@ -122,18 +172,44 @@ final class SyncViewTests: XCTestCase {
     XCTAssertEqual(card.tone, .warning)
     XCTAssertTrue(card.title.hasPrefix("Last synced "), card.title)
     XCTAssertTrue(card.title.contains("5 hours ago"), card.title)
-    XCTAssertTrue(card.lines[0].contains("iOS decides when it runs"))
+    XCTAssertTrue(card.lines[0].contains("iOS schedules background checks"))
     let fresh = try XCTUnwrap(status(.idle, lastSuccess: now.addingTimeInterval(-3 * 3600)))
     XCTAssertEqual(fresh.title, "Up to date")
   }
 
+  func testHealthSummaryDistinguishesServiceAvailabilityAndPendingAndDeniedAccess() throws {
+    let failure = SyncFailure(message: "Review access", recovery: .health)
+    let statuses: [(HealthWriteAccessStatus, HealthAccessSummary, String)] = [
+      (.unavailable, .unavailable, "Apple Health is unavailable"),
+      (.notDetermined, .notSetUp, "Set up Apple Health"),
+      (.sharingDenied, .denied, "Apple Health access is off")
+    ]
+    for (permission, summary, title) in statuses {
+      let health = HealthAccessSummary(HealthWritePermission.defaultWritePermissions(statuses: [
+        .insulinDelivery: permission, .dietaryCarbohydrates: permission
+      ]))
+      XCTAssertEqual(health, summary)
+      let result = try XCTUnwrap(status(.failed(failure), lastSuccess: now, health: health))
+      XCTAssertEqual(result.title, title)
+      XCTAssertEqual(result.action, .reviewHealth)
+    }
+    XCTAssertEqual(HealthAccessSummary(HealthWritePermission.defaultWritePermissions(statuses: [
+      .insulinDelivery: .sharingAuthorized, .dietaryCarbohydrates: .sharingDenied
+    ])), .carbohydratesOff)
+    XCTAssertEqual(HealthAccessSummary(HealthWritePermission.defaultWritePermissions(statuses: [
+      .insulinDelivery: .sharingDenied, .dietaryCarbohydrates: .sharingAuthorized
+    ])), .insulinOff)
+  }
+
   func testHealthSummaryNamesWhatIsOff() {
-    XCTAssertEqual(HealthAccessSummary.allowed.chipTitle, "Apple Health")
+    XCTAssertEqual(HealthAccessSummary.allowed.statusTitle, "Apple Health")
+    XCTAssertEqual(HealthAccessSummary.notSetUp.statusTitle, "Apple Health not set up")
+    XCTAssertEqual(HealthAccessSummary.unavailable.statusTitle, "Apple Health unavailable")
     XCTAssertEqual(HealthAccessSummary.allowed.settingsValue, "Insulin and carbs allowed")
-    let carbsOff = HealthAccessSummary(insulinAllowed: true, carbohydratesAllowed: false)
-    XCTAssertEqual(carbsOff.chipTitle, "Carbs off")
+    let carbsOff = HealthAccessSummary.carbohydratesOff
+    XCTAssertEqual(carbsOff.statusTitle, "Carbs off")
     XCTAssertEqual(carbsOff.settingsValue, "Carbs off")
-    XCTAssertEqual(HealthAccessSummary(insulinAllowed: false, carbohydratesAllowed: false).settingsValue, "Not allowed")
+    XCTAssertEqual(HealthAccessSummary.denied.settingsValue, "Not allowed")
   }
 
   func testConsecutiveNothingNewRunsFoldIntoOneHistoryRow() {
@@ -149,10 +225,14 @@ final class SyncViewTests: XCTestCase {
     let single = run(120, returned: 0, saved: 0)
     let earlier = run(150, returned: 2, saved: 2)
     let entries = RecentSyncEntry.entries(for: [saved, quietA, quietB, earlier, single])
-    XCTAssertEqual(entries, [.run(saved), .quiet([quietA, quietB]), .run(earlier), .run(single)])
+    XCTAssertEqual(entries, [.run(saved), .quiet(newest: quietA, oldest: quietB.date, count: 2), .run(earlier), .run(single)])
     XCTAssertEqual(entries[1].newest, quietA)
     XCTAssertEqual(saved.retrievalSummary, "3 received")
     XCTAssertNil(quietA.retrievalSummary)
+    XCTAssertEqual(RecentSyncEntry.entries(for: [quietA, quietB, single]),
+                   [.quiet(newest: quietA, oldest: single.date, count: 3)])
+    XCTAssertEqual(run(1, returned: 4, saved: 3).retrievalSummary, "4 received · 1 duplicate skipped")
+    XCTAssertEqual(run(1, returned: 3, saved: 0).summary, "Only duplicates received")
   }
 
   func testHistoryRowsUseShortPartialAndFailureSummaries() {
@@ -176,10 +256,11 @@ final class SyncViewTests: XCTestCase {
     XCTAssertEqual(fromNow.title, "Ready for new records")
     XCTAssertEqual(fromNow.lines, [
       "Setup is done. You chose to start from now, so there was nothing to copy yet.",
-      "PumpSync checks in the background and each time you open it."
+      "PumpSync can check for new records when you open it and when iOS allows a background sync."
     ])
     XCTAssertEqual(fromNow.tone, .success)
     XCTAssertFalse(fromNow.showsDependencies)
+    XCTAssertEqual(fromNow.announcement, "Ready for new records. " + fromNow.lines.joined(separator: " "))
     let week = try XCTUnwrap(SyncHomeStatus.make(state: .idle, lastSuccess: now, health: .allowed, now: now,
                                                  calendar: utc, nothingSavedYet: .pastWeek))
     XCTAssertEqual(week.lines.first, "Setup is done. Tandem had no records to copy yet.")

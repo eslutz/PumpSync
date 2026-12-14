@@ -1,17 +1,20 @@
 import Foundation
 
-struct TandemCredentials: Codable, Equatable {
+/// Standard string interpolation, debug printing and dump should identify
+/// the value without walking its sign-in or health fields. Explicit encoders
+/// for the Keychain and the sign-in request remain separate.
+protocol RedactedValue: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {}
+
+extension RedactedValue {
+  var description: String { "\(Self.self)([redacted])" }
+  var debugDescription: String { description }
+  var customMirror: Mirror { Mirror(self, children: [:]) }
+}
+
+struct TandemCredentials: Decodable, Equatable, Sendable, RedactedValue {
   var username: String
   var password: String
   var region: String
-
-  var redactedUsername: String {
-    guard let atIndex = username.firstIndex(of: "@") else {
-      return username.isEmpty ? "" : "\(username.prefix(2))..."
-    }
-
-    return "\(username[..<atIndex])@..."
-  }
 }
 
 enum TandemRegion: String, CaseIterable, Identifiable {
@@ -19,6 +22,8 @@ enum TandemRegion: String, CaseIterable, Identifiable {
   case eu = "eu"
 
   var id: String { rawValue }
+
+  var shortTitle: String { rawValue.uppercased() }
 
   var title: String {
     switch self {

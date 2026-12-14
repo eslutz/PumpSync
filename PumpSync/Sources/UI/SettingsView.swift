@@ -11,10 +11,6 @@ struct SettingsView: View {
   @Binding var routes: [SettingsRoute]
 
   var body: some View {
-    pages.environment(\.settingsPageRoutes, $routes)
-  }
-
-  @ViewBuilder private var pages: some View {
     if layout.showsSettingsSplit {
       SettingsSplitView(selection: $selection, routes: $routes)
     } else {
@@ -173,7 +169,7 @@ private struct SettingsList: View {
 
       Section {
         PageLink(page: .concentration) {
-          let title = services.insulinConcentrationStore.concentration.title
+          let title = services.insulinConcentrationStore.concentration?.title ?? String(localized: "Not set")
           if selectedPage == .concentration {
             // Inherit the native row foreground for both the label and value.
             HStack {
@@ -197,10 +193,11 @@ private struct SettingsList: View {
           }
         } label: {
           Label("Show history for", systemImage: "clock.arrow.circlepath")
+            .modifier(AdaptiveRowLabel())
             .fixedSize(horizontal: false, vertical: true)
         }
         .pickerStyle(.menu)
-        .accessibilityValue(Text(syncHistoryRange.title))
+        // The native picker already announces its selection in a Form.
         .accessibilityIdentifier("SyncHistoryRangePicker")
       } header: {
         Text("Imports")
@@ -224,7 +221,7 @@ private struct SettingsList: View {
         Text("Help")
           .foregroundStyle(Color.secondaryText)
       } footer: {
-        Text(verbatim: "PumpSync \(Self.version)")
+        Text(verbatim: "PumpSync \(AppBundleInfo.current.versionAndBuild)")
           .foregroundStyle(Color.secondaryText)
           .frame(maxWidth: .infinity)
           .padding(.top, 8)
@@ -233,22 +230,16 @@ private struct SettingsList: View {
     }
 
     private var tandemValue: String {
-      guard let username = services.credentialStore.redactedUsername else { return String(localized: "Not connected") }
-      guard let region = services.credentialStore.region else { return username }
-      return "\(username) · \(region.rawValue.uppercased())"
+      let store = services.credentialStore
+      if !store.ownershipAvailable { return String(localized: "Unavailable") }
+      guard store.hasStoredCredentials else { return String(localized: "Not connected") }
+      guard store.hasValidatedCredentials else { return String(localized: "Sign-in needed") }
+      guard let region = store.region else { return String(localized: "Connected") }
+      return String(localized: "Connected · \(region.shortTitle)")
     }
 
     private var healthValue: String {
-      let permissions = services.healthKitService.writePermissions
-      if !permissions.isEmpty && permissions.allSatisfy({ $0.status == .unavailable }) { return String(localized: "Unavailable") }
-      if permissions.allSatisfy({ $0.status == .notDetermined }) { return String(localized: "Not set up") }
-      return HealthAccessSummary(permissions).settingsValue
-    }
-
-    static var version: String {
-      let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-      let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
-      return "\(version) (\(build))"
+      HealthAccessSummary(services.healthKitService.writePermissions).settingsValue
     }
   }
 }
@@ -270,7 +261,6 @@ private struct PageLink<Label: View>: View {
 }
 
 extension EnvironmentValues {
-  @Entry var settingsPageRoutes: Binding<[SettingsRoute]> = .constant([])
   /// True in the split view's list, where Settings rows select a page rather than push one.
   @Entry fileprivate var settingsRowsSelectPages = false
 }
@@ -298,5 +288,6 @@ private struct SettingsRow: View {
     } icon: {
       Image(systemName: systemImage)
     }
+    .modifier(AdaptiveRowLabel())
   }
 }

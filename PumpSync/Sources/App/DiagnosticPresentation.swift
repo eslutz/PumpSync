@@ -26,7 +26,9 @@ enum DiagnosticPresentation {
     guard let attempt = entry.syncAttempt else {
       if let preview = importPreview(for: entry) {
         if preview.status == .ready, let count = preview.recordCount {
-          return String(localized: "Preview ready · \(count) records available")
+          return count == 1
+            ? String(localized: "Preview ready · 1 record available")
+            : String(localized: "Preview ready · \(count, format: .number) records available")
         }
         return switch preview.status {
         case .idle: String(localized: "Preview is not loaded.")
@@ -42,21 +44,31 @@ enum DiagnosticPresentation {
       return DiagnosticsRedactor.redacted(message)
     }
     guard let returned = attempt.returnedCount else { return reason(for: attempt) ?? "Counts not recorded for this stage." }
-    var parts = [String(localized: "\(returned) records received"), attempt.importedCount.map { String(localized: "\($0) samples saved") } ?? String(localized: "Saved count unavailable")]
-    if let skipped = attempt.permissionSkippedCount, skipped > 0 { parts.append("\(skipped) awaiting Health access") }
+    return counts(returned: returned, imported: attempt.importedCount, skipped: attempt.permissionSkippedCount)
+  }
+
+  static func counts(returned: Int?, imported: Int?, skipped: Int?) -> String {
+    let received = returned.map {
+      $0 == 1 ? String(localized: "1 record received") : String(localized: "\($0, format: .number) records received")
+    } ?? String(localized: "Received count unavailable")
+    let saved = imported.map {
+      $0 == 1 ? String(localized: "1 sample saved") : String(localized: "\($0, format: .number) samples saved")
+    } ?? String(localized: "Saved count unavailable")
+    var parts = [received, saved]
+    if let skipped, skipped > 0 { parts.append(String(localized: "\(skipped, format: .number) awaiting Apple Health access")) }
     return parts.joined(separator: " · ")
   }
 
   static func reason(for attempt: SyncAttempt) -> String? {
     switch attempt.reason {
     case .completed, .none: return nil
-    case .fresh: return String(localized: "The last successful sync is recent; no download was needed.")
+    case .fresh: return String(localized: "A recent sync succeeded. No download was needed.")
     case .credentials: return String(localized: "Save and validate your Tandem account in Settings.")
     case .healthPermission: return String(localized: "Allow PumpSync to write to Apple Health, then sync again.")
     case .unverifiedSource: return String(localized: "The source could not be verified. No new samples were submitted.")
     case .rateLimited: return String(localized: "Tandem asked PumpSync to wait before trying again.")
     case .executionLeaseExpired: return String(localized: "iOS ended the available background time. Open PumpSync to try again.")
-    case .awaitingSetup: return String(localized: "Confirm your insulin concentration in PumpSync to start the first import.")
+    case .awaitingSetup: return String(localized: "Finish setup and tap Start first import on the Sync tab.")
     case .canceled: return String(localized: "The sync was canceled.")
     case .contextReplaced: return String(localized: "The account or connection changed during this sync.")
     case .requestFailed: return String(localized: "The request failed. Open Log details for the retained record.")
@@ -107,20 +119,31 @@ enum DiagnosticPresentation {
     date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
   }
 
+  /// Rebuild the existing support format from the same fields the detail screen shows.
+  /// A text-only event from an older installation still exports its redacted message.
+  private static func exportDetails(for entry: DiagnosticEntry) -> String {
+    if let attempt = entry.syncAttempt { return SyncAttemptStore.description(attempt) }
+    guard let preview = entry.importPreview else { return entry.message ?? "" }
+    var details = "purpose=real state=\(preview.status.rawValue)"
+    if let source = preview.source { details += " source=\(source.rawValue)" }
+    if let count = preview.recordCount { details += " count=\(count)" }
+    if preview.status == .failed { details += " reason=previewUnavailable" }
+    return details
+  }
+
   static func export(_ entry: DiagnosticEntry) -> String {
     DiagnosticsRedactor.redacted([
       exactTime(entry.timestamp), entry.source.rawValue, entry.severity.rawValue,
       title(for: entry),
-      entry.syncAttempt.map(SyncAttemptStore.description) ?? entry.message ?? ""
+      exportDetails(for: entry)
     ].filter { !$0.isEmpty }.joined(separator: " | "))
   }
 
   static func export(_ entry: NativeDiagnosticEntry) -> String {
-    let report = entry.report.flatMap { (try? JSONSerialization.jsonObject(with: Data($0.json.utf8))).map { NativeDiagnosticReport.make(from: $0) } }
-    return DiagnosticsRedactor.redacted([
+    DiagnosticsRedactor.redacted([
       exactTime(entry.timestamp), entry.kind.rawValue, entry.title,
       "App \(entry.appVersion) (\(entry.buildNumber))", entry.summary,
-      report?.json ?? "Legacy summary only; original payload was not retained."
+      entry.report?.exportJSON ?? "Only the summary of this earlier report is available."
     ].joined(separator: "\n"))
   }
 }
@@ -132,14 +155,6 @@ struct SyncHistoryPresentation {
   let imported: Int?
   let permissionSkipped: Int?
   let resetDescription: String?
-
-  var countsSummary: String? {
-    guard lastSuccess != nil else { return nil }
-    var parts = [returned.map { String(localized: "\($0) records received") } ?? String(localized: "Received count unavailable"),
-                 imported.map { String(localized: "\($0) samples saved") } ?? String(localized: "Saved count unavailable")]
-    if let permissionSkipped, permissionSkipped > 0 { parts.append("\(permissionSkipped) awaiting Health access") }
-    return parts.joined(separator: " · ")
-  }
 
   init(metadata: SyncMetadata, attempts: [SyncAttempt]) {
     lastAttempt = attempts.first { $0.historyScopeID == metadata.historyScopeID }?.startedAt ?? metadata.lastAttemptAt
@@ -156,6 +171,3 @@ struct SyncHistoryPresentation {
     }
   }
 }
-
-/// Retain supported numeric fields and validated metadata, never arbitrary strings
-/// or full crash payloads. JSON is lossless for these allowlisted fields only.

@@ -50,113 +50,90 @@ struct NativeDiagnosticEntry: Identifiable, Codable, Equatable, Sendable {
 @Observable
 final class NativeDiagnosticsStore {
   private static let defaultsKey = "native-diagnostics"
-  private static let maxEntries = 50
-
   private let defaults: UserDefaults
-  private let directory: URL?
-  private(set) var storageMessage: String?
-  private(set) var entries: [NativeDiagnosticEntry]
+  private var archive: NativeDiagnosticsArchive
+  @ObservationIgnored private var pending: Task<Void, Never>?
+  private var pendingClears = 0
+  private(set) var isLoading = false
+
+  var entries: [NativeDiagnosticEntry] { archive.entries }
+  // A clear revokes permission to display, copy or share reports before
+  // the queued disk write finishes. Preserve the archive for recovery.
+  var visibleEntries: [NativeDiagnosticEntry] {
+    guard pendingClears == 0, archive.recovery == nil else { return [] }
+    return archive.visibleEntries
+  }
+
+  var storageMessage: String? {
+    switch archive.recovery {
+    case .restore: String(localized: "Performance diagnostics are temporarily unavailable. Existing reports have been preserved.")
+    case .save: String(localized: "Performance diagnostics could not be saved. Existing reports have been preserved.")
+    case nil: nil
+    }
+  }
 
   init(defaults: UserDefaults = .standard, directory: URL? = nil) {
     self.defaults = defaults
-    self.directory = directory ?? (defaults === UserDefaults.standard
+    let location = directory ?? (defaults === UserDefaults.standard
       ? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("NativeDiagnostics", isDirectory: true) : nil)
-    entries = []
-    if let directory = self.directory, FileManager.default.fileExists(atPath: directory.appendingPathComponent("reports.json").path) {
-      do {
-        let data = try Data(contentsOf: directory.appendingPathComponent("reports.json"))
-        entries = try JSONDecoder().decode([NativeDiagnosticEntry].self, from: data).prefix(Self.maxEntries).map(Self.sanitized)
-      } catch {
-        storageMessage = "Performance diagnostics are temporarily unavailable. Existing reports have been preserved."
-        return
-      }
-    } else {
-      entries = Self.load(defaults: defaults).map(Self.sanitized)
+    archive = NativeDiagnosticsArchive(directory: location)
+    if location != nil || defaults.object(forKey: Self.defaultsKey) != nil {
+      isLoading = true
+      enqueue(.restore)
     }
-    save()
   }
 
-  private static func sanitized(_ entry: NativeDiagnosticEntry) -> NativeDiagnosticEntry {
-    let report = entry.report.flatMap { report in
-      (try? JSONSerialization.jsonObject(with: Data(report.json.utf8))).map { NativeDiagnosticReport.make(from: $0) }
-    }
-    return NativeDiagnosticEntry(id: entry.id, timestamp: entry.timestamp, kind: entry.kind,
-      title: entry.title, summary: entry.summary, appVersion: entry.appVersion, buildNumber: entry.buildNumber, report: report)
+  /// Capture the tail at the time of a support export. A later report need
+  /// not delay a share already requested by the person using the app.
+  func waitForPendingChanges() async {
+    await pending?.value
   }
 
   func reloadIfUnavailable() {
-    guard storageMessage != nil, let directory else { return }
-    if !FileManager.default.fileExists(atPath: directory.appendingPathComponent("reports.json").path) {
-      // Initial migration failed before creating a file. The in-memory/legacy
-      // entries are still authoritative and must be retried, not discarded.
-      storageMessage = nil
-      _ = save()
-      return
-    }
-    do {
-      let data = try Data(contentsOf: directory.appendingPathComponent("reports.json"))
-      let loaded = try JSONDecoder().decode([NativeDiagnosticEntry].self, from: data)
-      entries = loaded.prefix(Self.maxEntries).map(Self.sanitized)
-      storageMessage = nil
-    } catch { /* Preserve inaccessible or malformed reports for a later recovery. */ }
+    guard archive.recovery != nil else { return }
+    enqueue(.retry)
   }
 
-  func record(_ entry: NativeDiagnosticEntry) {
-    guard storageMessage == nil else { return }
-    let entry = Self.sanitized(entry)
-    guard entry.shouldShowInPerformanceLog else { return }
-    entries.insert(entry, at: 0)
-    if entries.count > Self.maxEntries {
-      entries.removeLast(entries.count - Self.maxEntries)
-    }
-    save()
+  func record(_ entry: NativeDiagnosticEntry) async {
+    await enqueue(.record(entry)).value
   }
 
   func clear() {
-    guard storageMessage == nil else { return }
-    let previous = entries
-    entries.removeAll()
-    if !save() { entries = previous }
+    pendingClears += 1
+    enqueue(.clear)
   }
 
+  /// MetricKit can deliver a report while the file is still loading.
+  /// Serialize changes before suspending, including clear and recovery.
   @discardableResult
-  private func save() -> Bool {
-    guard storageMessage == nil else { return false }
-    do {
-      let data = try JSONEncoder().encode(entries)
-      if var directory {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try directory.setResourceValues(values)
-        try data.write(to: directory.appendingPathComponent("reports.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        defaults.removeObject(forKey: Self.defaultsKey)
-      } else {
-        defaults.set(data, forKey: Self.defaultsKey)
+  private func enqueue(_ change: NativeDiagnosticsArchive.Change) -> Task<Void, Never> {
+    let previous = pending
+    let task = Task { [self] in
+      await previous?.value
+      let legacy: Data?
+      switch change {
+      case .restore, .retry:
+        // An unexpected preferences type must trigger recovery, not look like an empty store.
+        legacy = defaults.object(forKey: Self.defaultsKey).map { $0 as? Data ?? Data() }
+      case .record, .clear: legacy = nil
       }
-      return true
-    } catch {
-      storageMessage = "Performance diagnostics could not be saved. Existing reports have been preserved."
-      return false
+      let (updated, preferences) = await archive.applying(change, legacy: legacy)
+      switch preferences {
+      case .none: break
+      case .removeLegacy: defaults.removeObject(forKey: Self.defaultsKey)
+      case .store(let data): defaults.set(data, forKey: Self.defaultsKey)
+      }
+      archive = updated
+      if case .clear = change { pendingClears -= 1 }
+      isLoading = false
     }
+    pending = task
+    return task
   }
-
-  private static func load(defaults: UserDefaults) -> [NativeDiagnosticEntry] {
-    guard
-      let data = defaults.data(forKey: defaultsKey),
-      let entries = try? JSONDecoder().decode([NativeDiagnosticEntry].self, from: data)
-    else {
-      return []
-    }
-
-    return Array(entries.prefix(maxEntries))
-  }
-}
 
 #if DEBUG
-extension NativeDiagnosticsStore {
   func applyScreenshotEntries(_ entries: [NativeDiagnosticEntry]) {
-    self.entries = entries
+    archive.applyScreenshotEntries(entries)
   }
-}
 #endif
+}

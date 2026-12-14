@@ -25,6 +25,7 @@ final class SyncExecutionLease: Sendable {
 struct SyncIntent {
   let operationID: UUID
   let trigger: SyncTriggerReason
+  let startedAt: Date
   let context: ImportSessionSnapshot?
   let concentration: InsulinConcentration
   let initialRange: InitialImportRange
@@ -39,7 +40,7 @@ enum SyncBlockReason: Equatable {
 enum SyncDeferralReason: Equatable {
   case executionLeaseExpired
   case rateLimited
-  /// Setup hasn't confirmed the insulin concentration, so the first import waits.
+  /// The first import needs an explicit start. All imports require a readable concentration.
   case awaitingSetup
 }
 

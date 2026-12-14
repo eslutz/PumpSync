@@ -9,18 +9,21 @@ struct TwoPaneContainer<Leading: View, Trailing: View>: View {
   @ViewBuilder let trailing: Trailing
 
   var body: some View {
-    HStack(alignment: .top, spacing: layout.paneGap) {
-      leading
-        .frame(width: layout.paneWidth)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .accessibilitySortPriority(2)
-      trailing
-        .frame(width: layout.paneWidth)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .accessibilitySortPriority(1)
+    GeometryReader { proxy in
+      let panes = layout.panes(avoiding: proxy.verticalDivision())
+      HStack(alignment: .top, spacing: panes.gap) {
+        leading
+          .frame(width: panes.leading)
+          .frame(maxHeight: .infinity, alignment: .top)
+          .accessibilitySortPriority(2)
+        trailing
+          .frame(width: panes.trailing)
+          .frame(maxHeight: .infinity, alignment: .top)
+          .accessibilitySortPriority(1)
+      }
+      .accessibilityElement(children: .contain)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
-    .accessibilityElement(children: .contain)
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     // Each pane keeps a small inner margin of its own instead of the single column's centring margin, so inset
     // cards keep their rounded corners and line up with the pinned buttons.
     .contentMargins(.horizontal, LayoutMetrics.gutter, for: .scrollContent)
@@ -34,8 +37,6 @@ struct TwoPaneContainer<Leading: View, Trailing: View>: View {
 /// header sits in the left pane and the sections and actions in the right pane.
 struct SetupStepLayout<Header: View, Content: View, Actions: View>: View {
   @Environment(\.adaptiveLayout) private var layout
-  /// Space above the header in a single column, where it scrolls with the form.
-  var headerTopPadding: CGFloat = 16
   @ViewBuilder let header: Header
   @ViewBuilder let content: Content
   @ViewBuilder let actions: Actions
@@ -51,17 +52,18 @@ struct SetupStepLayout<Header: View, Content: View, Actions: View>: View {
         }
       } trailing: {
         Form { content }
+          .contentMargins(.top, 24, for: .scrollContent)
           .setupActions(maximumWidth: layout.paneWidth) { actions }
       }
     } else {
       Form {
         Section {
-          header
-            .padding(.top, headerTopPadding)
-            .setupBareRow()
+          header.setupBareRow()
         }
         content
       }
+      .contentMargins(.top, 8, for: .scrollContent)
+      .listSectionSpacing(.compact)
       .setupActions { actions }
     }
   }

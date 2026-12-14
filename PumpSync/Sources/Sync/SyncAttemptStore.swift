@@ -52,43 +52,35 @@ struct SyncAttempt: Codable, Equatable {
   var lastObservedAt: Date? = nil
   var interruptionDetectedAt: Date? = nil
   var protectedDataAvailable: Bool? = nil
-}
 
-extension SyncAttempt {
-  private enum CodingKeys: String, CodingKey {
-    case retrievedWindow, duplicateCount, failureKind
-    case operationID, trigger, startedAt, stage, outcome, reason, durationSeconds, historyScopeID, completedAt, returnedCount, importedCount, permissionSkippedCount, importCheckpoint, lastObservedAt, interruptionDetectedAt, protectedDataAvailable
-  }
-
-  init(from decoder: Decoder) throws {
-    let values = try decoder.container(keyedBy: CodingKeys.self)
-    protectedDataAvailable = try values.decodeIfPresent(Bool.self, forKey: .protectedDataAvailable)
-    importCheckpoint = try values.decodeIfPresent(SyncImportCheckpoint.self, forKey: .importCheckpoint)
-    lastObservedAt = try values.decodeIfPresent(Date.self, forKey: .lastObservedAt)
-    interruptionDetectedAt = try values.decodeIfPresent(Date.self, forKey: .interruptionDetectedAt)
-    historyScopeID = try values.decodeIfPresent(UUID.self, forKey: .historyScopeID)
-    completedAt = try values.decodeIfPresent(Date.self, forKey: .completedAt)
-    returnedCount = try values.decodeIfPresent(Int.self, forKey: .returnedCount)
-    retrievedWindow = try values.decodeIfPresent(DateInterval.self, forKey: .retrievedWindow)
-    duplicateCount = try values.decodeIfPresent(Int.self, forKey: .duplicateCount)
-    failureKind = try values.decodeIfPresent(SyncFailureKind.self, forKey: .failureKind)
-    importedCount = try values.decodeIfPresent(Int.self, forKey: .importedCount)
-    permissionSkippedCount = try values.decodeIfPresent(Int.self, forKey: .permissionSkippedCount)
-    operationID = try values.decode(UUID.self, forKey: .operationID)
-    trigger = try values.decode(SyncTriggerReason.self, forKey: .trigger)
-    startedAt = try values.decode(Date.self, forKey: .startedAt)
-    stage = try values.decode(SyncAttemptStage.self, forKey: .stage)
-    outcome = try values.decodeIfPresent(SyncAttemptOutcome.self, forKey: .outcome)
-    reason = try values.decodeIfPresent(SyncAttemptReason.self, forKey: .reason)
-    durationSeconds = try values.decodeIfPresent(TimeInterval.self, forKey: .durationSeconds)
+  /// Both Duration and the whole-second support log need a representable value.
+  /// A damaged optional field should not make the rest of the attempt unreadable.
+  var validDurationSeconds: TimeInterval? {
+    guard let durationSeconds, durationSeconds >= 0, durationSeconds < Double(Int.max) else { return nil }
+    return durationSeconds
   }
 }
 
 @MainActor
 @Observable
 final class SyncAttemptStore {
-  private struct State: Codable { var history: [SyncAttempt] = []; var active: SyncAttempt? }
-  private static let key = "sync-attempt-history-v1"
+  private struct State: Codable {
+    let history: [SyncAttempt]
+    let active: SyncAttempt?
+
+    init(history: [SyncAttempt] = []) {
+      self.history = history
+      active = nil
+    }
+
+    init(from decoder: Decoder) throws {
+      let values = try decoder.container(keyedBy: CodingKeys.self)
+      history = try values.decode([StoredDiagnostic<SyncAttempt>].self, forKey: .history).compactMap(\.value)
+      // Earlier releases stored the active operation alongside completed history.
+      active = try? values.decodeIfPresent(SyncAttempt.self, forKey: .active)
+    }
+  }
+
   static let retentionDays = 30
 
   private static func retainedHistory(_ history: [SyncAttempt], now: Date) -> [SyncAttempt] {
@@ -97,21 +89,27 @@ final class SyncAttemptStore {
     else { return history }
     return history.filter { ($0.completedAt ?? $0.startedAt) >= cutoff }
   }
-  private let defaults: UserDefaults
+  private let defaults: any AppRecordStorage
   private let diagnostics: DiagnosticsLogStore?
   private(set) var history: [SyncAttempt]
   private(set) var active: SyncAttempt?
 
-  init(defaults: UserDefaults = .standard, diagnostics: DiagnosticsLogStore? = nil, now: Date = Date()) {
+  init(defaults: any AppRecordStorage, diagnostics: DiagnosticsLogStore? = nil, now: Date = Date()) {
     self.defaults = defaults
     self.diagnostics = diagnostics
-    let state = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(State.self, from: $0) } ?? State()
+    let state = defaults.data(forKey: .history).flatMap { try? JSONDecoder().decode(State.self, from: $0) } ?? State()
     history = Self.retainedHistory(state.history, now: now)
-    active = state.active
-    if let interrupted = active {
-      finish(operationID: interrupted.operationID, outcome: .interrupted, reason: .processInterrupted, at: now)
-    } else if history.count != state.history.count {
-      persist()
+    let checkpoint = defaults.data(forKey: .active)
+    let pending = checkpoint.flatMap { try? JSONDecoder().decode(SyncAttempt.self, from: $0) } ?? state.active
+    // A process can exit after saving the outcome but before removing its
+    // checkpoint. A recorded outcome always wins over a stale checkpoint.
+    if let pending, pending.outcome == nil, !state.history.contains(where: { $0.operationID == pending.operationID }) {
+      active = pending
+      finish(operationID: pending.operationID, outcome: .interrupted, reason: .processInterrupted, at: now)
+    } else if history.count != state.history.count || state.active != nil {
+      persistHistory()
+    } else if checkpoint != nil {
+      defaults.removeObject(forKey: .active)
     }
   }
 
@@ -143,7 +141,7 @@ final class SyncAttemptStore {
     active?.returnedCount = returned
     active?.retrievedWindow = window
     active?.duplicateCount = duplicates
-    persist()
+    persistActive()
   }
 
   func recordCounts(operationID: UUID, returned: Int, imported: Int?, permissionSkipped: Int?) {
@@ -151,13 +149,13 @@ final class SyncAttemptStore {
     active?.returnedCount = returned
     active?.importedCount = imported
     active?.permissionSkippedCount = permissionSkipped
-    persist()
+    persistActive()
   }
 
   func recordFailureKind(operationID: UUID, kind: SyncFailureKind) {
     guard active?.operationID == operationID else { return }
     active?.failureKind = kind
-    persist()
+    persistActive()
   }
 
   func finish(operationID: UUID, outcome: SyncAttemptOutcome, reason: SyncAttemptReason, at: Date = Date()) {
@@ -177,7 +175,7 @@ final class SyncAttemptStore {
     history.insert(attempt, at: 0)
     history = Self.retainedHistory(history, now: at)
     active = nil
-    persist()
+    persistHistory()
     log(attempt)
   }
 
@@ -203,15 +201,46 @@ final class SyncAttemptStore {
     }
   }
 
-  private func persistAndLog() { persist(); if let active { log(active) } }
-  private func persist() {
-    if let data = try? JSONEncoder().encode(State(history: history, active: active)) { defaults.set(data, forKey: Self.key) }
+  private func persistAndLog() {
+    persistActive()
+    if let active { log(active) }
   }
+
+  // Avoid encoding 30 days of history at every progress and Health checkpoint.
+  private func persistActive() {
+    guard let active, let data = try? JSONEncoder().encode(active) else { return }
+    defaults.set(data, forKey: .active)
+  }
+
+  private func persistHistory() {
+    guard let data = try? JSONEncoder().encode(State(history: history)) else { return }
+    defaults.set(data, forKey: .history)
+    defaults.removeObject(forKey: .active)
+  }
+
   private func log(_ attempt: SyncAttempt) {
-    diagnostics?.record(source: .sync, title: "Owned sync attempt", message: Self.description(attempt), syncAttempt: attempt)
+    diagnostics?.record(source: .sync, title: "Owned sync attempt", syncAttempt: attempt)
   }
+
   nonisolated static func description(_ attempt: SyncAttempt) -> String {
-    let description = "operation=\(attempt.operationID) startedAt=\(ISO8601DateFormatter().string(from: attempt.startedAt)) trigger=\(attempt.trigger.rawValue) stage=\(attempt.stage.rawValue) outcome=\(attempt.outcome?.rawValue ?? "active") reason=\(attempt.reason?.description ?? "inProgress") durationSeconds=\(attempt.durationSeconds.map { String(Int($0)) } ?? (attempt.outcome == .interrupted ? "unknown" : "pending")) protectedDataAvailable=\(attempt.protectedDataAvailable.map(String.init) ?? "unavailable") checkpoint=\(attempt.importCheckpoint?.rawValue ?? "unavailable") lastObservedAt=\(attempt.lastObservedAt.map { ISO8601DateFormatter().string(from: $0) } ?? "unavailable") interruptionDetectedAt=\(attempt.interruptionDetectedAt.map { ISO8601DateFormatter().string(from: $0) } ?? "unavailable") completedAt=\(attempt.completedAt.map { ISO8601DateFormatter().string(from: $0) } ?? "unavailable") scope=\(attempt.historyScopeID?.uuidString ?? "unrecorded") returned=\(attempt.returnedCount.map(String.init) ?? "unavailable") imported=\(attempt.importedCount.map(String.init) ?? "unavailable") permissionSkipped=\(attempt.permissionSkippedCount.map(String.init) ?? "unavailable")"
-    return description
+    let duration = attempt.validDurationSeconds.map { String(Int($0)) }
+    return [
+      "operation=\(attempt.operationID)",
+      "startedAt=\(attempt.startedAt.formatted(.iso8601))",
+      "trigger=\(attempt.trigger.rawValue)",
+      "stage=\(attempt.stage.rawValue)",
+      "outcome=\(attempt.outcome?.rawValue ?? "active")",
+      "reason=\(attempt.reason?.description ?? "inProgress")",
+      "durationSeconds=\(duration ?? (attempt.outcome == nil ? "pending" : "unknown"))",
+      "protectedDataAvailable=\(attempt.protectedDataAvailable.map(String.init) ?? "unavailable")",
+      "checkpoint=\(attempt.importCheckpoint?.rawValue ?? "unavailable")",
+      "lastObservedAt=\(attempt.lastObservedAt?.formatted(.iso8601) ?? "unavailable")",
+      "interruptionDetectedAt=\(attempt.interruptionDetectedAt?.formatted(.iso8601) ?? "unavailable")",
+      "completedAt=\(attempt.completedAt?.formatted(.iso8601) ?? "unavailable")",
+      "scope=\(attempt.historyScopeID?.uuidString ?? "unrecorded")",
+      "returned=\(attempt.returnedCount.map(String.init) ?? "unavailable")",
+      "imported=\(attempt.importedCount.map(String.init) ?? "unavailable")",
+      "permissionSkipped=\(attempt.permissionSkippedCount.map(String.init) ?? "unavailable")"
+    ].joined(separator: " ")
   }
 }

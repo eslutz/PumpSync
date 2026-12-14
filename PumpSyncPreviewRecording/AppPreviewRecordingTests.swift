@@ -6,13 +6,13 @@ import XCTest
 @MainActor
 final class AppPreviewRecordingTests: XCTestCase {
   private var events: [[String: Any]] = []
-  private var app: XCUIApplication!
+  private lazy var app = XCUIApplication()
   /// The landscape screen, logged in place of the app window when the window is resizable.
   private var landscapeScreen: CGRect?
 
   override func setUpWithError() throws {
     continueAfterFailure = false
-    try XCTSkipUnless(eventsPath != nil, "Runs only from Scripts/ios/record-app-previews.sh")
+    try XCTSkipUnless(eventsPath?.isEmpty == false, "Runs only from Scripts/ios/record-app-previews.sh")
   }
 
   nonisolated private var eventsPath: String? {
@@ -30,7 +30,6 @@ final class AppPreviewRecordingTests: XCTestCase {
 
   func testRecordAppPreviewStory() throws {
     XCUIDevice.shared.orientation = orientation
-    app = XCUIApplication()
     // health-setup leaves Apple Health access undetermined, so setup shows its Health step.
     // Allowing it there grants synthetic access; the system sheet never opens.
     app.launchArguments = ["--pumpsync-screenshot-mode", "--pumpsync-app-preview", "--pumpsync-screenshot-new-account",
@@ -47,7 +46,7 @@ final class AppPreviewRecordingTests: XCTestCase {
     tap(getStarted, "getStarted")
 
     // Connect Tandem
-    let username = app.textFields["Tandem username"]
+    let username = app.textFields["TandemSourceEmailField"]
     XCTAssertTrue(username.waitForExistence(timeout: 5))
     mark("connect")
     hold(0.6)
@@ -65,13 +64,13 @@ final class AppPreviewRecordingTests: XCTestCase {
     // Health access, then insulin concentration
     let health = app.buttons["AllowHealthAccessButton"]
     let confirm = app.buttons["ConfirmConcentrationButton"]
-    XCTAssertTrue(waitForEither(health, confirm, timeout: 10))
+    // The setup storyboard requires both the permission step and its tap.
+    // Stop this take before it can replace a complete recording.
     dismissPasswordPrompt()
-    if health.exists && health.isHittable {
-      mark("health")
-      hold(1.0)
-      tap(health, "allowHealth")
-    }
+    XCTAssertTrue(waitUntilHittable(health, timeout: 10), "Missing the Apple Health setup step")
+    mark("health")
+    hold(1.0)
+    tap(health, "allowHealth")
     XCTAssertTrue(waitUntilHittable(confirm, timeout: 15))
     mark("concentration")
     hold(1.2)
@@ -115,7 +114,8 @@ final class AppPreviewRecordingTests: XCTestCase {
     XCTAssertTrue(app.navigationBars["Sync details"].waitForExistence(timeout: 10))
     mark("details")
     let saved = app.staticTexts["SyncSamplesSaved"]
-    if saved.exists { frame(saved, "savedCount") }
+    XCTAssertTrue(saved.waitForExistence(timeout: 5), "Missing the saved count in Sync details")
+    frame(saved, "savedCount")
     hold(2.0)
     // Drag on the app itself: resolving the details list first took about 27 seconds of static footage.
     mark("detailsScroll")
@@ -154,7 +154,6 @@ final class AppPreviewRecordingTests: XCTestCase {
   /// Left is left out: in a single-window take it sent the window into Slide Over, not the left half.
   func testRecordMultitaskingStory() throws {
     XCUIDevice.shared.orientation = .landscapeLeft
-    app = XCUIApplication()
     app.launchArguments = ["--pumpsync-screenshot-mode", "--pumpsync-screenshot-recent-syncs"]
     app.launchEnvironment["PUMPSYNC_SCREENSHOT_MODE"] = "1"
     app.launch()
@@ -297,20 +296,11 @@ final class AppPreviewRecordingTests: XCTestCase {
 
   private func hold(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
 
-  private func waitForEither(_ a: XCUIElement, _ b: XCUIElement, timeout: Double) -> Bool {
-    let deadline = Date().addingTimeInterval(timeout)
-    while Date() < deadline {
-      if a.exists || b.exists { return true }
-      Thread.sleep(forTimeInterval: 0.1)
-    }
-    return false
-  }
-
   /// Types once the field has focus. A fresh simulator shows a one-time "slide to type" tip
   /// over the keyboard that takes focus from the field, so dismiss it and tap again.
   private func type(_ text: String, into field: XCUIElement) {
     for _ in 0..<3 {
-      for surface in [app!, XCUIApplication(bundleIdentifier: "com.apple.springboard")] {
+      for surface in [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")] {
         let tip = surface.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "sliding your finger across the letters")).firstMatch
         if tip.exists, surface.buttons["Continue"].exists { surface.buttons["Continue"].tap() }
       }
@@ -366,7 +356,11 @@ final class AppPreviewRecordingTests: XCTestCase {
       "window": [window.width, window.height],
       "events": events
     ]
-    guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) else { return }
-    try? data.write(to: URL(fileURLWithPath: eventsPath))
+    do {
+      let data = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+      try data.write(to: URL(fileURLWithPath: eventsPath), options: .atomic)
+    } catch {
+      XCTFail("Could not save the preview event log. \(error.localizedDescription)")
+    }
   }
 }

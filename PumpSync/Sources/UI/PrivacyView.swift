@@ -4,15 +4,15 @@ struct DataHandlingView: View {
   var body: some View {
     Form {
       Section {
-        DataHandlingRow(
+        GuideRow(
           title: "Stored on this device",
-          detail: "Your sign-in stays in this device’s Keychain until you remove it.",
+          detail: "Keychain stores your email and password until you disconnect.",
           systemImage: "key"
         )
 
-        DataHandlingRow(
+        GuideRow(
           title: "Shared with Tandem",
-          detail: "PumpSync sends your sign-in directly to Tandem to connect your account, sync, or inspect records.",
+          detail: "PumpSync signs in to get your records. When you connect, both US and EU servers may receive your email and password.",
           systemImage: "lock.shield"
         )
       } header: {
@@ -23,15 +23,15 @@ struct DataHandlingView: View {
       .headerProminence(.increased)
 
       Section {
-        DataHandlingRow(
+        GuideRow(
           title: "Processed on this device",
-          detail: "Pump records are processed on this device. Apple Health keeps the records you import.",
+          detail: "PumpSync encrypts your insulin concentration and sync history. The key stays on this device. Imports go to Apple Health.",
           systemImage: "externaldrive.badge.checkmark"
         )
 
-        DataHandlingRow(
+        GuideRow(
           title: "Duplicate prevention",
-          detail: "PumpSync keeps a local record of imports to skip duplicates.",
+          detail: "PumpSync remembers past imports on this device even after you disconnect Tandem.",
           systemImage: "checkmark.seal"
         )
       } header: {
@@ -49,29 +49,5 @@ struct DataHandlingView: View {
     .textCase(nil)
     .navigationTitle("Data and privacy")
     .navigationBarTitleDisplayMode(.inline)
-  }
-}
-
-private struct DataHandlingRow: View {
-  let title: String
-  let detail: String
-  let systemImage: String
-
-  var body: some View {
-    Label {
-      VStack(alignment: .leading, spacing: 4) {
-        Text(title)
-          .font(.headline)
-          .foregroundStyle(.primary)
-
-        Text(detail)
-          .font(.body)
-          .foregroundStyle(.primary)
-      }
-      .fixedSize(horizontal: false, vertical: true)
-    } icon: {
-      Image(systemName: systemImage).foregroundStyle(.tint)
-    }
-    .padding(.vertical, 6)
   }
 }

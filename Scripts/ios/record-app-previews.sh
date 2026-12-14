@@ -28,13 +28,12 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORK_DIR="${WORK_DIR:-/tmp/PumpSync-App-Previews}"
 OUTPUT_DIR="${OUTPUT_DIR:-${ROOT_DIR}/TestResults/app-previews/raw}"
-DERIVED_DATA="${WORK_DIR}/DerivedData"
 TEST_CLASS="PumpSyncPreviewRecording/AppPreviewRecordingTests"
 PREVIEW_IPAD="iPad Pro 13-inch (M5) App Previews"
-IPAD_WINDOWING_KEYS=(SBMedusaMultitaskingEnabled SBChamoisWindowingEnabled)
-restore_ipad_udid=""
-restore_ipad_settings=""
+# shellcheck source=Scripts/ios/capture-session.sh
+source "${ROOT_DIR}/Scripts/ios/capture-session.sh"
 recorder=""
+take=""
 
 # Prints the UDID of the dedicated multitasking simulator, creating it on the newest runtime.
 preview_ipad_udid() {
@@ -42,11 +41,14 @@ preview_ipad_udid() {
 import json, subprocess, sys
 name, device_name = sys.argv[1], sys.argv[2]
 data = json.load(sys.stdin)
+device_type = next(t for t in data["devicetypes"] if t["name"] == device_name)
 for devices in data["devices"].values():
     for d in devices:
         if d["name"] == name and d.get("isAvailable"):
-            print(d["udid"]); sys.exit()
-device_type = next(t for t in data["devicetypes"] if t["name"] == device_name)
+            if d["deviceTypeIdentifier"] != device_type["identifier"]:
+                sys.exit("Dedicated App Previews simulator has the wrong device type.")
+            print(d["udid"])
+            sys.exit()
 runtimes = [r for r in data["runtimes"] if r.get("platform") == "iOS" and r.get("isAvailable")
             and any(s["identifier"] == device_type["identifier"] for s in r.get("supportedDeviceTypes", []))]
 runtime = max(runtimes, key=lambda r: [int(p) for p in r["version"].split(".")])
@@ -76,66 +78,16 @@ arrange_preview_ipad() {
   xcrun simctl bootstatus "${udid}" -b >&2
 }
 
-# Read both preferences together so a simctl error cannot be mistaken for an unset key.
-read_ipad_windowing() {
-  xcrun simctl spawn "$1" defaults export com.apple.springboard - | python3 -c '
-import plistlib, sys
-
-prefs = plistlib.loads(sys.stdin.buffer.read())
-values = []
-for key in sys.argv[1:]:
-    if key not in prefs:
-        values.append("unset")
-    elif isinstance(prefs[key], bool):
-        values.append(str(int(prefs[key])))
-    else:
-        sys.exit(f"Unexpected value type for SpringBoard setting {key}; expected a Boolean.")
-print(" ".join(values))
-' "${IPAD_WINDOWING_KEYS[@]}"
-}
-
-apply_ipad_windowing() {
-  local udid="$1" key index value status=0
-  local -a current desired
-  [[ "$2" != "$3" ]] || return 0
-  read -r -a current <<<"$2"
-  read -r -a desired <<<"$3"
-  for index in "${!IPAD_WINDOWING_KEYS[@]}"; do
-    [[ "${current[index]}" != "${desired[index]}" ]] || continue
-    key="${IPAD_WINDOWING_KEYS[index]}"
-    if [[ "${desired[index]}" == unset ]]; then
-      xcrun simctl spawn "${udid}" defaults delete com.apple.springboard "${key}" || status=1
-    else
-      value=false
-      [[ "${desired[index]}" == 0 ]] || value=true
-      xcrun simctl spawn "${udid}" defaults write com.apple.springboard "${key}" -bool "${value}" || status=1
-    fi
-  done
-  # SpringBoard reads the settings at boot.
-  xcrun simctl shutdown "${udid}" && xcrun simctl bootstatus "${udid}" -b >&2 || status=1
-  return "${status}"
-}
-
-restore_ipad_windowing() {
-  local current
-  [[ -n "${restore_ipad_udid}" ]] || return 0
-  if xcrun simctl bootstatus "${restore_ipad_udid}" -b >&2 &&
-    current="$(read_ipad_windowing "${restore_ipad_udid}")" &&
-    apply_ipad_windowing "${restore_ipad_udid}" "${current}" "${restore_ipad_settings}"; then
-    restore_ipad_udid=""
-  else
-    echo "Could not restore the original windowing settings on ${restore_ipad_udid}." >&2
-    return 1
-  fi
-}
-
 finish_recording() {
   local status=$?
   if [[ -n "${recorder}" ]]; then
     kill -TERM "${recorder}" 2>/dev/null || true
     wait "${recorder}" 2>/dev/null || true
   fi
-  if ! restore_ipad_windowing && (( status == 0 )); then status=1; fi
+  if [[ -n "${take}" && -d "${take}" ]]; then
+    echo "Incomplete preview recording kept in ${take}." >&2
+  fi
+  if ! restore_capture_display && (( status == 0 )); then status=1; fi
   exit "${status}"
 }
 
@@ -155,35 +107,38 @@ config_for() {
 (( $# > 0 )) || set -- iphone duo-outer duo-inner duo-inner-portrait ipad ipad-multitask
 for display in "$@"; do config_for "${display}" >/dev/null; done
 command -v python3 >/dev/null
+command -v ffprobe >/dev/null
 trap finish_recording EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-mkdir -p "${OUTPUT_DIR}" "${WORK_DIR}"
+mkdir -p -- "${OUTPUT_DIR}" "${WORK_DIR}"
+OUTPUT_DIR="$(cd "${OUTPUT_DIR}" && pwd)"
+WORK_DIR="$(cd "${WORK_DIR}" && pwd)"
+DERIVED_DATA="${WORK_DIR}/DerivedData"
 built_for=""
 
 for display in "$@"; do
   IFS='|' read -r device orientation sim_display fold rotated_screen story <<<"$(config_for "${display}")"
   if [[ "${story}" == multitasking ]]; then
-    udid="$(SIMULATOR_UDID="$(preview_ipad_udid "${device}")" bash "${ROOT_DIR}/Scripts/ios/select-listing-simulator.sh" "${device}")"
+    # A failed lookup must never fall back to rearranging a shared iPad.
+    dedicated="$(preview_ipad_udid "${device}")"
+    [[ -n "${dedicated}" ]] || { echo "No dedicated preview iPad." >&2; exit 1; }
+    udid="$(SIMULATOR_UDID="${dedicated}" bash "${ROOT_DIR}/Scripts/ios/select-listing-simulator.sh" "${device}")"
+    [[ "${udid}" == "${dedicated}" ]] || { echo "Unexpected preview iPad." >&2; exit 1; }
   else
     udid="$(bash "${ROOT_DIR}/Scripts/ios/select-listing-simulator.sh" "${device}")"
   fi
   if [[ "${device}" == iPad* ]]; then
     # The dedicated simulator uses the Windowed Apps defaults. Full Screen Apps hides the
     # resize corner for the regular take, then its shared simulator gets its settings back.
-    current="$(read_ipad_windowing "${udid}")"
     if [[ "${story}" == multitasking ]]; then
+      current="$(read_ipad_windowing "${udid}")"
       apply_ipad_windowing "${udid}" "${current}" "unset unset"
-    elif [[ "${current}" != "0 0" ]]; then
-      restore_ipad_settings="${current}"
-      restore_ipad_udid="${udid}"
-      apply_ipad_windowing "${udid}" "${current}" "0 0"
+    else
+      use_full_screen_ipad "${udid}"
     fi
   fi
-  xcrun simctl ui "${udid}" appearance light
-  xcrun simctl status_bar "${udid}" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
-    --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
   if [[ -n "${fold}" && "${DUO_FOLD_READY:-0}" != 1 ]]; then
     open -a "$(xcode-select -p)/../Applications/DeviceHub.app" --args -CurrentDeviceUDID "${udid}"
     if [[ -t 0 ]]; then
@@ -204,13 +159,12 @@ for display in "$@"; do
 
   if [[ "${story}" == multitasking ]]; then
     arrange_preview_ipad "${udid}"
-    xcrun simctl status_bar "${udid}" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
-      --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
   fi
+  begin_capture_display "${udid}" 9:41
 
-  movie="${OUTPUT_DIR}/${display}.mov"
-  events="${OUTPUT_DIR}/${display}.events.json"
-  rm -f "${movie}" "${events}"
+  take="$(mktemp -d "${OUTPUT_DIR}/.take-${display}-XXXXXXXX")"
+  movie="${take}/${display}.mov"
+  events="${take}/${display}.events.json"
 
   # Start the recording first, and note when simctl reports it started; the test's
   # event times are converted to seconds from that moment.
@@ -231,7 +185,7 @@ for display in "$@"; do
   [[ -n "${started_at}" ]] || { echo "simctl did not start recording" >&2; kill "${recorder}" 2>/dev/null; exit 1; }
 
   set +e
-  TEST_RUNNER_PUMPSYNC_APP_PREVIEW_EVENTS="${events}.tmp" \
+  TEST_RUNNER_PUMPSYNC_APP_PREVIEW_EVENTS="${events}" \
   TEST_RUNNER_PUMPSYNC_APP_PREVIEW_ORIENTATION="${orientation}" \
   TEST_RUNNER_PUMPSYNC_APP_PREVIEW_ROTATED_SCREEN="${rotated_screen:-0}" \
     xcodebuild test-without-building -quiet \
@@ -245,33 +199,10 @@ for display in "$@"; do
   kill -INT "${recorder}"
   wait "${recorder}" || true
   recorder=""
-  xcrun simctl status_bar "${udid}" clear
+  restore_capture_display
 
   (( status == 0 )) || { echo "The preview story failed on ${display}; see the result bundle in ${WORK_DIR}." >&2; exit "${status}"; }
-  restore_ipad_windowing
-  [[ -s "${events}.tmp" ]] || { echo "The test wrote no events for ${display}" >&2; exit 1; }
-  python3 - "${events}.tmp" "${events}" "${started_at}" "${display}" "${device}" "${rotated_screen:-0}" <<'PY'
-import json, sys
-src, dst, started, display, device = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4], sys.argv[5]
-rotated_screen = sys.argv[6] == "1"
-data = json.load(open(src))
-for event in data["events"]:
-    event["t"] = round(event["t"] - started, 3)
-data.update(display=display, device=device, rotatedScreen=rotated_screen)
-json.dump(data, open(dst, "w"), indent=2, sort_keys=True)
-PY
-  rm -f "${events}.tmp"
-  if [[ "${story}" == multitasking ]]; then
-    # The same movie, read as portrait footage for the shots after the iPad turns.
-    ln -sf "${display}.mov" "${OUTPUT_DIR}/${display}-portrait.mov"
-    python3 - "${events}" "${OUTPUT_DIR}/${display}-portrait.events.json" <<'PY'
-import json, sys
-data = json.load(open(sys.argv[1]))
-w, h = data["window"]
-data.update(orientation="portrait", window=[min(w, h), max(w, h)], display=data["display"] + "-portrait")
-json.dump(data, open(sys.argv[2], "w"), indent=2, sort_keys=True)
-PY
-  fi
-  size="$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x "${movie}" 2>/dev/null || echo unknown)"
-  echo "Recorded ${display}: ${movie} (${size})"
+  python3 "${ROOT_DIR}/Scripts/ios/finish-preview-recording.py" \
+    "${take}" "${display}" "${device}" "${orientation}" "${rotated_screen:-0}" "${started_at}"
+  take=""
 done

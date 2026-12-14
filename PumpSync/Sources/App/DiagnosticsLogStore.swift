@@ -17,29 +17,44 @@ enum DiagnosticSeverity: String, Codable {
 }
 
 enum DiagnosticsRedactor {
-  static func redacted(_ message: String) -> String {
-    var result = message
-    let replacements: [(String, String)] = [
-      (#"(?i)(password|passwd|accessToken|refreshToken|authorization|signedTransactionInfo|attestationObject|assertion|challengeToken|clientSecret)[\"\']?\s*[:=]\s*"(?:\\.|[^"\\])*""#, "$1=[redacted-secret]"),
-      (#"(?i)(password|passwd|accessToken|refreshToken|authorization|signedTransactionInfo|attestationObject|assertion|challengeToken|clientSecret)[\"\']?\s*[:=]\s*'(?:\\.|[^'\\])*'"#, "$1=[redacted-secret]"),
-      (#"(?i)\b(authorization)\s*[:=]\s*(?:Bearer|Basic)\s+[^\s,;]+"#, "$1=[redacted-secret]"),
-      (#"(?i)(password|passwd|accessToken|refreshToken|authorization|signedTransactionInfo|attestationObject|assertion|challengeToken|clientSecret)\s*[\"\']?\s*[:=]\s*[\"\']?[^\s,;\"\'}]+"#, "$1=[redacted-secret]"),
+  // Apply the same rules to newly recorded messages, legacy entries and
+  // exports. Compile once instead of compiling every pattern for every field.
+  private static let rules: [(NSRegularExpression, String)]? = {
+    let secret = #"\b(password|passwd|username|access[_-]?token|refresh[_-]?token|id[_-]?token|authorization|signedTransactionInfo|attestationObject|assertion|challengeToken|client[_-]?secret|code_verifier|pumper[_-]?id|assignment[_-]?id)"#
+    let patterns: [(String, String)] = [
+      (#"\b(?:set-cookie|cookie)["']?\s*[:=][^\r\n]*"#, "Cookie: [redacted-secret]"),
+      (#"https?://[^\s"'<>]+"#, "[redacted URL]"),
+      (#"\b(authorization)["']?\s*[:=]\s*(?:Bearer|Basic)\s+[^\s,;]+"#, "$1=[redacted-secret]"),
+      (secret + #"["']?\s*[:=]\s*"(?:\\.|[^"\\])*""#, "$1=[redacted-secret]"),
+      (secret + #"["']?\s*[:=]\s*'(?:\\.|[^'\\])*'"#, "$1=[redacted-secret]"),
+      (secret + #"\s*["']?\s*[:=]\s*["']?\S+"#, "$1=[redacted-secret]"),
       (#"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}"#, "[redacted email]"),
-      (#"Bearer\s+[A-Za-z0-9._\-]+"#, "Bearer [redacted token]"),
+      (#"Bearer\s+[A-Za-z0-9._~+/=-]+"#, "Bearer [redacted token]"),
       (#"\beyJ[A-Za-z0-9._\-]{20,}\b"#, "[redacted token]"),
       (#"\bps(?:rt|c)1\.[A-Za-z0-9_\-\.]{20,}\b"#, "[redacted renewable credential]"),
       (#"\b[A-Za-z0-9_\-]{32,}\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{16,}\b"#, "[redacted token]")
     ]
+    return try? patterns.map { (try NSRegularExpression(pattern: $0.0, options: .caseInsensitive), $0.1) }
+  }()
 
-    for (pattern, replacement) in replacements {
-      result = result.replacingOccurrences(
-        of: pattern,
-        with: replacement,
-        options: [.regularExpression, .caseInsensitive]
-      )
+  static func redacted(_ message: String) -> String {
+    guard let rules else { return "[redacted]" }
+    var result = message
+    for (pattern, replacement) in rules {
+      result = pattern.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result),
+                                                withTemplate: replacement)
     }
-
     return result
+  }
+}
+
+/// Only for independent, local diagnostic rows. Discard an unreadable row
+/// as a unit so no detail can survive without its original ownership fields.
+struct StoredDiagnostic<Record: Decodable>: Decodable {
+  let value: Record?
+
+  init(from decoder: Decoder) {
+    value = try? Record(from: decoder)
   }
 }
 
@@ -50,6 +65,7 @@ struct DiagnosticEntry: Identifiable, Equatable, Codable {
   let severity: DiagnosticSeverity
   let title: String
   let message: String?
+  let historyScopeID: UUID?
   var syncAttempt: SyncAttempt? = nil
   var importPreview: ImportPreviewDiagnostic? = nil
 
@@ -60,9 +76,13 @@ struct DiagnosticEntry: Identifiable, Equatable, Codable {
     severity: DiagnosticSeverity,
     title: String,
     message: String?,
+    historyScopeID: UUID? = nil,
     syncAttempt: SyncAttempt? = nil,
     importPreview: ImportPreviewDiagnostic? = nil
   ) {
+    // A late completion belongs to the attempt that started it. The
+    // currently connected account may have changed in the meantime.
+    self.historyScopeID = syncAttempt?.historyScopeID ?? historyScopeID
     self.syncAttempt = syncAttempt
     self.importPreview = importPreview
     self.id = id
@@ -70,11 +90,13 @@ struct DiagnosticEntry: Identifiable, Equatable, Codable {
     self.source = source
     self.severity = severity
     self.title = DiagnosticsRedactor.redacted(title)
-    self.message = message.map(DiagnosticsRedactor.redacted)
+    // Structured operations already supply the UI and export fields. Discard
+    // older copies of the same information stored as free text on each stage.
+    self.message = syncAttempt == nil && importPreview == nil ? message.map(DiagnosticsRedactor.redacted) : nil
   }
 
   private enum CodingKeys: String, CodingKey {
-    case id, timestamp, source, severity, title, message, syncAttempt, importPreview
+    case id, timestamp, source, severity, title, message, historyScopeID, syncAttempt, importPreview
   }
 
   init(from decoder: Decoder) throws {
@@ -86,10 +108,34 @@ struct DiagnosticEntry: Identifiable, Equatable, Codable {
       severity: try values.decode(DiagnosticSeverity.self, forKey: .severity),
       title: try values.decode(String.self, forKey: .title),
       message: try values.decodeIfPresent(String.self, forKey: .message),
+      historyScopeID: try values.decodeIfPresent(UUID.self, forKey: .historyScopeID),
       syncAttempt: try values.decodeIfPresent(SyncAttempt.self, forKey: .syncAttempt),
       // Older or future optional metadata must not discard the retained log.
       importPreview: try? values.decodeIfPresent(ImportPreviewDiagnostic.self, forKey: .importPreview)
     )
+  }
+}
+
+extension SyncAttempt {
+  /// Keep a legacy failure from before sign-in useful without treating old
+  /// unscoped sync counts as evidence for a newly connected account.
+  func isVisible(in metadata: SyncMetadata?) -> Bool {
+    guard let metadata else { return false }
+    if let historyScopeID { return historyScopeID == metadata.historyScopeID }
+    return metadata.owner == nil && outcome == .blocked && reason == .credentials
+      && returnedCount == nil && importedCount == nil && permissionSkippedCount == nil
+      && retrievedWindow == nil && duplicateCount == nil
+  }
+}
+
+extension DiagnosticEntry {
+  /// Used by the list, detail, clipboard, share sheet and support bundle.
+  func isVisible(in metadata: SyncMetadata?) -> Bool {
+    if let syncAttempt { return syncAttempt.isVisible(in: metadata) }
+    if let historyScopeID { return historyScopeID == metadata?.historyScopeID }
+    // Device events have no pump counts. Unscoped sync and preview events
+    // are retained for compatibility, but cannot be attributed safely.
+    return source != .sync && importPreview == nil
   }
 }
 
@@ -120,12 +166,13 @@ struct ImportPreviewDiagnostic: Codable, Equatable {
 @Observable
 final class DiagnosticsLogStore {
   private static let maxEntries = 200
-  private static let defaultsKey = "diagnostics-log"
 
-  private let defaults: UserDefaults
+  private let defaults: any AppRecordStorage
+  private let currentScope: @MainActor () -> UUID?
   private(set) var entries: [DiagnosticEntry]
 
-  init(defaults: UserDefaults = .standard) {
+  init(defaults: any AppRecordStorage, currentScope: @escaping @MainActor () -> UUID? = { nil }) {
+    self.currentScope = currentScope
     self.defaults = defaults
     self.entries = Self.load(defaults: defaults)
   }
@@ -138,15 +185,13 @@ final class DiagnosticsLogStore {
     syncAttempt: SyncAttempt? = nil,
     importPreview: ImportPreviewDiagnostic? = nil
   ) {
-    // message is redacted here, before the entry is ever constructed, so the
-    // persisted copy below carries the exact same redaction as what's held
-    // in memory — there's no separate persistence-time redaction step to
-    // keep in sync.
+    // DiagnosticEntry sanitizes both the title and the message at construction.
     let entry = DiagnosticEntry(
       source: source,
       severity: severity,
       title: title,
-      message: message.map(Self.redacted),
+      message: message,
+      historyScopeID: source == .sync && syncAttempt == nil ? currentScope() : nil,
       syncAttempt: syncAttempt,
       importPreview: importPreview
     )
@@ -160,36 +205,52 @@ final class DiagnosticsLogStore {
   }
 
   func record(error: Error, source: DiagnosticSource, title: String) {
-    record(source: source, severity: .error, title: title, message: error.localizedDescription)
+    // Framework descriptions may contain URLs, patient identifiers or HealthKit
+    // sample descriptions. Record only the operation title and numeric code.
+    let message: String
+    if let error = error as? KeychainStoreError {
+      message = error.localizedDescription
+    } else {
+      message = "System error \((error as NSError).code)."
+    }
+    record(source: source, severity: .error, title: title, message: message)
   }
 
   func clear() {
     entries.removeAll()
-    defaults.removeObject(forKey: Self.defaultsKey)
+    defaults.removeObject(forKey: .events)
   }
 
   nonisolated static func redacted(_ message: String) -> String {
     DiagnosticsRedactor.redacted(message)
   }
 
+  private static func encoded(_ entries: [DiagnosticEntry]) -> Data? {
+    let encoder = JSONEncoder()
+    // Stable key order avoids rewriting a sanitized log on every launch.
+    encoder.outputFormatting = .sortedKeys
+    return try? encoder.encode(entries)
+  }
+
   private func save() {
-    if let data = try? JSONEncoder().encode(entries) {
-      defaults.set(data, forKey: Self.defaultsKey)
+    if let data = Self.encoded(entries) {
+      defaults.set(data, forKey: .events)
     }
   }
 
-  private static func load(defaults: UserDefaults) -> [DiagnosticEntry] {
+  private static func load(defaults: any AppRecordStorage) -> [DiagnosticEntry] {
     guard
-      let data = defaults.data(forKey: defaultsKey),
-      let entries = try? JSONDecoder().decode([DiagnosticEntry].self, from: data)
+      let data = defaults.data(forKey: .events),
+      let rows = try? JSONDecoder().decode([StoredDiagnostic<DiagnosticEntry>].self, from: data)
     else {
       return []
     }
 
-    let sanitized = entries.prefix(maxEntries).map {
-      DiagnosticEntry(id: $0.id, timestamp: $0.timestamp, source: $0.source, severity: $0.severity, title: $0.title, message: $0.message, syncAttempt: $0.syncAttempt, importPreview: $0.importPreview)
+    // A malformed neighbor must not bypass redaction of the retained rows.
+    let sanitized = Array(rows.lazy.compactMap(\.value).prefix(maxEntries))
+    if let cleaned = encoded(sanitized), cleaned != data {
+      defaults.set(cleaned, forKey: .events)
     }
-    if let data = try? JSONEncoder().encode(sanitized) { defaults.set(data, forKey: defaultsKey) }
     return sanitized
   }
 }

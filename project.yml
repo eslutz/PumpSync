@@ -101,6 +101,11 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: QS3GC3CT43
         TARGETED_DEVICE_FAMILY: "1,2"
+      configs:
+        Debug:
+          # Xcode 27.2 can leave the preview stub's dependencies in the linker's
+          # shared file. Always extract the app's shortcuts in Debug.
+          LM_FORCE_LINK_GENERATION: YES
     info:
       path: PumpSync/Resources/Info.plist
       properties:
@@ -118,7 +123,7 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSRequiresIPhoneOS: true
         NSHealthShareUsageDescription: PumpSync checks authorization status for insulin and carbohydrate samples before syncing Tandem data.
-        NSHealthUpdateUsageDescription: PumpSync writes Tandem insulin and carbohydrate samples to Apple Health after you start a sync.
+        NSHealthUpdateUsageDescription: PumpSync saves insulin delivery and carbohydrate records from Tandem to Apple Health during manual and automatic syncs.
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UIBackgroundModes:
